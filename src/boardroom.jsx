@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useMemo, Fragment } from "react";
-import { liveFeed } from "./livetrack.js";
+import { liveFeed, situationOf, drivePoints, liveExtras } from "./livetrack.js";
 import { parseFinal, finalRundown, algoReview, teamStatRows, colOrder, groupTitle } from "./postgame.js";
 import { UP, HARD, SOFT, PAIRS, SURRENDER, KEY, bookCall } from "./book.js";
 import { propOf, gameFor, legProgress, kalshiGameLeg } from "./legtrack.js";
@@ -2035,15 +2035,42 @@ function liveBase(games, sport) {
   }
   return out;
 }
-// a board row in progress -> { lv, px, bets } with the moneyline (and draw) chances right now
-function livePrice(base, row, sport) {
+// a board row in progress -> { lv, px, bets, info }. ctx: { box: liveExtras(summary), snap: Kalshi's live markets }.
+// What the live state adds [J]: football, the drive in progress is worth its expected points (by yards to the goal,
+// down and distance) less the 0.9 of a fresh possession, to the team with the ball; basketball, the ball is worth half
+// a point and each starter in foul trouble costs his team half a point. Scoring runs and in-game injury reports are
+// shown but carry no weight: a run hasn't been shown to predict what comes next, and an injury report doesn't say how
+// long the player is out.
+const kalLadderLine = ladder => { let best = null; for (const [k, b, a] of ladder || []) { const m = b != null && a != null ? (b + a) / 2 : a ?? b; if (m == null) continue; if (!best || Math.abs(m - 0.5) < Math.abs(best.m - 0.5)) best = { k, m }; } return best; };
+function livePrice(base, row, sport, ctx = {}) {
   if (!base || !row || row.state !== "in") return null;
   const lv = liveState(sport, { live: { period: row.period, clock: row.clock, display: row.display, detail: row.detail }, statusText: row.detail, home: { score: row.home?.score }, away: { score: row.away?.score } });
   if (!(lv.rem > 0)) return null;
-  const px = priceGame({ L: base.L, muH: base.muH * lv.rem, muA: base.muA * lv.rem, otP: base.otP, live: lv }, sport, 1);
-  const mk = (key, side, p) => ({ key, market: "ML", side, wc: p, live: true, minEdge: LIVE_EDGE });
-  const bets = [mk("ml-home", "home", px.ml.pH), mk("ml-away", "away", px.ml.pA), ...(px.ml.pD != null ? [mk("ml-draw", "draw", px.ml.pD)] : [])];
-  return { lv, px, bets, live: true, mkt: {}, grade: null, status: "live", anchored: base.anchored };
+  const sit = situationOf(row, sport), box = ctx.box || null, adj = [], fam = LEAGUE[sport]?.fam;
+  let muH = base.muH * lv.rem, muA = base.muA * lv.rem;
+  const A = row.away?.abbr || "Away", H = row.home?.abbr || "Home", nm = s => (s === "home" ? H : A);
+  const bump = (side, pts, why) => { if (!pts) return; if (side === "home") muH = Math.max(0, muH + pts); else muA = Math.max(0, muA + pts); adj.push(`${why}: ${pts > 0 ? "+" : ""}${pts.toFixed(1)} ${nm(side)}`); };
+  if (sit && FOOTBALL.has(sport) && sit.poss && sit.ytg != null) {
+    const ep = drivePoints(sit.ytg, sit.down, sit.dist);
+    if (ep != null) bump(sit.poss, ep - 0.9, `${nm(sit.poss)} ball${sit.text ? `, ${sit.text}` : ""}`);
+  } else if (sit && BASKET_MIN[sport] && sit.poss) bump(sit.poss, 0.5, `${nm(sit.poss)} ball`);
+  if (box && BASKET_MIN[sport]) for (const side of ["away", "home"]) if (box.trouble[side].length) bump(side, -0.5 * box.trouble[side].length, `foul trouble ${box.trouble[side].join(", ")}`);
+  const px = priceGame({ L: base.L, muH, muA, otP: base.otP, live: lv }, sport, 1);
+  const pH = px.ml.pH, pA = px.ml.pA;
+  const mk = (key, market, side, p, line = null) => ({ key, market, side, line, wc: p, live: true, minEdge: LIVE_EDGE });
+  const bets = [mk("ml-home", "ML", "home", pH), mk("ml-away", "ML", "away", pA), ...(px.ml.pD != null ? [mk("ml-draw", "ML", "draw", px.ml.pD)] : [])];
+  const mkt = {};
+  // spreads and totals at the lines Kalshi is trading right now (the strike closest to 50 cents)
+  const snap = ctx.snap || null;
+  if (snap) {
+    const h = kalLadderLine(snap.spr.home), a = kalLadderLine(snap.spr.away);
+    const sp = h && (!a || Math.abs(h.m - 0.5) <= Math.abs(a.m - 0.5)) ? { L: h.k } : a ? { L: -a.k } : null;   // home -k means away +k
+    if (sp && fam === "norm") { const p = px.margin(sp.L), d = p.gt + p.lt || 1; mkt.awaySpread = sp.L; bets.push(mk("sp-home", "SPR", "home", p.gt / d, -sp.L), mk("sp-away", "SPR", "away", p.lt / d, sp.L)); }
+    const t = kalLadderLine(snap.tot);
+    if (t) { const p = px.total(t.k), d = p.gt + p.lt || 1; mkt.total = t.k; bets.push(mk("tot-over", "TOT", "over", p.gt / d, t.k), mk("tot-under", "TOT", "under", p.lt / d, t.k)); }
+  }
+  const info = { adj, run: box?.run || null, injuries: box?.injuries || [], fouls: box?.fouls || null };
+  return { lv, px, bets, live: true, mkt, grade: null, status: "live", anchored: base.anchored, info };
 }
 
 // ─── RESULTS TRACKER: every priced game is logged, graded on the final score, and learned from ───────────
@@ -2762,27 +2789,63 @@ function useHomeSlate(sport, league, on) {
   }, [sport, league, on]);
   return st;
 }
+// live context for the board's games in progress: each one's summary (fouls, foul trouble, injury reports, the scoring
+// run) every 45 seconds, up to 12 games, and Kalshi's live markets (for the spread and total lines) every 10 seconds
+function useLiveContext(rows, sport, kal) {
+  const live = (rows || []).filter(r => r.state === "in" && r.slug).slice(0, 12), ids = live.map(r => r.id).join(",");
+  const [box, setBox] = useState({}), [ev, setEv] = useState({});
+  useEffect(() => {
+    if (!live.length || !ROUTES[sport]) return;
+    let alive = true, timer = null;
+    const pull = async () => {
+      if (!(typeof document !== "undefined" && document.hidden)) {
+        const got = await pool(live, 4, async r => { try { const j = await getJSON(summaryUrl(sport, r.slug, r.id)); return [r.id, liveExtras(j, liveFeed(j, sport), sport)]; } catch (_) { return [r.id, null]; } });
+        if (alive) setBox(o => ({ ...o, ...Object.fromEntries(got.filter(([, v]) => v)) }));
+      }
+      if (alive) timer = setTimeout(pull, 45000);
+    };
+    pull();
+    return () => { alive = false; clearTimeout(timer); };
+  }, [sport, ids]);
+  const env = (kal || PUBLIC_KAL).env, series = [...new Set(live.flatMap(r => ["ml", "spread", "total"].map(k => seriesFor(sport, r.slug, k))).filter(Boolean))], skey = series.join(",");
+  useEffect(() => {
+    if (!series.length) return;
+    let alive = true;
+    const pull = () => { series.forEach(s => delete _kx[`${env}|${s}`]); Promise.all(series.map(s => kalshiEvents(env, s).then(e => [s, e]))).then(r => alive && setEv(Object.fromEntries(r))); };
+    pull(); const t = setInterval(pull, 10000);
+    return () => { alive = false; clearInterval(t); };
+  }, [env, skey]);
+  return useMemo(() => {
+    const out = {};
+    for (const r of live) {
+      let snap = null;
+      try { snap = Object.keys(ev).length ? snapGame({ sport, league: r.slug, date: r.date, day: etISO(r.date), away: r.away, home: r.home }, ev) : null; } catch (_) { snap = null; }
+      out[r.id] = { box: box[r.id] || null, snap };
+    }
+    return out;
+  }, [ids, box, ev, sport]);
+}
 // the board: today's games (live, upcoming, finals) joined to the slate's prices and sim, every side a leg for the slip
 const MK_OF = { ML: "ml", SPR: "spread", TOT: "total" };
-function boardGames(rows, ranked, sport) {
+function boardGames(rows, ranked, sport, liveCtx = {}) {
   const recs = ranked?.rows || [], used = new Set(), out = [];
   const asRow = (row, rec) => row ? { ...row, sport, league: row.slug, title: sport === "Tennis" || sport === "MMA" ? row.league : "" }
     : { id: rec.eventId, sport, league: rec.league, date: rec.date, state: "pre", title: "", away: { name: rec.md.away.name, full: rec.md.away.name, abbr: rec.md.away.abbr }, home: { name: rec.md.home.name, full: rec.md.home.name, abbr: rec.md.home.abbr } };
   const build = (row, rec) => {
-    const R = asRow(row, rec), m = rec?.mkt || {}, bet = k => (rec?.bets || []).find(b => b.key === k) || null;
+    const R = asRow(row, rec), m = rec?.mkt || {}, bet = k => (rec?.bets || []).find(b => b.key === k) || null, dflt = rec?.live ? null : -110;   // live: Kalshi's price only
     const side = (market, sd, line, odds, key, label) => ({ leg: legFromRow(R, { market, side: sd, line }), odds, bet: key ? bet(key) : null, label });
     const cols = [];
-    cols.push({ t: "SPREAD", a: m.awaySpread != null ? side("spread", "away", m.awaySpread, m.awaySpreadOdds ?? -110, "sp-away", fmtLine(m.awaySpread)) : null, h: m.awaySpread != null ? side("spread", "home", -m.awaySpread, m.homeSpreadOdds ?? -110, "sp-home", fmtLine(-m.awaySpread)) : null });
-    cols.push({ t: "TOTAL", a: m.total != null ? side("total", "over", m.total, m.overOdds ?? -110, "tot-over", `O ${m.total}`) : null, h: m.total != null ? side("total", "under", m.total, m.underOdds ?? -110, "tot-under", `U ${m.total}`) : null });
+    cols.push({ t: "SPREAD", a: m.awaySpread != null ? side("spread", "away", m.awaySpread, m.awaySpreadOdds ?? dflt, "sp-away", fmtLine(m.awaySpread)) : null, h: m.awaySpread != null ? side("spread", "home", -m.awaySpread, m.homeSpreadOdds ?? dflt, "sp-home", fmtLine(-m.awaySpread)) : null });
+    cols.push({ t: "TOTAL", a: m.total != null ? side("total", "over", m.total, m.overOdds ?? dflt, "tot-over", `O ${m.total}`) : null, h: m.total != null ? side("total", "under", m.total, m.underOdds ?? dflt, "tot-under", `U ${m.total}`) : null });
     cols.push({ t: "MONEYLINE", a: side("ml", "away", null, m.awayML ?? null, "ml-away", R.away.abbr || R.away.name), h: side("ml", "home", null, m.homeML ?? null, "ml-home", R.home.abbr || R.home.name) });
-    return { id: R.id, row: row || null, rec: rec || null, R, cols, state: row ? row.state : "pre", date: R.date, grade: rec?.grade || null, pick: rec?.status === "bet" ? rec.pick : null };
+    return { id: R.id, row: row || null, rec: rec || null, R, cols, state: row ? row.state : "pre", date: R.date, grade: rec?.grade || null, pick: rec?.status === "bet" ? rec.pick : null, liveInfo: rec?.info || null };
   };
   for (const row of rows || []) {
     if (row.state === "post") continue;
     const rec = recs.find(r => r.eventId && String(r.eventId) === String(row.id)) || recs.find(r => !r.eventId && r.md.away.abbr === row.away.abbr && r.md.home.abbr === row.home.abbr) || null;
     if (rec) used.add(rec);
     const lb = row.state === "in" ? (ranked?.liveBase || []).find(x => (x.eventId && x.eventId === String(row.id)) || (x.away === row.away.abbr && x.home === row.home.abbr)) : null;
-    out.push(build(row, row.state === "pre" ? rec : lb ? livePrice(lb, row, sport) : null));
+    out.push(build(row, row.state === "pre" ? rec : lb ? livePrice(lb, row, sport, liveCtx[row.id] || {}) : null));
   }
   for (const rec of recs) if (!used.has(rec) && rec.eventId) out.push(build(null, rec));   // the slate's next day (tomorrow's games)
   const rank = g => (g.state === "in" ? 0 : 1);
@@ -2819,6 +2882,18 @@ function useBoardPrices(games, kal) {
   return games.map(g => g.cols.map(() => ({ a: ks[i++], h: ks[i++] })));
 }
 const statusTxt = g => (g.state === "in" ? `● ${g.row?.detail || "LIVE"}` : etTime(g.date) ? `${etDayLabel(g.date) !== etDayLabel(new Date().toISOString()) ? etDayLabel(g.date) + " · " : ""}${etTime(g.date)}` : "");
+// what the live price is reading beyond the score and clock: the ball, foul trouble (they move the number), and the
+// scoring run, fouls and injury reports (shown, no weight)
+function LiveInputs({ info, away, home }) {
+  const bits = [...info.adj];
+  if (info.fouls) bits.push(`fouls ${away} ${info.fouls.a} · ${home} ${info.fouls.h}`);
+  if (info.run && (info.run.a || info.run.h)) bits.push(`run ${away} ${info.run.a}-${info.run.h} ${home}${info.run.since ? ` since ${info.run.since}` : ""} (shown, no weight)`);
+  if (!bits.length && !info.injuries.length) return null;
+  return <div style={{ marginTop: 4, fontSize: 10, color: T.dim, lineHeight: 1.5, overflowWrap: "anywhere" }}>
+    {bits.length > 0 && <div><span style={{ color: T.faint }}>LIVE INPUTS · </span>{bits.join(" · ")}</div>}
+    {info.injuries.slice(0, 2).map((x, i) => <div key={i} style={{ color: NEON.gold }}>⚠ injury report{x.side ? ` (${x.side === "home" ? home : away})` : ""}: {x.text}</div>)}
+  </div>;
+}
 function OddsBoard({ games, prices, inCart, onPick, onBox, compact = false, kal = null }) {
   if (!games.length) return null;
   const head = { fontFamily: F.d, fontSize: 9, letterSpacing: 2, color: T.faint };
@@ -2843,6 +2918,7 @@ function OddsBoard({ games, prices, inCart, onPick, onBox, compact = false, kal 
               {live && onBox && g.row && <button onClick={() => onBox(g.row)} style={{ padding: "3px 7px", border: `1px solid ${NEON.red}88`, background: "none", color: "#fff", fontFamily: F.d, fontSize: 9, letterSpacing: 1, cursor: "pointer" }}>BOX ▸</button>}
             </span>
           </div>
+          {live && g.liveInfo && <LiveInputs info={g.liveInfo} away={g.R.away.abbr} home={g.R.home.abbr}/>}
           <GameMarkets leg={g.cols[2].a?.leg} kal={kal} inCart={inCart}/>
         </div>; })}
     </div>
@@ -3091,7 +3167,8 @@ function LiveTracker({ sport, row }) {
 function TerminalView({ sport, league, onPickSport, onPick, onBox, onSlate, onBest, onBetsTab, onTools, onToolsKalshi, slateOff, field, fieldBoard, extras = {} }) {
   const { kal } = useKal(), board = useBoardRows(sport, league), sl = useHomeSlate(sport, league, !field);
   const cart = useCart(), inCart = new Set(cart.map(x => x.key));
-  const games = useMemo(() => boardGames(board.rows, sl.ranked, sport), [board.rows, sl.ranked, sport]);
+  const liveCtx = useLiveContext(board.rows, sport, kal);
+  const games = useMemo(() => boardGames(board.rows, sl.ranked, sport, liveCtx), [board.rows, sl.ranked, sport, liveCtx]);
   const prices = useBoardPrices(games, kal);
   const lbl = (league && itemLabel(sport, league)) || SPORT_CFG[sport].label;
   return <>
@@ -3146,7 +3223,8 @@ const legOfBet = (g, b) => (b ? { leg: legFromRow(g.R, { market: MK_OF[b.market]
 function FeedView({ sport, league, onPickSport, onPick, onBox, onBetsTab, field, fieldBoard, extras = {} }) {
   const { kal } = useKal(), board = useBoardRows(sport, league), sl = useHomeSlate(sport, league, !field);
   const cart = useCart(), inCart = new Set(cart.map(x => x.key));
-  const games = useMemo(() => boardGames(board.rows, sl.ranked, sport), [board.rows, sl.ranked, sport]);
+  const liveCtx = useLiveContext(board.rows, sport, kal);
+  const games = useMemo(() => boardGames(board.rows, sl.ranked, sport, liveCtx), [board.rows, sl.ranked, sport, liveCtx]);
   const picks = games.filter(g => g.pick).sort((a, b) => ({ A: 0, B: 1, C: 2 }[a.grade] ?? 3) - ({ A: 0, B: 1, C: 2 }[b.grade] ?? 3) || b.pick.score - a.pick.score);
   const [hi, setHi] = useState(0), hero = picks[Math.min(hi, Math.max(0, picks.length - 1))] || null, heroLeg = hero && legOfBet(hero, hero.pick);
   const lbl = (league && itemLabel(sport, league)) || SPORT_CFG[sport].label;
@@ -3223,7 +3301,8 @@ function FeedView({ sport, league, onPickSport, onPick, onBox, onBetsTab, field,
 function ArenaView({ sport, league, onPickSport, onPick, onBox, onSlate, onBest, onTools, onBetsTab, onToolsKalshi, slateOff, field, fieldBoard, extras = {} }) {
   const { kal } = useKal(), board = useBoardRows(sport, league), sl = useHomeSlate(sport, league, !field);
   const cart = useCart(), inCart = new Set(cart.map(x => x.key));
-  const games = useMemo(() => boardGames(board.rows, sl.ranked, sport), [board.rows, sl.ranked, sport]);
+  const liveCtx = useLiveContext(board.rows, sport, kal);
+  const games = useMemo(() => boardGames(board.rows, sl.ranked, sport, liveCtx), [board.rows, sl.ranked, sport, liveCtx]);
   const live = games.filter(g => g.state === "in"), next = games.filter(g => g.state === "pre");
   const [pick, setPick] = useState(null), g = games.find(x => x.id === pick) || live[0] || next[0] || null;
   const prices = useBoardPrices(g ? [g] : [], kal);

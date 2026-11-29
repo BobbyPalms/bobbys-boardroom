@@ -5,6 +5,7 @@ import { mkdtempSync } from "fs";
 import { tmpdir } from "os";
 import { join, dirname } from "path";
 import { fileURLToPath } from "url";
+import { situationOf, drivePoints, liveExtras } from "../src/livetrack.js";
 let pass = 0, fail = 0;
 const check = (n, c, d) => { if (c) pass++; else { fail++; console.log("  FAIL:", n, d === undefined ? "" : JSON.stringify(d).slice(0, 400)); } };
 const root = join(dirname(fileURLToPath(import.meta.url)), ".."), out = join(mkdtempSync(join(tmpdir(), "bbot-")), "engine.mjs");
@@ -71,5 +72,29 @@ check("live: CFB 34-34 in OT is a coin flip and the total is past 70", Math.abs(
 check("live: a game not in progress isn't priced", E.livePrice(nbaBase, { ...row("NBA", 1, 720, 0, 0, ""), state: "pre" }, "NBA") === null);
 const soc = E.livePrice({ L: 1.4, muH: 1.5, muA: 1.2, otP: 0.5 }, { state: "in", period: 2, clock: 4800, display: "80'", detail: "80'", home: { score: "1" }, away: { score: "0" } }, "Soccer");
 check("live soccer: three-way chances, home up 1-0 at 80'", soc.bets.length === 3 && soc.bets[0].wc > 0.75 && Math.abs(soc.bets.reduce((t, b) => t + b.wc, 0) - 1) < 1e-6, soc.bets.map(b => b.wc));
+// ---------- live game state: the ball, foul trouble, Kalshi's live lines ----------
+check("drive points: closer to the goal is worth more, 4th down less", drivePoints(5) > drivePoints(40) && drivePoints(40) > drivePoints(80) && drivePoints(30, 4, 10) < drivePoints(30, 1, 10));
+const fbRow = { state: "in", period: 4, clock: 300, display: "5:00", detail: "5:00 - 4th", homeId: "2", awayId: "1", away: { abbr: "OKST", score: "27" }, home: { abbr: "KU", score: "27" },
+  sit: { possession: "1", possessionText: "KU 12", down: 1, distance: 10, isRedZone: true, downDistanceText: "1st & 10 at KU 12", homeTimeouts: 2, awayTimeouts: 1 } };
+const st = situationOf(fbRow, "CFB");
+check("situation: OKST ball 12 yards from the goal, 1st & 10", st.poss === "away" && st.ytg === 12 && st.down === 1 && st.redZone, st);
+const cfbBase = { L: 29, muH: 30, muA: 30, otP: 0.5 };
+const noBall = E.livePrice(cfbBase, { ...fbRow, sit: undefined }, "CFB"), ball = E.livePrice(cfbBase, fbRow, "CFB");
+check("live: OKST in the red zone tied with 5:00 left is the favourite", ball.bets[1].wc > noBall.bets[1].wc + 0.08 && ball.info.adj.some(a => /OKST ball/.test(a)), { with: ball.bets[1].wc, without: noBall.bets[1].wc, adj: ball.info.adj });
+const snap = { spr: { home: [[3.5, 0.40, 0.42], [6.5, 0.25, 0.27]], away: [[3.5, 0.47, 0.49], [6.5, 0.30, 0.32]] }, tot: [[61.5, 0.55, 0.57], [64.5, 0.47, 0.49], [67.5, 0.35, 0.37]] };
+const lines = E.livePrice(cfbBase, fbRow, "CFB", { snap });
+const spA = lines.bets.find(b => b.key === "sp-away"), tot = lines.bets.find(b => b.key === "tot-over");
+check("live lines: the spread is OKST -3.5 (Kalshi's strike nearest 50 cents)", lines.mkt.awaySpread === -3.5 && spA.line === -3.5 && spA.minEdge === E.LIVE_EDGE, lines.mkt);
+check("live lines: the total is 64.5", lines.mkt.total === 64.5 && tot.line === 64.5 && tot.wc > 0 && tot.wc < 1, lines.mkt);
+check("live lines: cover chances on both sides add to 1", Math.abs(spA.wc + lines.bets.find(b => b.key === "sp-home").wc - 1) < 1e-9);
+const nbaRow = { state: "in", period: 4, clock: 240, display: "4:00", detail: "4:00 - 4th", homeId: "8", awayId: "20", away: { abbr: "PHI", score: "100" }, home: { abbr: "DET", score: "100" } };
+const box = { fouls: { a: 20, h: 15 }, trouble: { away: ["Embiid (5)", "Maxey (5)"], home: [] }, injuries: [{ side: "home", text: "Cunningham injured on the play" }], run: { a: 2, h: 10, since: "Q4 7:00" } };
+const nb0 = E.livePrice(nbaBase, nbaRow, "NBA"), nb1 = E.livePrice(nbaBase, nbaRow, "NBA", { box });
+check("live: two PHI starters in foul trouble tilt it to DET", nb1.bets[0].wc > nb0.bets[0].wc && nb1.info.adj.some(a => /foul trouble/.test(a)), { with: nb1.bets[0].wc, without: nb0.bets[0].wc });
+check("live: the run and injury report are shown, not priced", nb1.info.run.h === 10 && nb1.info.injuries.length === 1 && !nb1.info.adj.some(a => /run|injur/i.test(a)));
+const feed = { F: { home: { id: "8" }, away: { id: "20" }, teamStats: [{ label: "Fouls", a: "20", h: "15" }] }, plays: [{ text: "Cunningham injured on the play", side: "home", as: 100, hs: 100, period: "Q4", clock: "4:00" }, { text: "jumper", as: 100, hs: 98, period: "Q4", clock: "5:00" }, { text: "layup", as: 98, hs: 90, period: "Q4", clock: "7:00" }] };
+const j = { boxscore: { players: [{ team: { id: "20" }, statistics: [{ labels: ["MIN", "PF"], athletes: [{ athlete: { shortName: "J. Embiid" }, starter: true, stats: ["30", "5"] }, { athlete: { shortName: "T. Maxey" }, starter: true, stats: ["32", "3"] }] }] }] } };
+const ex = liveExtras(j, feed, "NBA");
+check("box score: fouls, foul trouble, injury report and the run", ex.fouls.a === 20 && ex.trouble.away.length === 1 && /Embiid/.test(ex.trouble.away[0]) && ex.injuries.length === 1 && ex.run.h === 10 && ex.run.a === 2, ex);
 console.log(`overtime: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
