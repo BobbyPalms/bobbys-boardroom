@@ -386,7 +386,8 @@ export function liveBoard(j, sport) {
     if (!H || !A) continue;
     const s = stOf(c, e);
     const side = x => ({ name: x.team?.shortDisplayName || x.team?.displayName || "", full: x.team?.displayName || "", abbr: x.team?.abbreviation || "", nick: x.team?.name || "", loc: x.team?.location || "", score: s.state === "pre" ? "" : String(x.score ?? ""), win: x.winner === true });
-    out.push({ id: String(e.id), date: e.date, league, note: "", ...s, away: side(A), home: side(H) });
+    const cs = c.status || e.status || {};                 // the clock, for live pricing (period number, seconds left in it)
+    out.push({ id: String(e.id), date: e.date, league, note: "", ...s, period: cs.period ?? null, clock: Number.isFinite(cs.clock) ? cs.clock : null, display: cs.displayClock || "", away: side(A), home: side(H) });
   }
   return out;
 }

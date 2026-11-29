@@ -59,5 +59,17 @@ check("NBA pre-game: exact and simulated totals agree", Math.abs(ppre.meanT - (p
 const cfbPre = E.runSimulations(KU, OKST, "CFB", md("CFB", OKST, KU, null), 20000, { power: false }), cp = E.priceGame(cfbPre.plan, "CFB", 1);
 check("CFB pre-game: exact and simulated totals agree", Math.abs(cp.meanT - (cfbPre.avgHome + cfbPre.avgAway)) < 1.5, { exact: cp.meanT, sim: cfbPre.avgHome + cfbPre.avgAway });
 
+// ---------- live edges: a game in progress priced from the score and clock ----------
+const row = (sport, period, clock, hs, as, detail) => ({ state: "in", period, clock, display: "", detail, home: { score: String(hs) }, away: { score: String(as) } });
+const nbaBase = { L: 114.5, muH: 116, muA: 112, otP: 0.55 };
+const up20 = E.livePrice(nbaBase, row("NBA", 4, 120, 110, 90, "2:00 - 4th"), "NBA");
+check("live: up 20 with 2:00 left is nearly a lock", up20.bets[0].wc > 0.98 && up20.bets[0].live && up20.bets[0].minEdge === E.LIVE_EDGE, up20.bets);
+const tied = E.livePrice(nbaBase, row("NBA", 2, 720, 50, 50, "Halftime"), "NBA");
+check("live: tied at the half leans to the better team, not far from 50/50", tied.bets[0].wc > 0.5 && tied.bets[0].wc < 0.65, tied.bets[0].wc);
+const ot = E.livePrice({ L: 29, muH: 30, muA: 30, otP: 0.5 }, row("CFB", 5, 0, 34, 34, "OT"), "CFB");
+check("live: CFB 34-34 in OT is a coin flip and the total is past 70", Math.abs(ot.bets[0].wc - 0.5) < 0.03 && ot.px.total(70.5).gt > 0.99, { p: ot.bets[0].wc, t: ot.px.total(70.5) });
+check("live: a game not in progress isn't priced", E.livePrice(nbaBase, { ...row("NBA", 1, 720, 0, 0, ""), state: "pre" }, "NBA") === null);
+const soc = E.livePrice({ L: 1.4, muH: 1.5, muA: 1.2, otP: 0.5 }, { state: "in", period: 2, clock: 4800, display: "80'", detail: "80'", home: { score: "1" }, away: { score: "0" } }, "Soccer");
+check("live soccer: three-way chances, home up 1-0 at 80'", soc.bets.length === 3 && soc.bets[0].wc > 0.75 && Math.abs(soc.bets.reduce((t, b) => t + b.wc, 0) - 1) < 1e-6, soc.bets.map(b => b.wc));
 console.log(`overtime: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -79,10 +79,11 @@ check("power urls", powerUrl("CBB", 2027).includes("mens-college-basketball/seas
 // live scores
 {
   const b = realNBA(); const c = b.events[0].competitions[0];
-  c.status.type = { state: "in", completed: false, shortDetail: "Q3 5:12" }; c.competitors.forEach((x, i) => { x.score = i ? "71" : "68"; });
+  c.status.type = { state: "in", completed: false, shortDetail: "Q3 5:12" }; c.status.period = 3; c.status.clock = 312; c.status.displayClock = "5:12"; c.competitors.forEach((x, i) => { x.score = i ? "71" : "68"; });
   const L = liveBoard(b, "NBA"), r = L.find(x => x.id === b.events[0].id);
   check("live: team game row", L.length === b.events.length && r.state === "in" && r.detail === "Q3 5:12" && r.away.abbr === "PHI" && r.home.abbr === "DET" && r.away.score !== "" && r.home.score !== "", r);
   check("live: no score before the start", L.filter(x => x.state === "pre").every(x => x.away.score === "" && x.home.score === ""));
+  check("live: row carries the period and seconds left for live pricing", r.period === 3 && r.clock === 312 && r.display === "5:12", { period: r.period, clock: r.clock, display: r.display });
   const t = liveBoard({ events: [{ name: "Paris", groupings: [{ grouping: { slug: "mens-singles" }, competitions: [{ id: "m1", date: "2026-11-03T15:00Z", round: { displayName: "Round 2" }, status: { type: { state: "in", shortDetail: "3rd Set" } },
     competitors: [{ order: 0, athlete: { displayName: "A Player" }, linescores: [{ value: 6 }, { value: 3 }] }, { order: 1, athlete: { displayName: "B Player" }, linescores: [{ value: 4 }, { value: 6 }] }] }] },
     { grouping: { slug: "mens-doubles" }, competitions: [{ id: "d1", competitors: [{}, {}] }] }] }] }, "Tennis");

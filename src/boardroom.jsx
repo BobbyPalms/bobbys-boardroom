@@ -1448,12 +1448,20 @@ async function fetchSlate(sport, opts = {}) {
   const ks = sport === "NFL" || sport === "CFB" || sport === "GRID" ? [0, 1, 2, 3, 4, 5, 6] : [0, 1];
   const days = ks.map(k => sportsDay(k));
   const onDay = await Promise.all(days.map(d => leaguesOn(sport, d).catch(() => [])));
+  // games in progress today are kept too (opts.live): the board re-prices them from the score and clock (livePrice)
+  const liveOut = [];
   const per = await pool(R.leagues.filter(l => (!opts.league || l === opts.league) && onDay.some(ls => ls.includes(l))), 6, async league => {
     let ctx = null;
     for (let i = 0; i < ks.length; i++) {
       if (!onDay[i].includes(league)) continue;
       const j = await board(sport, league, days[i]).catch(() => null);
-      if (!j || !parseScoreboard(j, sport, { league }).some(g => g.state === "pre")) continue;
+      if (!j) continue;
+      const states = parseScoreboard(j, sport, { league });
+      if (i === 0 && opts.live && states.some(g => g.state === "in")) {
+        ctx = ctx || await routeContext(sport, league, hist);
+        liveOut.push(...parseScoreboard(j, sport, { ...ctx, league }).filter(g => g.state === "in"));
+      }
+      if (!states.some(g => g.state === "pre")) continue;
       ctx = ctx || await routeContext(sport, league, hist);
       const games = parseScoreboard(j, sport, { ...ctx, league }).filter(g => g.state === "pre");
       if (games.length) return games;
@@ -1461,12 +1469,13 @@ async function fetchSlate(sport, opts = {}) {
     return [];
   });
   const games = per.flat().sort((a, b) => a.date.localeCompare(b.date));
-  await applyQBR(games, sport);
-  await applyGoalies(games, sport);
-  await applyPower(games, sport);
-  await applySplits(games, sport);
+  const both = [...games, ...liveOut];
+  await applyQBR(both, sport);
+  await applyGoalies(both, sport);
+  await applyPower(both, sport);
+  await applySplits(both, sport);
   const sc = SLATE_SCOPE[sport];
-  return { sport, league: opts.league || null, slateDate: games.length ? etDayLabel(games[0].date) : etDayLabel(new Date().toISOString()), sources: ["Live scoreboard, standings & odds routes (Public-ESPN-API)", "DraftKings lines via the scoreboard", "Public bets / money %: Action Network + DraftKings Network"], games: (!opts.all && sc && games.length > Math.max(sc.cap, 40) ? [...games].sort((x, y) => (!!y.mkt - !!x.mkt) || x.date.localeCompare(y.date)).slice(0, Math.max(sc.cap, 40)).sort((x, y) => x.date.localeCompare(y.date)) : games) };
+  return { sport, league: opts.league || null, live: liveOut, slateDate: games.length ? etDayLabel(games[0].date) : etDayLabel(new Date().toISOString()), sources: ["Live scoreboard, standings & odds routes (Public-ESPN-API)", "DraftKings lines via the scoreboard", "Public bets / money %: Action Network + DraftKings Network"], games: (!opts.all && sc && games.length > Math.max(sc.cap, 40) ? [...games].sort((x, y) => (!!y.mkt - !!x.mkt) || x.date.localeCompare(y.date)).slice(0, Math.max(sc.cap, 40)).sort((x, y) => x.date.localeCompare(y.date)) : games) };
 }
 
 // ---- cache: one scan per sport, reused by SLATE and BEST OF SLATE (20 min) ---
@@ -1509,7 +1518,7 @@ function getSlate(sport, { force = false, onRetry } = {}) {
   if (!force) { const hit = peekSlate(sport); if (hit) return Promise.resolve(hit); }
   if (slateFlight[sport]) return slateFlight[sport];           // a second click joins the scan already running
   const [tab, lg] = sport.split("@");
-  const p = fetchSlate(tab, { league: lg || null }).then(data => {
+  const p = fetchSlate(tab, { league: lg || null, live: true }).then(data => {
     const rec = { t: Date.now(), day: etDay(), data };
     if (data.games.length) {                                   // never cache an empty result
       slateMem[sport] = rec;
@@ -1999,6 +2008,44 @@ function rankSlate(rawGames, sport) {
   return { sport, rows, best, scale: scaleInfo, counts };
 }
 
+// ─── LIVE EDGES (2026-11-28): games in progress, re-priced from the score and the clock ────────────────────────
+// Each live game's full-game scoring rates are set once per slate scan (liveBase): the books' pre-game line
+// (spread + total -> each side's expected score) pooled with the sim at the sport's blend weight, since the books beat
+// the sim on every graded sport. Every board refresh then prices what's left (livePrice): those rates times the share of
+// the game still to play, on top of the current score, overtime settled the sport's own way. The board compares the
+// result with Kalshi's live price; a live edge needs 5 points (pre-game: 3), because the score and clock are all the
+// model knows (no injuries, fouls, momentum or who has the ball).
+const LIVE_EDGE = 5;
+function liveBase(games, sport) {
+  const P = LEAGUE[sport], out = [];
+  if (!P || P.fam === "indiv" || P.fam === "field") return out;
+  for (const g of games || []) {
+    try {
+      const x = slateGameToMatchData(g, sport);
+      const plan = buildPlan(x.md.home, x.md.away, sport, { ...x.md, live: null }, { neutral: x.neutral, live: null });
+      let muH = plan.muH, muA = plan.muA;
+      const m = x.mkt || {}, ms = P.fam === "norm" && m.awaySpread != null && m.total > 0 ? marketScores(-m.awaySpread, m.total) : null;
+      const sw = clampTo(blendW(sport), 0.02, 0.5);
+      if (ms) {                                               // the line is a final score: take overtime back out like buildPlan does
+        const c = SPORT_CFG[sport].hasDraw ? 1 : Math.max(0.5, 1 - tieProb(ms.ms, ms.ma, P) * otAdded(sport) / (ms.ms + ms.ma));
+        muH = sw * muH + (1 - sw) * ms.ms * c; muA = sw * muA + (1 - sw) * ms.ma * c;
+      } else if (m.total > 0 && muH + muA > 0) { const k = m.total / (muH + muA); muH *= (1 - sw) * k + sw; muA *= (1 - sw) * k + sw; }
+      out.push({ eventId: g.id ? String(g.id) : null, away: x.md.away.abbr, home: x.md.home.abbr, L: plan.L, muH, muA, otP: otHomeProb(muH, muA, P), anchored: !!ms });
+    } catch (_) { /* a game the engine can't read stays unpriced */ }
+  }
+  return out;
+}
+// a board row in progress -> { lv, px, bets } with the moneyline (and draw) chances right now
+function livePrice(base, row, sport) {
+  if (!base || !row || row.state !== "in") return null;
+  const lv = liveState(sport, { live: { period: row.period, clock: row.clock, display: row.display, detail: row.detail }, statusText: row.detail, home: { score: row.home?.score }, away: { score: row.away?.score } });
+  if (!(lv.rem > 0)) return null;
+  const px = priceGame({ L: base.L, muH: base.muH * lv.rem, muA: base.muA * lv.rem, otP: base.otP, live: lv }, sport, 1);
+  const mk = (key, side, p) => ({ key, market: "ML", side, wc: p, live: true, minEdge: LIVE_EDGE });
+  const bets = [mk("ml-home", "home", px.ml.pH), mk("ml-away", "away", px.ml.pA), ...(px.ml.pD != null ? [mk("ml-draw", "draw", px.ml.pD)] : [])];
+  return { lv, px, bets, live: true, mkt: {}, grade: null, status: "live", anchored: base.anchored };
+}
+
 // ─── RESULTS TRACKER: every priced game is logged, graded on the final score, and learned from ───────────
 // Run in the background by the GitHub data job (scripts/track.mjs); records live in data/track/, what's learned in
 // data/learned.json, which every visitor's page reads. Learning is deliberately slow and bounded: it only
@@ -2313,7 +2360,7 @@ async function fetchFinals(sport, games) {
   return n;
 }
 // The background tracker (scripts/track.mjs, run by the GitHub data job) drives these. The page never logs or grades.
-export const engine = { runSimulations, priceGame, liveState, LEAGUE, learnFrom, buildPlan, fetchMatchup, driverLine, poolSide, powerLeague, RESULTS, _powerFits, startBlend, makeBet, reportCard, candidates, pickBar, fairPrices, V5, V4_KEEP, techAnswers, voteBet, shopKalshi, kalshiAsk, kalshiOdds, blendPrior, blendWeights, setKalshiBook, eloFor, RESULTS_: () => RESULTS };   // for the tests
+export const engine = { runSimulations, priceGame, liveState, LEAGUE, learnFrom, buildPlan, fetchMatchup, driverLine, poolSide, powerLeague, RESULTS, _powerFits, startBlend, makeBet, reportCard, candidates, pickBar, fairPrices, V5, V4_KEEP, techAnswers, voteBet, shopKalshi, kalshiAsk, kalshiOdds, blendPrior, blendWeights, setKalshiBook, eloFor, RESULTS_: () => RESULTS, livePrice, liveBase, LIVE_EDGE };   // for the tests
 export const tracker = { fetchSlate, rankSlate, trackSlate, fetchIndiv, trackIndiv, fetchFinals, trackLoad, trackSave, refreshLearned, trackStats, startedET, isIndiv, isField, SPORT_KEYS, TRACK_LS,
   reconstructCall, trackKey, trackUpsert, trackGrade, board, leaguesOn, indivFinal, etISO, LEAGUE, setKalshiBook };
 // <<< SLATE ENGINE
@@ -2701,7 +2748,7 @@ function useKal() {
 }
 // the slate's ranking for the tab (or league) on screen: from the 20-minute cache, else scanned once
 const _rankMemo = new Map();
-const rankedOf = rec => { const k = `${rec.data.sport}|${rec.t}`; if (!_rankMemo.has(k)) { _rankMemo.clear(); try { _rankMemo.set(k, rankSlate(rec.data.games, rec.data.sport)); } catch (_) { _rankMemo.set(k, null); } } return _rankMemo.get(k); };
+const rankedOf = rec => { const k = `${rec.data.sport}|${rec.t}`; if (!_rankMemo.has(k)) { _rankMemo.clear(); try { const R = rankSlate(rec.data.games, rec.data.sport); R.liveBase = liveBase(rec.data.live || [], rec.data.sport); _rankMemo.set(k, R); } catch (_) { _rankMemo.set(k, null); } } return _rankMemo.get(k); };
 function useHomeSlate(sport, league, on) {
   const [st, setSt] = useState({ id: null, ranked: null, loading: false, err: null });
   useEffect(() => {
@@ -2734,7 +2781,8 @@ function boardGames(rows, ranked, sport) {
     if (row.state === "post") continue;
     const rec = recs.find(r => r.eventId && String(r.eventId) === String(row.id)) || recs.find(r => !r.eventId && r.md.away.abbr === row.away.abbr && r.md.home.abbr === row.home.abbr) || null;
     if (rec) used.add(rec);
-    out.push(build(row, row.state === "pre" ? rec : null));
+    const lb = row.state === "in" ? (ranked?.liveBase || []).find(x => (x.eventId && x.eventId === String(row.id)) || (x.away === row.away.abbr && x.home === row.home.abbr)) : null;
+    out.push(build(row, row.state === "pre" ? rec : lb ? livePrice(lb, row, sport) : null));
   }
   for (const rec of recs) if (!used.has(rec) && rec.eventId) out.push(build(null, rec));   // the slate's next day (tomorrow's games)
   const rank = g => (g.state === "in" ? 0 : 1);
@@ -2746,10 +2794,10 @@ function PriceBtn({ s, k, inCart, compact = false }) {
   if (!s) return <div style={{ padding: compact ? "6px 2px" : "8px", border: `1px dashed ${T.line}`, color: T.faint, fontSize: 11, textAlign: "center" }}>–</div>;
   const on = inCart.has(pickKey(s.leg)), kp = k && k.ok ? k : null;
   const price = kp ? fmtAm(kp.am) : s.odds != null ? fmtOdds(s.odds) : "";
-  const edge = s.bet && kp ? Math.round((s.bet.wc - kp.price) * 100) : null, hot = edge != null && edge >= 3;
+  const edge = s.bet && kp ? Math.round((s.bet.wc - kp.price) * 100) : null, hot = edge != null && edge >= (s.bet.minEdge ?? 3);
   const nm = legLabel(s.leg);
-  return <button onClick={() => cartToggle(s.leg)} aria-pressed={on} aria-label={`${on ? "take off the slip" : "add to the slip"}: ${nm}`} title={kp ? `Kalshi ${cents(kp.price)}${s.bet ? ` · sim ${Math.round(s.bet.wc * 100)}%` : ""}` : s.odds != null ? "posted line (Kalshi prices it on the slip)" : "Kalshi prices it on the slip"}
-    style={{ display: "grid", gridTemplateColumns: compact ? "minmax(0,1fr)" : "minmax(0,1fr) auto", gap: compact ? 2 : 4, alignItems: "center", width: "100%", padding: compact ? "5px 5px" : "8px", border: `1px solid ${on ? NEON.teal : hot ? NEON.green : T.line}`, background: on ? "rgba(23,242,208,.16)" : hot ? "rgba(43,255,136,.08)" : "rgba(9,2,17,.6)", color: T.ink, fontFamily: F.m, fontSize: compact ? 11 : 12, cursor: "pointer", textAlign: "left" }}>
+  return <button onClick={() => cartToggle(s.leg)} aria-pressed={on} aria-label={`${on ? "take off the slip" : "add to the slip"}: ${nm}`} title={kp ? `Kalshi ${cents(kp.price)}${s.bet ? ` · ${s.bet.live ? "live algo" : "sim"} ${Math.round(s.bet.wc * 100)}%` : ""}` : s.odds != null ? "posted line (Kalshi prices it on the slip)" : "Kalshi prices it on the slip"}
+    style={{ display: "grid", gridTemplateColumns: compact ? "minmax(0,1fr)" : "minmax(0,1fr) auto", gap: compact ? 2 : 4, alignItems: "center", width: "100%", padding: compact ? "5px 5px" : "8px", border: `1px solid ${on ? NEON.teal : hot ? NEON.green : T.line}`, background: on ? "rgba(23,242,208,.16)" : hot ? "rgba(43,255,136,.08)" : "rgba(9,2,17,.6)", boxShadow: hot && !on ? `0 0 10px ${NEON.green}55` : "none", color: T.ink, fontFamily: F.m, fontSize: compact ? 11 : 12, cursor: "pointer", textAlign: "left" }}>
     <span style={{ minWidth: 0, overflowWrap: "anywhere", fontSize: compact ? 10 : undefined, color: compact ? T.dim : undefined }}>{s.label}</span>
     <b style={{ color: kp ? NEON.teal : "#fff", whiteSpace: "nowrap" }}>{price || "+"}</b>
   </button>;
@@ -2758,7 +2806,8 @@ const edgeLine = (col, ka, kh) => {
   const e = (s, k) => (s?.bet && k?.ok ? { v: Math.round((s.bet.wc - k.price) * 100), wc: s.bet.wc, s } : null);
   const best = [e(col.a, ka), e(col.h, kh)].filter(Boolean).sort((x, y) => y.v - x.v)[0];
   if (!best) { const b = [col.a?.bet, col.h?.bet].filter(Boolean).sort((x, y) => y.edge - x.edge)[0]; return b ? { t: `sim ${Math.round(b.wc * 100)}%`, c: T.faint } : null; }
-  return best.v >= 3 ? { t: `${best.s.label} · sim ${Math.round(best.wc * 100)}% · edge +${best.v}`, c: NEON.green } : { t: `sim ${Math.round(best.wc * 100)}% · no edge`, c: T.faint };
+  const live = !!best.s.bet?.live, need = best.s.bet?.minEdge ?? 3, who = live ? "live algo" : "sim";
+  return best.v >= need ? { t: `${live ? "LIVE EDGE · " : ""}${best.s.label} · ${who} ${Math.round(best.wc * 100)}% · edge +${best.v}`, c: NEON.green } : { t: `${who} ${Math.round(best.wc * 100)}% · no edge${live ? " (live needs +5)" : ""}`, c: T.faint };
 };
 // the Kalshi price of every side on the board (public prices: no key needed to look). One object, so the price
 // lookups don't restart on every render.
