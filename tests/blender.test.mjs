@@ -43,6 +43,14 @@ logSnap(log, "NBA|2026-11-13|OKC@LAC", g, moved, "t3");
 check("log: a move adds a point and first stays", log.games["NBA|2026-11-13|OKC@LAC"].hist.length === 2 && log.games["NBA|2026-11-13|OKC@LAC"].first.ml.away[1] === 0.64);
 for (let i = 0; i < HIST_MAX + 20; i++) { const s2 = JSON.parse(JSON.stringify(snap)); s2.ml.away = i % 2 ? [0.3, 0.32] : [0.4, 0.42]; logSnap(log, "K", g, s2, `x${i}`); }
 check("log: history is capped and keeps the first point", log.games.K.hist.length === HIST_MAX && log.games.K.hist[0][0] === "x0");
+// soccer: the draw found by its TIE ticker; no draw price means no three-way chances
+const sm = [mk("KXLIGAMXGAME-26NOV28AMEMON-AME", "America", 0.47, 0.48), mk("KXLIGAMXGAME-26NOV28AMEMON-MON", "Monterrey", 0.23, 0.24), mk("KXLIGAMXGAME-26NOV28AMEMON-TIE", "Tie (America vs Monterrey)", 0.28, 0.29)];
+const sg2 = { sport: "Soccer", day: "2026-11-28", away: { abbr: "MTY", name: "Monterrey" }, home: { abbr: "AME", name: "America" } };
+const ss = snapGame(sg2, groupMarkets(sm));
+check("soccer: draw found by its TIE ticker", ss && ss.ml.tie && ss.ml.tie[1] === 0.29 && ss.draw === true, ss);
+check("soccer: three-way chances sum to 1", ss && Math.abs(kalshiProbs(ss).d - 0.285 / 1.0) < 0.01, kalshiProbs(ss));
+const ss2 = snapGame(sg2, groupMarkets(sm.slice(0, 2)));
+check("soccer: no draw price, no chances", ss2 && kalshiProbs(ss2) === null);
 check("mid: one-sided book uses what is there", mid([null, 0.4]) === 0.4 && mid(null) === null);
 
 // ---------- techniques ----------

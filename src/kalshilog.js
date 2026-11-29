@@ -49,8 +49,11 @@ export function snapGame(g, bySeries) {
     if (f && (!hit || f.score > hit.score)) { hit = f; lgHit = lg; }
   }
   if (!hit) return null;
-  const snap = { code: hit.code, event: hit.e.event_ticker, t: { home: hit.home.ticker, away: hit.away.ticker, tie: hit.tie?.ticker || null },
-    ml: { home: quote(hit.home), away: quote(hit.away), tie: hit.tie ? quote(hit.tie) : null }, spr: { home: [], away: [] }, tot: [] };
+  // the draw: the matcher knows a market titled "Tie"; Kalshi also lists it by a TIE ticker or as the event's third market
+  const others = (hit.e.markets || []).filter(m => m.ticker !== hit.home.ticker && m.ticker !== hit.away.ticker);
+  const tie = hit.tie || others.find(m => suffix(m.ticker) === "TIE" || /\b(tie|draw)\b/i.test(m.yes_sub_title || "")) || (others.length === 1 && g.sport === "Soccer" ? others[0] : null);
+  const snap = { code: hit.code, event: hit.e.event_ticker, t: { home: hit.home.ticker, away: hit.away.ticker, tie: tie?.ticker || null },
+    ml: { home: quote(hit.home), away: quote(hit.away), tie: tie ? quote(tie) : null }, spr: { home: [], away: [] }, tot: [], ...(g.sport === "Soccer" ? { draw: true } : {}) };
   const sameGame = ser => (bySeries[ser] || []).find(e => String(e.event_ticker).split("-")[1] === hit.code);
   const hs = suffix(hit.home.ticker), as = suffix(hit.away.ticker);
   const spr = sameGame(seriesFor(g.sport, lgHit, "spread"));
@@ -72,6 +75,7 @@ export function kalshiProbs(snap) {
   if (!snap) return null;
   const h = mid(snap.ml.home), a = mid(snap.ml.away), d = snap.ml.tie ? mid(snap.ml.tie) : 0;
   if (h == null || a == null) return null;
+  if (snap.draw && !(d > 0)) return null;                     // a three-way game without the draw price can't be read
   const z = h + a + (d || 0);
   return z > 0 ? { h: h / z, a: a / z, d: (d || 0) / z } : null;
 }
