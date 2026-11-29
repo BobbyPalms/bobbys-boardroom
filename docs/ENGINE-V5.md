@@ -18,7 +18,7 @@ Every other sport gets these changes.
 - Walk-forward (fit on the first 60% of days, tested on the rest): the best sim weight next to the market was 0 in
   CBB, CFB, NBA, NFL and NHL. The sim's disagreements with the price carry no edge, so the bar has to be high.
 - Replay of every tracked game through the old and new rules (the play's own logged result and units), sports other
-  than CBBW/NHL: old -76.3u on 680 picks, v5 -13.6u on 257. Rules were chosen on this same data, and the spread/total
+  than CBBW/NHL: old -76.3u on 570 picks, v5 -5.5u on 245 (-13.6u on 257 before NBA totals were benched). Rules were chosen on this same data, and the spread/total
   replay moves the logged pull to the new price, so treat it as a check on the direction, not a forecast.
 
 ## Not done / next

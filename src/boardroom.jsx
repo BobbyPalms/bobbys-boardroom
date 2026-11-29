@@ -1653,7 +1653,7 @@ const OTHER_DEFAULT = -110;
 //    moneyline side the market gives at least 30% (about +233 or shorter). Anything under the bar is shown as a pass.
 //  • A market where the sim's side has lost over 100+ graded lines (below 50% even at the top of a 90% range) is
 //    benched until it recovers; the learner works that out from the tracker every run (learnFrom → bench).
-// Replayed on the tracked games, these rules took the other sports from -76 units on 680 picks to -14 on 257.
+// Replayed on the tracked games, these rules took the other sports from -76.3 units on 570 picks to -5.5 on 245.
 const V4_KEEP = new Set(["CBBW", "NHL"]);
 const V5 = { minEv: 0.02, mlFloor: 0.30, benchMin: 100, benchZ: 1.645 };
 const v5On = sport => !V4_KEEP.has(sport);
