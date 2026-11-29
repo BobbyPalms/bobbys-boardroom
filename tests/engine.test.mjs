@@ -31,7 +31,8 @@ const s2 = E.liveState("NBA", { live: { period: 4, clock: 60, display: "1:00", d
 check("live state: NBA period + clock", Math.abs(s2.rem - 60 / 2880) < 1e-9, s2);
 const B = team("Away Hoops", "AWB", 114, 114), C = team("Home Hoops", "HMB", 114, 114);
 const tie = E.runSimulations(C, B, "NBA", md("NBA", B, C, s2), 8000);
-check("live NBA: tied with a minute left is close to a coin flip", tie.homeWin > 40 && tie.homeWin < 65 && tie.avgHome > 101 && tie.avgHome < 106, { h: tie.homeWin, avg: tie.avgHome });
+// a tie after the last minute goes to a real 5-minute overtime (about 12 points a side), not a 1-point decider
+check("live NBA: tied with a minute left is close to a coin flip", tie.homeWin > 40 && tie.homeWin < 65 && tie.avgHome > 101 && tie.avgHome < 108, { h: tie.homeWin, avg: tie.avgHome });
 const p2 = E.priceGame(tie.plan, "NBA", 1);
 check("live NBA pricing: no home or away win without a final margin", Math.abs(p2.ml.pH + p2.ml.pA - 1) < 1e-6 && Math.abs(p2.meanT - (tie.avgHome + tie.avgAway)) < 1.5, { pH: p2.ml.pH, meanT: p2.meanT, sim: tie.avgHome + tie.avgAway });
 

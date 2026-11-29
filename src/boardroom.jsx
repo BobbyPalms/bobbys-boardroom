@@ -378,7 +378,10 @@ function liveState(sport, g) {
     if (m) { const inn = +m[2], w = /^top/i.test(m[1]) ? 0 : /^(mid|bot)/i.test(m[1]) ? 1 : 2; el = Math.min(0.99, ((inn - 1) * 2 + w) / 18); }
   } else if (REG[sport] && lv.period != null) {
     const [np, len] = REG[sport], p = lv.period, left = lv.clock != null ? Math.max(0, Math.min(len, lv.clock)) : len / 2;
-    el = /half ?time/i.test(d) ? 0.5 : p > np ? 0.99 : Math.min(0.995, ((p - 1) * len + (len - left)) / (np * len));
+    // in overtime: football's is untimed possessions (what's left is settled by the overtime outcomes); elsewhere the
+    // clock left in the extra period is played at the regulation scoring rate
+    el = /half ?time/i.test(d) ? 0.5 : p > np ? (FOOTBALL.has(sport) || lv.clock == null ? 0.995 : Math.min(0.995, 1 - left / (np * len)))
+      : Math.min(0.995, ((p - 1) * len + (len - left)) / (np * len));
   }
   if (el == null) el = 0.5;
   return { hs, as, el, rem: Math.max(0.005, 1 - el), label: d || lv.display || "in progress", period: lv.period ?? null, clock: lv.display || "" };
@@ -882,6 +885,51 @@ function leagueL(md, sport) {
   const P = LEAGUE[sport], x = md?.league?.gpg;
   return x > 0.8 * P.L && x < 1.2 * P.L ? x : P.L;
 }
+// ─── Overtime and late-game football scoring (2026-11-28) ─────────────────────────────────────────────────
+// A tie after regulation used to be settled by giving the overtime winner one point. That's right for hockey (OT /
+// shootout goal) and close enough for baseball's extra innings, but football can't win an overtime by 1 from a tie
+// without a missed kick, and a basketball overtime adds about ten points a side. Each sport's overtime is now a list of
+// outcomes: [winner's points added, loser's points added, chance] [J]: shaped on how these overtimes are decided
+// (college: a possession each from the 25, 2-point tries from the 2nd OT and a 2-point shootout from the 3rd; NFL:
+// a possession each, then sudden death; basketball: a 5-minute period at the league's scoring rate).
+const OT_CFB = [[3, 0, .21], [7, 0, .23], [6, 0, .04], [7, 3, .12], [7, 6, .02], [10, 7, .08], [13, 7, .06], [15, 7, .05], [15, 13, .11], [17, 15, .05], [9, 7, .03]];
+const OT_NFL = [[3, 0, .27], [7, 0, .17], [6, 3, .18], [6, 0, .10], [10, 7, .10], [8, 7, .05], [9, 3, .05], [13, 7, .08]];
+const FOOTBALL = new Set(["NFL", "CFB", "GRID"]);
+const BASKET_MIN = { NBA: 48, WNBA: 40, CBB: 40, CBBW: 40, HOOPS: 40 };
+const _ot = {};
+function otOutcomes(sport) {
+  if (_ot[sport]) return _ot[sport];
+  let out = [[1, 0, 1]];
+  if (sport === "CFB") out = OT_CFB;
+  else if (FOOTBALL.has(sport)) out = OT_NFL;
+  else if (BASKET_MIN[sport]) {                               // 5 minutes at the league's pace; the winning margin a folded bell curve (SD 4.5)
+    const m = LEAGUE[sport].L * 5 / BASKET_MIN[sport], ws = [];
+    for (let k = 1; k <= 14; k++) { const w = Math.round(m + k / 2); ws.push([w, Math.max(0, w - k), Math.exp(-k * k / (2 * 4.5 * 4.5))]); }
+    const z = ws.reduce((t, x) => t + x[2], 0); out = ws.map(([a, b, p]) => [a, b, p / z]);
+  }
+  return (_ot[sport] = out);
+}
+const otAdded = sport => otOutcomes(sport).reduce((t, [a, b, p]) => t + (a + b) * p, 0);   // expected points an overtime adds
+function drawOT(sport) { let u = Math.random(); for (const o of otOutcomes(sport)) { u -= o[2]; if (u <= 0) return o; } const L = otOutcomes(sport); return L[L.length - 1]; }
+// Football with a quarter or less to play scores in touchdowns, field goals and conversions, not in single points:
+// scoring plays at a Poisson rate, each worth 7 (58%), 3 (35%), 6 (4%), 8 (2%) or a 2-point safety (1%) [J].
+const FB_EVENTS = [[7, .58], [3, .35], [6, .04], [8, .02], [2, .01]];
+const FB_PER = FB_EVENTS.reduce((t, [v, p]) => t + v * p, 0);
+const FB_LATE = 0.25;                                          // share of the game left below which a live football game uses scoring plays
+const lateFootball = (sport, lv) => FOOTBALL.has(sport) && lv && lv.rem <= FB_LATE;
+function footballPmf(mu, K = 90) {
+  const lam = Math.max(0, mu) / FB_PER, out = new Array(K + 1).fill(0);
+  let cur = new Array(K + 1).fill(0); cur[0] = 1;
+  let pn = Math.exp(-lam);
+  for (let n = 0; n <= 16; n++) {
+    for (let x = 0; x <= K; x++) out[x] += pn * cur[x];
+    const nx = new Array(K + 1).fill(0);
+    for (let x = 0; x <= K; x++) if (cur[x]) for (const [v, p] of FB_EVENTS) if (x + v <= K) nx[x + v] += cur[x] * p;
+    cur = nx; pn *= lam / (n + 1);
+  }
+  return out;
+}
+function sampleFootball(mu) { const n = poissonSample(Math.max(0, mu) / FB_PER); let pts = 0; for (let i = 0; i < n; i++) { let u = Math.random(); for (const [v, p] of FB_EVENTS) { u -= p; if (u <= 0) { pts += v; break; } } } return pts; }
 function otHomeProb(muH, muA, P) {
   return P.fam === "norm" ? normCdf((muH - muA) * Math.sqrt(P.otF) / P.sdM) : muH / (muH + muA);
 }
@@ -923,9 +971,9 @@ function buildPlan(home, away, sport, md, opts = {}) {
   const TL = learn && learn.teams ? learn.teams : null, tH = TL ? TL[home.abbr] : null, tA = TL ? TL[away.abbr] : null;
   const teamAdj = { h: (tH ? tH[0] : 1) * (tA ? tA[1] : 1), a: (tA ? tA[0] : 1) * (tH ? tH[1] : 1), home: tH || null, away: tA || null };
   muH *= teamAdj.h; muA *= teamAdj.a;
-  // The expected scores above are final scores, which already contain overtime. The sim adds a point to the OT
-  // winner, so take that point out of the regulation means to keep the expected total where it belongs.
-  if (!SPORT_CFG[sport].hasDraw) { const c = 1 - tieProb(muH, muA, P) / (muH + muA); muH *= c; muA *= c; }
+  // The expected scores above are final scores, which already contain overtime. Take what an overtime adds (a point in
+  // hockey, a score or two in football, about ten a side in basketball) out of the regulation means.
+  if (!SPORT_CFG[sport].hasDraw) { const c = Math.max(0.5, 1 - tieProb(muH, muA, P) * otAdded(sport) / (muH + muA)); muH *= c; muA *= c; }
   // a game in progress: only the share of the game still to play is simulated, on top of the current score
   const lv = opts.live !== undefined ? opts.live : md?.live || null;
   const otP = otHomeProb(muH, muA, P);
@@ -962,7 +1010,7 @@ function sampleNormalPair(plan, P) {                       // correlated normals
 const DC_RHO = { Soccer: -0.07 };
 function simulateGame(plan, sport) {
   const P = LEAGUE[sport], cfg = SPORT_CFG[sport], rho = !plan.live && DC_RHO[sport] || 0;
-  let [hS, aS] = P.fam === "norm" ? sampleNormalPair(plan, P) : [sampleCount(plan.muH, P), sampleCount(plan.muA, P)];
+  let [hS, aS] = lateFootball(sport, plan.live) ? [sampleFootball(plan.muH), sampleFootball(plan.muA)] : P.fam === "norm" ? sampleNormalPair(plan, P) : [sampleCount(plan.muH, P), sampleCount(plan.muA, P)];
   if (rho) {                                                  // accept each sampled scoreline in proportion to its correction
     const M = 1 + Math.abs(rho) * Math.max(1, plan.muH * plan.muA);
     for (let k = 0; k < 20 && Math.random() * M > dcTau(hS, aS, plan.muH, plan.muA, rho); k++) { hS = sampleCount(plan.muH, P); aS = sampleCount(plan.muA, P); }
@@ -970,8 +1018,8 @@ function simulateGame(plan, sport) {
   if (plan.live) { hS += plan.live.hs; aS += plan.live.as; }    // a game in progress: what's left on top of the current score
   if (hS !== aS) return { hS, aS, extra: null };
   if (cfg.hasDraw) return { hS, aS, extra: "draw" };
-  const hw = Math.random() < plan.otP;
-  return { hS: hw ? hS + 1 : hS, aS: hw ? aS : aS + 1, extra: cfg.otLabel };
+  const hw = Math.random() < plan.otP, [wa, la] = drawOT(sport);
+  return { hS: hS + (hw ? wa : la), aS: aS + (hw ? la : wa), extra: cfg.otLabel };
 }
 
 function runSimulations(home, away, sport, matchData, n=10000, opts={}) {
@@ -1600,7 +1648,18 @@ function priceGame(plan, sport, scale = 1) {
   // a game in progress: the plan holds only the scoring still to come, so the final adds the current score
   const lv = plan.live, dH = lv ? lv.hs : 0, dA = lv ? lv.as : 0;
   let pm, pt, mLo, tLo = 0;
-  if (P.fam === "norm") {
+  let tiedDone = false;
+  if (lateFootball(sport, lv)) {                             // late football: each side's points still to come from scoring plays
+    const a = footballPmf(rH), b = footballPmf(rA), K = a.length - 1, O = otOutcomes(sport), pad = 40;
+    mLo = dH - dA - K - pad; tLo = dH + dA; pm = new Array(2 * K + 2 * pad + 1).fill(0); pt = new Array(2 * K + pad + 1).fill(0);
+    for (let i = 0; i <= K; i++) if (a[i] > 1e-12) for (let j = 0; j <= K; j++) {
+      const w = a[i] * b[j]; if (w < 1e-14) continue;
+      const im = i - j + K + pad;
+      if (i + dH !== j + dA) { pm[im] += w; pt[i + j] += w; continue; }
+      for (const [wa, la, p] of O) { pm[im + (wa - la)] += w * otP * p; pm[im - (wa - la)] += w * (1 - otP) * p; pt[i + j + wa + la] += w * p; }   // tied: overtime
+    }
+    tiedDone = true;
+  } else if (P.fam === "norm") {
     const sd0 = SPREAD_SD[sport], k = lv ? Math.sqrt(Math.max(0.01, lv.rem)) : 1, sd = { m: sd0.m * k, t: sd0.t * k };
     const mu = rH - rA + dH - dA, tot = rH + rA + dH + dA;
     const D = Math.ceil(Math.abs(mu) + 7 * sd.m) + 1;
@@ -1620,10 +1679,16 @@ function priceGame(plan, sport, scale = 1) {
       else { pm[im + 1] += w * otP; pm[im - 1] += w * (1 - otP); pt[i + j + 1] += w; }
     }
   }
-  if (P.fam === "norm" && !draw) {                          // regulation tie -> overtime: margin +1 / -1, and the winner's extra point lands in the total
-    const i0 = -mLo, w = pm[i0];
-    pm[i0] = 0; pm[i0 + 1] += w * otP; pm[i0 - 1] += w * (1 - otP);
-    pt = pt.map((v, i) => (1 - w) * v + w * (i > 0 ? pt[i - 1] : 0));
+  if (P.fam === "norm" && !draw && !tiedDone) {             // regulation tie -> overtime, settled by this sport's overtime outcomes
+    const O = otOutcomes(sport), pad = Math.max(...O.map(o => o[0] - o[1])), padT = Math.max(...O.map(o => o[0] + o[1]));
+    pm = [...new Array(pad).fill(0), ...pm, ...new Array(pad).fill(0)]; mLo -= pad;
+    const i0 = -mLo, w = i0 >= 0 && i0 < pm.length ? pm[i0] : 0;
+    if (w > 0) {
+      pm[i0] = 0;
+      for (const [wa, la, p] of O) { pm[i0 + (wa - la)] += w * otP * p; pm[i0 - (wa - la)] += w * (1 - otP) * p; }
+      const base = [...pt, ...new Array(padT).fill(0)];
+      pt = base.map((v, i) => (1 - w) * v + w * O.reduce((t, [wa, la, p]) => t + p * (i - wa - la >= 0 ? base[i - wa - la] : 0), 0));
+    }
   }
   const norm = a => { const z = a.reduce((t, v) => t + v, 0) || 1; return a.map(v => v / z); };   // tails cut off at the ends (totals below 0, scores past the cap) are renormalised away
   pm = norm(pm); pt = norm(pt);

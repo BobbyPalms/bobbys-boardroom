@@ -1,0 +1,63 @@
+// Overtime and late-game football: a tied game can only end the way its sport's overtime ends (no 35-34 from 34-34
+// in college football), basketball overtimes add about ten points a side, hockey still wins by one.
+import { build } from "esbuild";
+import { mkdtempSync } from "fs";
+import { tmpdir } from "os";
+import { join, dirname } from "path";
+import { fileURLToPath } from "url";
+let pass = 0, fail = 0;
+const check = (n, c, d) => { if (c) pass++; else { fail++; console.log("  FAIL:", n, d === undefined ? "" : JSON.stringify(d).slice(0, 400)); } };
+const root = join(dirname(fileURLToPath(import.meta.url)), ".."), out = join(mkdtempSync(join(tmpdir(), "bbot-")), "engine.mjs");
+globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {}, key: () => null, length: 0 };
+await build({ entryPoints: [join(root, "src/boardroom.jsx")], bundle: true, platform: "node", format: "esm", outfile: out, jsx: "automatic", loader: { ".jsx": "jsx" }, define: { "process.env.NODE_ENV": '"production"', __BUILD__: '"test"' }, logLevel: "error" });
+const { engine: E } = await import(out);
+const team = (name, abbr, gpg, gaa) => ({ name, abbr, record: "6-5", gpg, gaa, gp: 11, has: { gpg: true, gaa: true, gk: false, qb: false, rating: false, lineup: false }, prev: {}, hist: [], xg: {}, goalie: { name: "TBD" }, skaters: [] });
+const md = (sport, a, h, live) => ({ away: a, home: h, league: { gpg: E.LEAGUE[sport].L }, matchInfo: {}, live });
+const scoreOf = s => { const m = s.match(/(\d+)–(\d+)/); return [+m[1], +m[2]]; };
+
+// Oklahoma State at Kansas, 34-34, in overtime
+const OKST = team("Oklahoma State", "OKST", 31, 30), KU = team("Kansas", "KU", 30, 29);
+const lv = E.liveState("CFB", { live: { period: 5, clock: 0, display: "OT", detail: "OT" }, home: { score: 34 }, away: { score: 34 } });
+const sim = E.runSimulations(KU, OKST, "CFB", md("CFB", OKST, KU, lv), 10000, { power: false });
+const top = sim.topSL.map(x => x.score);
+check("CFB 34-34 in OT: 35-34 is not a likely score", !top.some(s => /35–34|34–35/.test(s)), top);
+const margins = sim.topSL.map(x => { const [a, h] = scoreOf(x.score); return Math.abs(a - h); });
+check("CFB 34-34 in OT: top scores are won by a field goal, a touchdown or a 2-point try", margins.every(m => [2, 3, 4, 6, 7].includes(m)), sim.topSL);
+check("CFB 34-34 in OT: nobody finishes under 34", sim.avgHome >= 34 && sim.avgAway >= 34 && top.every(s => scoreOf(s).every(v => v >= 34)), top);
+const px = E.priceGame(sim.plan, "CFB", 1);
+const m1 = px.margin(0.5).gt - px.margin(1.5).gt + (px.margin(-1.5).gt - px.margin(-0.5).gt);
+check("CFB OT pricing: a 1-point finish is rare (missed kick only)", m1 < 0.03, m1);
+check("CFB OT pricing: total at least 68 + a field goal", px.total(70.5).gt > 0.95, px.total(70.5));
+check("CFB OT pricing agrees with the sims on the winner", Math.abs(px.ml.pH * 100 - sim.homeWin) < 3, { exact: px.ml.pH, sim: sim.homeWin });
+
+// late in the 4th, tied: what's left comes in football scores
+const lv2 = E.liveState("CFB", { live: { period: 4, clock: 90, display: "1:30", detail: "1:30 - 4th" }, home: { score: 34 }, away: { score: 34 } });
+const late = E.runSimulations(KU, OKST, "CFB", md("CFB", OKST, KU, lv2), 10000, { power: false });
+const lateTop = late.topSL.slice(0, 5).map(x => x.score);
+check("CFB 34-34 with 1:30 left: no 35-34 or 36-34 among the likely finishes", !lateTop.some(s => /3[56]–34|34–3[56]/.test(s) && !/OT/.test(s)), lateTop);
+const pl = E.priceGame(late.plan, "CFB", 1);
+check("CFB late pricing: no single-point margins outside overtime", pl.margin(0.5).gt - pl.margin(1.5).gt < 0.03, pl.margin(0.5));
+
+// NBA overtime adds about ten points a side
+const B = team("Away Hoops", "AWB", 114, 114), C = team("Home Hoops", "HMB", 114, 114);
+const lvN = E.liveState("NBA", { live: { period: 5, clock: 300, display: "5:00", detail: "5:00 - OT" }, home: { score: 101 }, away: { score: 101 } });
+const nba = E.runSimulations(C, B, "NBA", md("NBA", B, C, lvN), 8000, { power: false });
+check("NBA tied in OT: each side adds about 10", nba.avgHome > 108 && nba.avgHome < 115 && nba.avgAway > 108, { h: nba.avgHome, a: nba.avgAway });
+check("NBA tied in OT: 102-101 is not the likely finish", !nba.topSL.slice(0, 3).some(x => /101–102|102–101/.test(x.score)), nba.topSL.slice(0, 3));
+
+// hockey: still one goal
+const lvH = E.liveState("NHL", { live: { period: 4, clock: 300, display: "5:00", detail: "5:00 - OT" }, home: { score: 2 }, away: { score: 2 } });
+const H1 = team("Away Pucks", "AWP", 3, 3), H2 = team("Home Pucks", "HMP", 3, 3);
+const nhl = E.runSimulations(H2, H1, "NHL", md("NHL", H1, H2, lvH), 6000, { power: false });
+check("NHL tied in OT: 3-2 either way", /2–3|3–2/.test(nhl.topSL[0].score), nhl.topSL.slice(0, 2));
+
+// pre-game: expected totals stay near the teams' scoring (overtime points taken out of regulation)
+const pre = E.runSimulations(C, B, "NBA", md("NBA", B, C, null), 20000, { power: false });
+check("NBA pre-game: expected total still about 2 x 114", Math.abs(pre.avgHome + pre.avgAway - 228) < 6, pre.avgHome + pre.avgAway);
+const ppre = E.priceGame(pre.plan, "NBA", 1);
+check("NBA pre-game: exact and simulated totals agree", Math.abs(ppre.meanT - (pre.avgHome + pre.avgAway)) < 1.5, { exact: ppre.meanT, sim: pre.avgHome + pre.avgAway });
+const cfbPre = E.runSimulations(KU, OKST, "CFB", md("CFB", OKST, KU, null), 20000, { power: false }), cp = E.priceGame(cfbPre.plan, "CFB", 1);
+check("CFB pre-game: exact and simulated totals agree", Math.abs(cp.meanT - (cfbPre.avgHome + cfbPre.avgAway)) < 1.5, { exact: cp.meanT, sim: cfbPre.avgHome + cfbPre.avgAway });
+
+console.log(`overtime: ${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);
