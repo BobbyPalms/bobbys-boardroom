@@ -3,7 +3,7 @@ import { liveFeed } from "./livetrack.js";
 import { parseFinal, finalRundown, algoReview, teamStatRows, colOrder, groupTitle } from "./postgame.js";
 import { UP, HARD, SOFT, PAIRS, SURRENDER, KEY, bookCall } from "./book.js";
 import { propOf, gameFor, legProgress, kalshiGameLeg } from "./legtrack.js";
-import { fitPower, marketScores, dcTau, applyKeyNumbers, logitPool } from "./power.js";
+import { fitPower, marketScores, dcTau, applyKeyNumbers, logitPool, devigPower } from "./power.js";
 import { parseTennis, parseUFC, eloP, tennisOutlook, rateFor, servePoints, tennisLive, readSets, tourOf, h2hShard, parseSetScores, fitServe, tennisSim, overProb, coverProb, TOUR_GAMES } from "./ratings.js";
 import { liveBoard, matchSplit, teamQueryScore, fifaIndex, matchFifa, athleteSeasonUrl, playerRating, athleteLogUrl, logRefs, combineStats, parseLineups, probableLineup, lastCompletedEvent, teamScheduleUrl, qbrUrl, parseQBR, qbrToRating, athleteStatsUrl, parseGoalie, powerUrl, parsePower, powerRatios } from "./routes.js";
 import { parsePick, resolvePick, slipPrice, readOdds, fmtAm, legLabel, amToDec, money as cash, USERNAME_RE, amToPct, readOddsAs, fmtOdds as oddsAs, legFromRow } from "./bets.js";
@@ -1642,6 +1642,32 @@ const fmtLine = l => l === 0 ? "PK" : (l > 0 ? "+" : "-") + Math.abs(l);
 const pair = (o1, o2) => { const a = 1 / decOdds(o1), b = 1 / decOdds(o2); return a / (a + b); };   // no-vig prob of side 1
 const OTHER_DEFAULT = -110;
 
+// ─── Engine v5 pick rules (2026-11-28) ───────────────────────────────────────────────────────────────────
+// Every sport except the two that improved under v4 (women's college hoops and the NHL, which keep v4 exactly as it
+// was). Evidence [S] from this site's 7,152 graded games, Nov 3-28:
+//  • The proportional no-vig price overrated longshots (sides it called 6% won 2.4%), so the engine kept "finding"
+//    value on big underdogs: moneyline picks at +250 or longer went 382 bets for -133 units. Prices now lose their vig
+//    by the power method (devigPower), which scored better in 6 of 7 sports.
+//  • On games it had not seen, the best weight on the sim next to the market was 0 in every one of these sports: its
+//    disagreements with the price carried no edge. So a pick has to clear a real bar: EV of 2% or more, and a
+//    moneyline side the market gives at least 30% (about +233 or shorter). Anything under the bar is shown as a pass.
+//  • A market where the sim's side has lost over 100+ graded lines (below 50% even at the top of a 90% range) is
+//    benched until it recovers; the learner works that out from the tracker every run (learnFrom → bench).
+// Replayed on the tracked games, these rules took the other sports from -76 units on 680 picks to -14 on 257.
+const V4_KEEP = new Set(["CBBW", "NHL"]);
+const V5 = { minEv: 0.02, mlFloor: 0.30, benchMin: 100, benchZ: 1.645 };
+const v5On = sport => !V4_KEEP.has(sport);
+// no-vig probabilities for every side of one market, in the order given
+const fairPrices = (sport, odds) => { const q = odds.map(o => 1 / decOdds(o)); if (!v5On(sport)) { const s = q.reduce((t, v) => t + v, 0); return q.map(v => v / s); } return devigPower(q); };
+// why a +EV bet is not an official pick under v5 (null = it is one)
+function pickBar(b, sport) {
+  if (!v5On(sport)) return null;
+  if (LEARNED[sport]?.bench?.includes(b.market)) return `${b.market === "SPR" ? "Spreads" : b.market === "TOT" ? "Totals" : "Moneylines"} are benched for this sport: the sim's side has been losing there`;
+  if (b.market === "ML" && b.fair < V5.mlFloor) return `Longshot: the market gives this side ${(b.fair * 100).toFixed(0)}%, under the ${V5.mlFloor * 100}% floor`;
+  if (b.ev < V5.minEv) return `EV ${(b.ev * 100).toFixed(1)}% is under the ${V5.minEv * 100}% bar`;
+  return null;
+}
+
 // The sim's probability is blended with the no-vig market price: the market also knows injuries, rotations and
 // roster moves the team stats can't see. bw = weight on the sim (learned per sport from graded games, see learnFrom).
 // Starting weight on the sim until 60 graded moneylines teach it (learnFrom). v4 [S]: on 2,620 NFL games 2017-26 the
@@ -1675,25 +1701,25 @@ function candidates(rec, px, sport, totalsOk) {
   rec.pricing = { pH, pD, pA };
   if (cfg.hasDraw) {                                           // 3-way moneyline needs all three prices to be priced fairly
     if (m.homeML != null && m.awayML != null && m.drawML != null) {
-      const tot = [m.homeML, m.drawML, m.awayML].reduce((s, o) => s + 1 / decOdds(o), 0);
-      [["home", m.homeML, pH], ["draw", m.drawML, pD], ["away", m.awayML, pA]].forEach(([side, o, p]) =>
-        out.push(makeBet({ bw, key: `ml-${side}`, market: "ML", side, odds: o, w: p, l: 1 - p, fair: (1 / decOdds(o)) / tot,
+      const nv = fairPrices(sport, [m.homeML, m.drawML, m.awayML]);
+      [["home", m.homeML, pH, nv[0]], ["draw", m.drawML, pD, nv[1]], ["away", m.awayML, pA, nv[2]]].forEach(([side, o, p, f]) =>
+        out.push(makeBet({ bw, key: `ml-${side}`, market: "ML", side, odds: o, w: p, l: 1 - p, fair: f,
           label: side === "draw" ? `Draw (${fmtOdds(o)})` : `${side === "home" ? H : A} ML (${fmtOdds(o)})` })));
     }
   } else if (m.homeML != null || m.awayML != null) {
-    const both = m.homeML != null && m.awayML != null;
-    if (m.homeML != null) out.push(makeBet({ bw, key: "ml-home", market: "ML", side: "home", odds: m.homeML, w: pH, l: pA, fair: both ? pair(m.homeML, m.awayML) : 1 / decOdds(m.homeML), label: `${H} ML (${fmtOdds(m.homeML)})` }));
-    if (m.awayML != null) out.push(makeBet({ bw, key: "ml-away", market: "ML", side: "away", odds: m.awayML, w: pA, l: pH, fair: both ? pair(m.awayML, m.homeML) : 1 / decOdds(m.awayML), label: `${A} ML (${fmtOdds(m.awayML)})` }));
+    const both = m.homeML != null && m.awayML != null, nv = both ? fairPrices(sport, [m.homeML, m.awayML]) : null;
+    if (m.homeML != null) out.push(makeBet({ bw, key: "ml-home", market: "ML", side: "home", odds: m.homeML, w: pH, l: pA, fair: both ? nv[0] : 1 / decOdds(m.homeML), label: `${H} ML (${fmtOdds(m.homeML)})` }));
+    if (m.awayML != null) out.push(makeBet({ bw, key: "ml-away", market: "ML", side: "away", odds: m.awayML, w: pA, l: pH, fair: both ? nv[1] : 1 / decOdds(m.awayML), label: `${A} ML (${fmtOdds(m.awayML)})` }));
   }
   if (m.awaySpread != null) {                                  // home covers when (home margin) > awaySpread
     const L = m.awaySpread, p = px.margin(L);
-    const oH = m.homeSpreadOdds ?? OTHER_DEFAULT, oA = m.awaySpreadOdds ?? OTHER_DEFAULT, fH = pair(oH, oA);
+    const oH = m.homeSpreadOdds ?? OTHER_DEFAULT, oA = m.awaySpreadOdds ?? OTHER_DEFAULT, fH = fairPrices(sport, [oH, oA])[0];
     out.push(makeBet({ bw, key: "sp-home", market: "SPR", side: "home", line: -L, odds: oH, w: p.gt, push: p.push, l: p.lt, fair: fH, label: `${H} ${fmtLine(-L)} (${fmtOdds(oH)})` }));
     out.push(makeBet({ bw, key: "sp-away", market: "SPR", side: "away", line: L, odds: oA, w: p.lt, push: p.push, l: p.gt, fair: 1 - fH, label: `${A} ${fmtLine(L)} (${fmtOdds(oA)})` }));
   }
   if (m.total != null && totalsOk) {
     const p = px.total(m.total);
-    const oO = m.overOdds ?? OTHER_DEFAULT, oU = m.underOdds ?? OTHER_DEFAULT, fO = pair(oO, oU);
+    const oO = m.overOdds ?? OTHER_DEFAULT, oU = m.underOdds ?? OTHER_DEFAULT, fO = fairPrices(sport, [oO, oU])[0];
     out.push(makeBet({ bw, key: "tot-over", market: "TOT", side: "over", line: m.total, odds: oO, w: p.gt, push: p.push, l: p.lt, fair: fO, label: `OVER ${m.total} (${fmtOdds(oO)})` }));
     out.push(makeBet({ bw, key: "tot-under", market: "TOT", side: "under", line: m.total, odds: oU, w: p.lt, push: p.push, l: p.gt, fair: 1 - fO, label: `UNDER ${m.total} (${fmtOdds(oU)})` }));
   }
@@ -1746,6 +1772,7 @@ function buildWhy(rec, sport) {
     if (sh === pk.side) why.push(`Market agrees: sharp money is reported on ${sh === "home" ? H : A}${rec.mkt.rlm ? " with a reverse line move" : rec.mkt.steam ? " with a steam move" : ""}.`);
     else flags.push(`Sharp money is reported on ${sh === "home" ? H : A}, the other side.`);
   }
+  if (rec.gate) flags.push(`Not an official pick (engine v5 bar): ${rec.gate}.`);
   if (rec.dq < 6) flags.push(`Data ${rec.dq}/6 sourced; league average used for ${rec.missing.join(", ")}.`);
   if (pk && pk.edge > 10) flags.push("Gap vs the market is over 10 pts. That usually means thin or stale inputs, so confirm with RUN FULL before betting.");
   if (rec.neutral) flags.push("Neutral site: home edge removed from this game.");
@@ -1786,10 +1813,12 @@ function rankSlate(rawGames, sport) {
     r.bets = candidates(r, px, sport, totalsOk);
     const f = DQ_FACTOR[Math.max(0, Math.min(6, r.dq))];
     r.bets.forEach(b => { b.score = b.kelly * 100 * f; });
-    const pos = r.bets.filter(b => b.ev > 0).sort((a, b) => b.score - a.score || b.ev - a.ev);
+    r.bets.forEach(b => { b.bar = b.ev > 0 ? pickBar(b, sport) : null; });
+    const pos = r.bets.filter(b => b.ev > 0 && !b.bar).sort((a, b) => b.score - a.score || b.ev - a.ev);
+    r.gate = null;
     if (!r.bets.length) { r.status = "model"; r.pick = null; r.score = 0; r.conv = Math.abs(Math.max(r.pricing.pH, r.pricing.pA) - 0.5); }
     else if (pos.length) { r.status = "bet"; r.pick = pos[0]; r.score = pos[0].score; }
-    else { r.status = "pass"; r.pick = [...r.bets].sort((a, b) => b.ev - a.ev)[0]; r.score = 0; }
+    else { r.status = "pass"; r.pick = [...r.bets].sort((a, b) => b.ev - a.ev)[0]; r.score = 0; r.gate = r.pick && r.pick.ev > 0 ? r.pick.bar : null; }
     r.grade = r.status === "bet" ? gradeOf(r.pick, r.dq) : r.status === "pass" ? "PASS" : "LEAN*";
     r.signals = computeSignals(r.md, s, sport);
     Object.assign(r, buildWhy(r, sport));
@@ -2014,6 +2043,20 @@ function learnFrom(games, sport) {
     }
     const w0 = startBlend(sport); bw = clampTo(w0 + (best.w - w0) * ml.length / (ml.length + 100), 0.05, 0.9);
   }
+  // v5 bench: the sim's side of every graded spread and total (the side it rated above the no-vig price). A market
+  // whose record stays under 50% even at the top of a 90% range over 100+ lines gets no official picks until it recovers.
+  const bench = [], lines = {};
+  if (v5On(sport)) for (const mk of ["SPR", "TOT"]) {
+    let w = 0, l = 0;
+    for (const g of gs) {
+      const ps = (g.plays || []).filter(p => p.market === mk && p.fair != null && p.wc != null);
+      if (ps.length !== 2) continue;
+      const s = ps[0].wc - ps[0].fair >= ps[1].wc - ps[1].fair ? ps[0] : ps[1];
+      if (s.res === "W") w++; else if (s.res === "L") l++;
+    }
+    const nl = w + l; lines[mk] = [w, l];
+    if (nl >= V5.benchMin && w / nl + V5.benchZ * Math.sqrt(0.25 / nl) < 0.5) bench.push(mk);
+  }
   // per team: actual vs projected points scored (attack) and allowed (defense), as log ratios net of the sport-wide
   // level, shrunk by games played (k/(k+12)) and capped at ±4%. Projections are taken back to before any team
   // adjustment was applied, so a team's correction never feeds on itself.
@@ -2026,7 +2069,7 @@ function learnFrom(games, sport) {
   const card = reportCard(gs, sport);
   const teams = {};
   for (const [abbr, [o, d, k]] of Object.entries(acc)) if (k >= 3) { const w = 1 / (k + 12); teams[abbr] = [+clampTo(Math.exp(o * w), 0.96, 1.04).toFixed(4), +clampTo(Math.exp(d * w), 0.96, 1.04).toFixed(4), k]; }
-  return { s, h, n, bw, nMl: ml.length, teams, card };
+  return { s, h, n, bw, nMl: ml.length, teams, card, ...(v5On(sport) ? { bench, lines } : {}) };
 }
 // The engine's report card against the market, from every graded game (shown as is, good or bad):
 // how far the projected margin and total landed from the final next to the closing line's miss, the log loss of the
@@ -2097,7 +2140,7 @@ async function fetchFinals(sport, games) {
   return n;
 }
 // The background tracker (scripts/track.mjs, run by the GitHub data job) drives these. The page never logs or grades.
-export const engine = { runSimulations, priceGame, liveState, LEAGUE, learnFrom, buildPlan, fetchMatchup, driverLine, poolSide, powerLeague, RESULTS, _powerFits, startBlend, makeBet, reportCard };   // for the tests
+export const engine = { runSimulations, priceGame, liveState, LEAGUE, learnFrom, buildPlan, fetchMatchup, driverLine, poolSide, powerLeague, RESULTS, _powerFits, startBlend, makeBet, reportCard, candidates, pickBar, fairPrices, V5, V4_KEEP };   // for the tests
 export const tracker = { fetchSlate, rankSlate, trackSlate, fetchIndiv, trackIndiv, fetchFinals, trackLoad, trackSave, refreshLearned, trackStats, startedET, isIndiv, isField, SPORT_KEYS, TRACK_LS,
   reconstructCall, trackKey, trackUpsert, trackGrade, board, leaguesOn, indivFinal, etISO, LEAGUE };
 // <<< SLATE ENGINE
@@ -3420,7 +3463,7 @@ function SlateRow({ r, sport, open, onToggle, onRunFull }) {
   const cfg = SPORT_CFG[sport], A = r.md.away, H = r.md.home, pk = r.pick, g = GRADE[r.grade] || GRADE.PASS;
   let head, sub, right = null;
   if (r.status === "bet") { head = pk.label; sub = `${MKT_NAME[pk.market]} · algo ${pc(pk.wc)}${pk.wcRaw != null && Math.abs(pk.wcRaw - pk.wc) > 0.005 ? ` (sim ${pc(pk.wcRaw)})` : ""} vs ${pc(pk.fair)} priced · edge ${signed(pk.edge)} pts`; right = <div style={{ textAlign: "right" }}><div style={{ fontFamily: F.d, fontSize: 15, fontWeight: 700, color: g.c }}>{signed(pk.ev * 100)}%</div><div style={{ fontSize: 10, color: T.dim }}>EV</div></div>; }
-  else if (r.status === "pass") { head = "No value at these prices"; sub = `closest: ${pk.label} · EV ${signed(pk.ev * 100)}%${Number.isFinite(pk.need) ? ` · a bet at ${fmtOdds(pk.need)} or better` : ""}`; }
+  else if (r.status === "pass") { head = r.gate ? "Under the pick bar" : "No value at these prices"; sub = `closest: ${pk.label} · EV ${signed(pk.ev * 100)}%${Number.isFinite(pk.need) ? ` · a bet at ${fmtOdds(pk.need)} or better` : ""}`; }
   else if (r.status === "model") { const homeFav = r.pricing.pH >= r.pricing.pA; head = `Algo leans ${homeFav ? H.abbr : A.abbr}`; sub = `${pc(Math.max(r.pricing.pH, r.pricing.pA))} to win · no usable odds found, so there is nothing to price`; }
   else { head = "Not enough sourced data to simulate"; sub = r.flags[0] || ""; }
   const proj = r.proj ? `proj ${A.abbr} ${r.proj.away.toFixed(1)} – ${H.abbr} ${r.proj.home.toFixed(1)} · total ${r.proj.total.toFixed(1)}` : "";

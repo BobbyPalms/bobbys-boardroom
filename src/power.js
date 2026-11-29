@@ -115,6 +115,19 @@ export function applyKeyNumbers(pm, lo, keys) {
 // ---------- scoring a forecast ----------
 export const logLoss = (p, won) => -Math.log(clamp(won ? p : 1 - p, 1e-6, 1));
 export const brier = (p, won) => (p - (won ? 1 : 0)) ** 2;
+// ---------- taking the vig out of a price ----------
+// Power method: find k with sum(q_i ^ k) = 1, where q_i = 1 / decimal odds. Unlike dividing by the sum (proportional),
+// it takes more of the vig out of longshots, which books shade most. v5 [S]: on this site's graded moneylines it scored
+// better than proportional in 6 of 7 sports (log loss), and sides priced at 6% "fair" by the proportional method won
+// 2.4% of the time against 3.9% by the power method.
+export function devigPower(q) {
+  const xs = q.map(v => clamp(v, 1e-6, 1));
+  if (xs.length < 2) return xs.slice();
+  let lo = 0.5, hi = 4;
+  for (let i = 0; i < 60; i++) { const k = (lo + hi) / 2, s = xs.reduce((t, v) => t + v ** k, 0); if (s > 1) lo = k; else hi = k; }
+  const k = (lo + hi) / 2, p = xs.map(v => v ** k), z = p.reduce((t, v) => t + v, 0) || 1;
+  return p.map(v => v / z);
+}
 // pooling two probabilities on the log-odds scale (the standard way to combine forecasts): w on the first
 export function logitPool(p1, p2, w) {
   const lg = p => Math.log(clamp(p, 1e-6, 1 - 1e-6) / (1 - clamp(p, 1e-6, 1 - 1e-6))), z = w * lg(p1) + (1 - w) * lg(p2);
