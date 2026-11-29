@@ -9,6 +9,8 @@ import { liveBoard, matchSplit, teamQueryScore, fifaIndex, matchFifa, athleteSea
 import { parsePick, resolvePick, slipPrice, readOdds, fmtAm, legLabel, amToDec, money as cash, USERNAME_RE, amToPct, readOddsAs, fmtOdds as oddsAs, legFromRow } from "./bets.js";
 import { seriesFor, mapLeg, sizeOrder, priceToAm, cents, comboCollection, bestComboQuote, quotesPath, positionOf, sellValue, sellOrder, bestSellQuote, feeEstimate, comboEstimate, syncPayload, comboCost, fillTotals, buyYesContracts, sellYesContracts, kalshiGameCode, gameEvents, sidePrices, importKey, signHeaders, savedKey, saveKey, forgetKey, API_ROOT, indexMarkets, kalshiSearch, kalshiLeg, quoteMarket, planFunding, transferBody } from "./kalshi.js";
 import { MENU, menuFor, placeOf, itemLabel } from "./sportmenu.js";
+import { TECHS, VOTERS, BLEND_PRIOR, eloFit, eloProbs, pythProbs, sharpProbs, blendProbs, sideP, coverP, learnBlend } from "./blender.js";
+import { snapGame, kalshiProbs, impliedMargin, impliedLine } from "./kalshilog.js";
 import { ROUTES, scoreboardUrl, standingsUrl, summaryUrl, parseStandings, leagueAvg, parseScoreboard, parseSummary, injuryNote, finalsFrom, espnSeason, ymd, etDayLabel, makeBoards, pool, sportsDay, sportsDayISO, fieldBoard, leagueName, seasonStartYear, FIELD_SPORTS } from "./routes.js";
 
 // ─── SPORT CONFIG ─────────────────────────────────────────────────────────────
@@ -1665,7 +1667,94 @@ function pickBar(b, sport) {
   if (LEARNED[sport]?.bench?.includes(b.market)) return `${b.market === "SPR" ? "Spreads" : b.market === "TOT" ? "Totals" : "Moneylines"} are benched for this sport: the sim's side has been losing there`;
   if (b.market === "ML" && b.fair < V5.mlFloor) return `Longshot: the market gives this side ${(b.fair * 100).toFixed(0)}%, under the ${V5.mlFloor * 100}% floor`;
   if (b.ev < V5.minEv) return `EV ${(b.ev * 100).toFixed(1)}% is under the ${V5.minEv * 100}% bar`;
+  if (b.vote && !b.vote.ok) return `The techniques don't agree: ${b.vote.agree} of ${b.vote.n} rate this bet above its price`;
   return null;
+}
+
+// ─── Engine v6: the blender (src/blender.js) ─────────────────────────────────────────────────────────────
+// Every game gets each technique's own answer (books, Kalshi, the 10K sim, Elo, Pythagorean, sharp money), pooled with
+// per-sport weights learned from graded games (the books lead until another technique beats them on new games). The
+// moneyline is priced off the pooled number; every bet is also priced at Kalshi's ask (fee included) and taken there when
+// it pays more, since that is where the bet goes; and the techniques vote: a pick needs most of them to rate it above
+// the price paid. Women's college hoops and the NHL show and log the blender but keep their v4 picks.
+let KALSHI_NOW = {}, KALSHI_BOOK = null;
+const setKalshiBook = b => { KALSHI_BOOK = b || null; };
+async function loadKalshiNow() { const j = await dataFile("kalshi/now.json"); if (j && j.games && typeof j.games === "object") KALSHI_NOW = j.games; return KALSHI_NOW; }
+const _eloFits = {};
+function eloFor(sport, league) {
+  const X = RESULTS[sport], L = X?.R?.leagues?.[league];
+  if (!L || !L.g) return null;
+  const k = `${sport}|${league}|${Object.keys(L.g).length}`;
+  if (!(k in _eloFits)) _eloFits[k] = eloFit(sport, L, X.hist, X.R.season);
+  return _eloFits[k];
+}
+function kalshiFor(rec, sport, day) {
+  if (KALSHI_BOOK) { try { return snapGame({ sport, league: rec.league, day, date: rec.date, away: rec.md.away, home: rec.md.home }, KALSHI_BOOK); } catch (_) { return null; } }
+  return KALSHI_NOW[trackKey(sport, day, rec.md.away.abbr, rec.md.home.abbr)] || null;
+}
+const blendPrior = sport => { const bw = clampTo(blendW(sport), 0.01, 0.9); return { ...BLEND_PRIOR, sim: +(bw / (1 - bw)).toFixed(4) }; };
+const blendWeights = sport => LEARNED[sport]?.blend?.w || blendPrior(sport);
+// each technique's answer for one game: { answers: { key: { p: {h, a, d}, margin? } }, kal: Kalshi snapshot }
+function techAnswers(rec, px, sport, day) {
+  const m = rec.mkt || {}, three = m.drawML != null, ans = {};
+  if (m.homeML != null && m.awayML != null && (!three || m.drawML != null)) {
+    const f = three ? devigPower([m.homeML, m.drawML, m.awayML].map(o => 1 / decOdds(o))) : devigPower([m.homeML, m.awayML].map(o => 1 / decOdds(o)));
+    ans.mkt = { p: three ? { h: f[0], d: f[1], a: f[2] } : { h: f[0], a: f[1], d: 0 }, margin: m.awaySpread ?? null };
+  }
+  const dP = ans.mkt?.p.d || (px.ml.pD || 0);
+  const kal = kalshiFor(rec, sport, day), kp = kalshiProbs(kal);
+  if (kp) ans.kal = { p: kp, margin: impliedMargin(kal) };
+  ans.sim = { p: { h: px.ml.pH, a: px.ml.pA, d: px.ml.pD || 0 }, margin: px.meanM };
+  const ef = eloFor(sport, rec.league), ep = eloProbs(ef, rec.md.home.abbr, rec.md.away.abbr, rec.neutral, three ? dP : 0);
+  if (ep) ans.elo = { p: ep.p, margin: ep.margin };
+  const pp = pythProbs(sport, rec.md.home, rec.md.away, rec.neutral, three ? dP : 0);
+  if (pp) ans.pyth = pp;
+  const sp = sharpProbs(ans.mkt?.p, { side: m.sharp, rlm: m.rlm, steam: m.steam });
+  if (sp) ans.sharp = sp;
+  return { answers: ans, kal };
+}
+// what one bet costs on Kalshi (the ask, in dollars), when Kalshi lists exactly that bet
+function kalshiAsk(snap, b) {
+  if (!snap) return null;
+  if (b.market === "ML") { const q = snap.ml[b.side === "draw" ? "tie" : b.side]; return q ? q[1] : null; }
+  const at = (ladder, k) => (ladder || []).find(x => Math.abs(x[0] - k) < 1e-9);
+  if (b.market === "TOT") { const r = at(snap.tot, b.line); if (!r) return null; return b.side === "over" ? r[2] : r[1] != null ? +(1 - r[1]).toFixed(2) : null; }
+  if (b.market === "SPR") {                                    // "TEAM wins by over k": a minus line is YES on that team, a plus line is NO on the other
+    const k = Math.abs(b.line), fav = b.line < 0 ? b.side : b.side === "home" ? "away" : "home", r = at(snap.spr[fav], k);
+    if (!r) return null; return b.line < 0 ? r[2] : r[1] != null ? +(1 - r[1]).toFixed(2) : null;
+  }
+  return null;
+}
+// Kalshi's price as American odds, fee included (7% x p x (1 - p) per contract)
+const kalshiOdds = ask => (ask > 0 && ask < 1 ? priceToAm(ask + 0.07 * ask * (1 - ask)) : null);
+function shopKalshi(b, snap) {
+  const ask = kalshiAsk(snap, b), o = kalshiOdds(ask);
+  if (o == null || !(decOdds(o) > decOdds(b.odds) + 1e-9)) return ask != null ? { ...b, kAsk: ask, kOdds: o } : b;
+  const nb = makeBet({ key: b.key, market: b.market, side: b.side, line: b.line, odds: o, w: b.wc, l: 1 - b.wc, push: b.push, fair: b.fair, bw: 1,
+    label: `${b.label.replace(/\s*\([^)]*\)\s*$/, "")} (Kalshi ${Math.round(ask * 100)}¢)` });
+  return { ...nb, wcRaw: b.wcRaw, venue: "kalshi", kAsk: ask, kOdds: o, bookOdds: b.odds };
+}
+// the vote on one bet: each technique says whether it rates the bet above the price paid (Kalshi sits out when the bet is
+// bought from it). Moneylines: every technique; spreads (point sports): the sim, Elo's margin, Kalshi's ladder, sharp
+// money; totals: the sim and Kalshi.
+function voteBet(rec, b, sport) {
+  const be = b.be, ans = rec.tech || {}, votes = [];
+  const add = (key, p) => { if (p != null && Number.isFinite(p)) votes.push({ key, p, agree: p > be + 0.005, against: p < be - 0.005 }); };
+  const sd = SPREAD_SD[sport]?.m, normFam = LEAGUE[sport]?.fam === "norm";
+  if (b.market === "ML") {
+    for (const k of VOTERS) { if (k === "kal" && b.venue === "kalshi") continue; const a = ans[k]; if (a?.p) add(k, sideP(a.p, b.side)); }
+  } else {
+    add("sim", b.wcRaw);
+    const ask = b.venue === "kalshi" ? null : b.kAsk;
+    if (ask != null) add("kal", ask);                           // what Kalshi charges for the same bet = its chance of it
+    if (b.market === "SPR" && normFam && rec.mkt?.awaySpread != null) {
+      const L = rec.mkt.awaySpread, e = ans.elo?.margin;
+      if (e != null && sd) { const ph = coverP(e, L, sd); add("elo", b.side === "home" ? ph : 1 - ph); }
+      if (rec.mkt.sharp === "home" || rec.mkt.sharp === "away") add("sharp", rec.mkt.sharp === b.side ? be + 0.02 : be - 0.02);
+    }
+  }
+  const n = votes.length, agree = votes.filter(v => v.agree).length, against = votes.filter(v => v.against).length;
+  return { votes, n, agree, against, ok: n === 0 ? true : agree >= Math.ceil(0.6 * n) && against <= Math.floor(n / 3) };
 }
 
 // The sim's probability is blended with the no-vig market price: the market also knows injuries, rotations and
@@ -1699,17 +1788,20 @@ function candidates(rec, px, sport, totalsOk) {
   const cfg = SPORT_CFG[sport], m = rec.mkt, A = rec.md.away.abbr, H = rec.md.home.abbr, out = [];
   const { pH, pD, pA } = px.ml;                                // a tie after regulation is already settled in overtime by team strength inside priceGame
   rec.pricing = { pH, pD, pA };
+  // v6: the moneyline is priced off the blender's pooled number (it already holds the books' price), so no second pooling
+  const B = v5On(sport) && rec.blendP ? rec.blendP : null, mlBw = B ? 1 : bw;
+  const mlP = { home: B ? B.h : pH, draw: B ? B.d : pD, away: B ? B.a : pA };
   if (cfg.hasDraw) {                                           // 3-way moneyline needs all three prices to be priced fairly
     if (m.homeML != null && m.awayML != null && m.drawML != null) {
       const nv = fairPrices(sport, [m.homeML, m.drawML, m.awayML]);
-      [["home", m.homeML, pH, nv[0]], ["draw", m.drawML, pD, nv[1]], ["away", m.awayML, pA, nv[2]]].forEach(([side, o, p, f]) =>
-        out.push(makeBet({ bw, key: `ml-${side}`, market: "ML", side, odds: o, w: p, l: 1 - p, fair: f,
+      [["home", m.homeML, mlP.home, nv[0]], ["draw", m.drawML, mlP.draw, nv[1]], ["away", m.awayML, mlP.away, nv[2]]].forEach(([side, o, p, f]) =>
+        out.push(makeBet({ bw: mlBw, key: `ml-${side}`, market: "ML", side, odds: o, w: p, l: 1 - p, fair: f,
           label: side === "draw" ? `Draw (${fmtOdds(o)})` : `${side === "home" ? H : A} ML (${fmtOdds(o)})` })));
     }
   } else if (m.homeML != null || m.awayML != null) {
     const both = m.homeML != null && m.awayML != null, nv = both ? fairPrices(sport, [m.homeML, m.awayML]) : null;
-    if (m.homeML != null) out.push(makeBet({ bw, key: "ml-home", market: "ML", side: "home", odds: m.homeML, w: pH, l: pA, fair: both ? nv[0] : 1 / decOdds(m.homeML), label: `${H} ML (${fmtOdds(m.homeML)})` }));
-    if (m.awayML != null) out.push(makeBet({ bw, key: "ml-away", market: "ML", side: "away", odds: m.awayML, w: pA, l: pH, fair: both ? nv[1] : 1 / decOdds(m.awayML), label: `${A} ML (${fmtOdds(m.awayML)})` }));
+    if (m.homeML != null) out.push(makeBet({ bw: mlBw, key: "ml-home", market: "ML", side: "home", odds: m.homeML, w: mlP.home, l: mlP.away, fair: both ? nv[0] : 1 / decOdds(m.homeML), label: `${H} ML (${fmtOdds(m.homeML)})` }));
+    if (m.awayML != null) out.push(makeBet({ bw: mlBw, key: "ml-away", market: "ML", side: "away", odds: m.awayML, w: mlP.away, l: mlP.home, fair: both ? nv[1] : 1 / decOdds(m.awayML), label: `${A} ML (${fmtOdds(m.awayML)})` }));
   }
   if (m.awaySpread != null) {                                  // home covers when (home margin) > awaySpread
     const L = m.awaySpread, p = px.margin(L);
@@ -1806,11 +1898,16 @@ function rankSlate(rawGames, sport) {
   for (const r of recs) {
     if (!r.sim) { r.status = "nodata"; r.bets = []; r.pick = null; r.score = 0; r.grade = "—"; Object.assign(r, buildWhy(r, sport)); r.why = r.why.length ? r.why : []; r.flags.unshift(`Not enough sourced data to simulate (${r.dq}/6 key inputs found).`); continue; }
     const s = r.sim, px = priceGame(s.plan, sport, scale);
+    const tday = r.date && Number.isFinite(Date.parse(r.date)) ? etISO(r.date) : etDay();
+    { const T6 = techAnswers(r, px, sport, tday); r.tech = T6.answers; r.kal = T6.kal; r.blendW = blendWeights(sport); r.blendP = blendProbs(r.tech, r.blendW); }
     r.proj = { home: (px.meanT + px.meanM) / 2, away: (px.meanT - px.meanM) / 2, margin: px.meanM, total: px.meanT, raw: { home: s.avgHome, away: s.avgAway } };
     const ratio = r.mkt.total > 0 ? r.unscaledTotal / r.mkt.total : null;
     const totalsOk = ratios.length >= 3 || ratio == null || Math.abs(ratio - 1) <= 0.2;
     r.totalSkipped = !totalsOk && r.mkt.total != null; r.skippedTotal = r.unscaledTotal;
     r.bets = candidates(r, px, sport, totalsOk);
+    if (v5On(sport)) r.bets = r.bets.map(b => shopKalshi(b, r.kal));    // v6: take the bet on Kalshi when it pays more
+    else r.bets = r.bets.map(b => { const a = kalshiAsk(r.kal, b); return a != null ? { ...b, kAsk: a, kOdds: kalshiOdds(a) } : b; });
+    r.bets.forEach(b => { b.vote = voteBet(r, b, sport); });
     const f = DQ_FACTOR[Math.max(0, Math.min(6, r.dq))];
     r.bets.forEach(b => { b.score = b.kelly * 100 * f; });
     r.bets.forEach(b => { b.bar = b.ev > 0 ? pickBar(b, sport) : null; });
@@ -1883,7 +1980,12 @@ function dayISO(label) {                                   // "Tue Nov 3" -> "20
 const validGame = g => !!(g && typeof g === "object" && g.key && g.sport && SPORT_CFG[g.sport] && typeof g.day === "string" && Array.isArray(g.plays) && g.away && g.home
   && g.p && Number.isFinite(g.p.h) && Number.isFinite(g.p.a) && (g.proj == null || Number.isFinite(g.proj.total)));
 const trackKey = (sport, day, a, h) => `${sport}|${day}|${a}@${h}`;
-const PLAY_FIELDS = b => ({ key: b.key, market: b.market, side: b.side, line: b.line, odds: b.odds, label: b.label, wc: b.wc, fair: b.fair, ev: b.ev, edge: b.edge });
+const PLAY_FIELDS = b => ({ key: b.key, market: b.market, side: b.side, line: b.line, odds: b.odds, label: b.label, wc: b.wc, fair: b.fair, ev: b.ev, edge: b.edge,
+  ...(b.venue ? { venue: b.venue, bookOdds: b.bookOdds } : {}), ...(b.kAsk != null ? { kAsk: b.kAsk } : {}), ...(b.vote ? { vote: [b.vote.agree, b.vote.n] } : {}) });
+// v6: every technique's answer, kept with the call so the blender can learn each one's weight from the result
+const p3 = p => (p ? [r3(p.h), r3(p.a), r3(p.d || 0)] : null);
+const techSnap = t => (t ? Object.fromEntries(TECHS.map(x => [x.key, p3(t[x.key]?.p)]).filter(([, v]) => v)) : null);
+const kalSnap = k => (k ? { code: k.code, ml: k.ml, im: r3(impliedMargin(k)), it: r3(impliedLine(k.tot)) } : null);
 // What the algo knew and thought before the game, kept with the call so the post-game review can check each part:
 // each side's attack / defense ratings and the scoring they came in with, the expected scores, every situational factor
 // that moved a number, the spread of the simulations, injuries, public splits and the sharp side.
@@ -1909,6 +2011,7 @@ function snapRecord(sport, day, r, source) {
     p: { h: px.ml.pH, a: px.ml.pA, d: px.ml.pD || 0 },
     mkt: r.mkt ? { homeML: r.mkt.homeML ?? null, awayML: r.mkt.awayML ?? null, drawML: r.mkt.drawML ?? null, awaySpread: r.mkt.awaySpread ?? null, total: r.mkt.total ?? null } : null,
     plays: (r.bets || []).map(PLAY_FIELDS), pick: r.status === "bet" && r.pick ? r.pick.key : null, grade: r.grade || null, result: null,
+    ...(r.league ? { league: r.league } : {}), ...(r.tech ? { tech: techSnap(r.tech), blend: p3(r.blendP) } : {}), ...(r.kal ? { kal: kalSnap(r.kal) } : {}),
     ...(r.sim ? {} : { thin: true }), pre: preSnap(r, sim0, sport),
   };
 }
@@ -2069,7 +2172,12 @@ function learnFrom(games, sport) {
   const card = reportCard(gs, sport);
   const teams = {};
   for (const [abbr, [o, d, k]] of Object.entries(acc)) if (k >= 3) { const w = 1 / (k + 12); teams[abbr] = [+clampTo(Math.exp(o * w), 0.96, 1.04).toFixed(4), +clampTo(Math.exp(d * w), 0.96, 1.04).toFixed(4), k]; }
-  return { s, h, n, bw, nMl: ml.length, teams, card, ...(v5On(sport) ? { bench, lines } : {}) };
+  // v6 blender weights: every graded game whose techniques were logged before the start (oldest first)
+  const brows = gs.filter(g => g.tech && g.tech.mkt).sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0))
+    .map(g => ({ day: g.day, tech: g.tech, y: g.result.hs > g.result.as ? "h" : g.result.hs < g.result.as ? "a" : "d" }))
+    .filter(r => r.y !== "d" || SPORT_CFG[sport]?.hasDraw);
+  const blend = learnBlend(brows, blendPrior(sport));
+  return { s, h, n, bw, nMl: ml.length, teams, card, blend, ...(v5On(sport) ? { bench, lines } : {}) };
 }
 // The engine's report card against the market, from every graded game (shown as is, good or bad):
 // how far the projected margin and total landed from the final next to the closing line's miss, the log loss of the
@@ -2140,9 +2248,9 @@ async function fetchFinals(sport, games) {
   return n;
 }
 // The background tracker (scripts/track.mjs, run by the GitHub data job) drives these. The page never logs or grades.
-export const engine = { runSimulations, priceGame, liveState, LEAGUE, learnFrom, buildPlan, fetchMatchup, driverLine, poolSide, powerLeague, RESULTS, _powerFits, startBlend, makeBet, reportCard, candidates, pickBar, fairPrices, V5, V4_KEEP };   // for the tests
+export const engine = { runSimulations, priceGame, liveState, LEAGUE, learnFrom, buildPlan, fetchMatchup, driverLine, poolSide, powerLeague, RESULTS, _powerFits, startBlend, makeBet, reportCard, candidates, pickBar, fairPrices, V5, V4_KEEP, techAnswers, voteBet, shopKalshi, kalshiAsk, kalshiOdds, blendPrior, blendWeights, setKalshiBook, eloFor, RESULTS_: () => RESULTS };   // for the tests
 export const tracker = { fetchSlate, rankSlate, trackSlate, fetchIndiv, trackIndiv, fetchFinals, trackLoad, trackSave, refreshLearned, trackStats, startedET, isIndiv, isField, SPORT_KEYS, TRACK_LS,
-  reconstructCall, trackKey, trackUpsert, trackGrade, board, leaguesOn, indivFinal, etISO, LEAGUE };
+  reconstructCall, trackKey, trackUpsert, trackGrade, board, leaguesOn, indivFinal, etISO, LEAGUE, setKalshiBook };
 // <<< SLATE ENGINE
 
 // ─── JARVIS / MATRIX THEME ───────────────────────────────────────────────────
@@ -3459,6 +3567,44 @@ function WhyBlock({ r }) {
   </div>;
 }
 
+// THE BLENDER: each technique's own number for the game, its weight in the pooled number, and how it votes on the pick
+function BlenderBlock({ r, sport }) {
+  if (!r.tech || !r.md) return null;
+  const draw = !!SPORT_CFG[sport]?.hasDraw, W = r.blendW || {}, A = r.md.away.abbr, H = r.md.home.abbr;
+  const Wsum = TECHS.reduce((s, t) => s + (r.tech[t.key]?.p ? W[t.key] || 0 : 0), 0) || 1;
+  const pk = r.pick, vote = pk?.vote, vk = Object.fromEntries((vote?.votes || []).map(v => [v.key, v]));
+  const pct = v => (v == null ? "–" : `${Math.round(v * 100)}%`);
+  const rows = TECHS.map(t => ({ t, a: r.tech[t.key] })).filter(x => x.a?.p);
+  const cell = { padding: "4px 6px", textAlign: "right", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" };
+  const voteCell = k => { const v = vk[k]; if (!pk) return "–"; if (k === "mkt") return "price"; if (!v) return "–"; return v.agree ? <span style={{ color: NEON.green }}>✓</span> : v.against ? <span style={{ color: NEON.red }}>✗</span> : <span style={{ color: T.faint }}>=</span>; };
+  return <div style={{ marginTop: 10, border: `1px solid ${T.line}`, padding: "8px 10px" }}>
+    <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap", alignItems: "baseline" }}>
+      <span style={{ fontFamily: "Orbitron, sans-serif", fontSize: 10, letterSpacing: 1.5, color: T.chrome }}>THE BLENDER</span>
+      {vote && vote.n > 0 && <span style={{ fontSize: 11, color: vote.ok ? NEON.green : NEON.gold }}>{vote.agree} of {vote.n} techniques back {pk.label.replace(/\s*\(.*\)$/, "")}{pk.venue === "kalshi" ? " at Kalshi's price" : ""}</span>}
+    </div>
+    <div style={{ overflowX: "auto", marginTop: 6 }}>
+      <table style={{ borderCollapse: "collapse", width: "100%", fontSize: 11, color: T.ink }}>
+        <thead><tr style={{ color: T.faint, fontSize: 10 }}>
+          <th style={{ ...cell, textAlign: "left" }}>TECHNIQUE</th><th style={cell}>{A}</th>{draw && <th style={cell}>DRAW</th>}<th style={cell}>{H}</th><th style={cell}>WEIGHT</th><th style={cell}>PICK</th>
+        </tr></thead>
+        <tbody>
+          {rows.map(({ t, a }) => <tr key={t.key} style={{ borderTop: `1px solid ${T.line}` }} title={t.what}>
+            <td style={{ ...cell, textAlign: "left", color: T.dim }}>{t.label}</td>
+            <td style={cell}>{pct(a.p.a)}</td>{draw && <td style={cell}>{pct(a.p.d)}</td>}<td style={cell}>{pct(a.p.h)}</td>
+            <td style={{ ...cell, color: (W[t.key] || 0) > 0 ? T.ink : T.faint }}>{(W[t.key] || 0) > 0 ? pct((W[t.key] || 0) / Wsum) : "votes"}</td>
+            <td style={cell}>{voteCell(t.key)}</td>
+          </tr>)}
+          {r.blendP && <tr style={{ borderTop: `1px solid ${T.chrome}` }}>
+            <td style={{ ...cell, textAlign: "left", color: T.chrome, fontWeight: 700 }}>Blended</td>
+            <td style={{ ...cell, fontWeight: 700 }}>{pct(r.blendP.a)}</td>{draw && <td style={{ ...cell, fontWeight: 700 }}>{pct(r.blendP.d)}</td>}<td style={{ ...cell, fontWeight: 700 }}>{pct(r.blendP.h)}</td><td style={cell} /><td style={cell} />
+          </tr>}
+        </tbody>
+      </table>
+    </div>
+    <div style={{ fontSize: 10, color: T.faint, marginTop: 6, lineHeight: 1.5 }}>Weights are learned from graded games: a technique only gets a say in the price after it beats the books on games it hadn't seen. Until then it still votes on the pick.{pk?.kAsk != null ? ` Kalshi asks ${Math.round(pk.kAsk * 100)}¢ for this bet${pk.venue === "kalshi" ? `, better than the books' ${fmtOdds(pk.bookOdds)}, so it's priced there` : ""}.` : ""}</div>
+  </div>;
+}
+
 function SlateRow({ r, sport, open, onToggle, onRunFull }) {
   const cfg = SPORT_CFG[sport], A = r.md.away, H = r.md.home, pk = r.pick, g = GRADE[r.grade] || GRADE.PASS;
   let head, sub, right = null;
@@ -3488,6 +3634,7 @@ function SlateRow({ r, sport, open, onToggle, onRunFull }) {
       {r.sim && <button onClick={() => onRunFull(r)} style={{ padding: "5px 11px", border: `1px solid ${T.chrome}66`, background: "none", color: T.chrome, fontSize: 11, cursor: "pointer" }}>RUN FULL SIM ▸</button>}
     </div>
     {open && <div style={{ marginTop: 6, paddingTop: 8, borderTop: `1px solid ${T.line}` }}>
+      <BlenderBlock r={r} sport={sport} />
       <WhyBlock r={r} />
       {r.bets.length > 0 && <BetTable r={r} />}
       {(A.goalie.name !== "TBD" || H.goalie.name !== "TBD") && <div style={{ fontSize: 10, color: T.faint, marginTop: 8 }}>{cfg.gkLabel}: {A.abbr} {A.goalie.name}{starterStat(A, sport) ? ` (${starterStat(A, sport)})` : ""} · {H.abbr} {H.goalie.name}{starterStat(H, sport) ? ` (${starterStat(H, sport)})` : ""}{r.venue ? ` · ${r.venue}` : ""}</div>}
@@ -3628,7 +3775,8 @@ function BestPickScreen({ ranked, sport, meta, onBack, onSlate, onRunFull, onRef
       {lean && <div style={{ display: "flex", gap: 8, marginTop: 10 }}>{tile("ALGO WIN PROBABILITY", pc(Math.max(r.pricing.pH, r.pricing.pA)), "", g.c)}{tile("PROJECTED", `${A.abbr} ${r.proj.away.toFixed(1)} – ${H.abbr} ${r.proj.home.toFixed(1)}`, `total ${r.proj.total.toFixed(1)}`, T.ink)}</div>}
       <div style={{ marginTop: 16, paddingTop: 12, borderTop: `1px solid ${T.line}` }}>
         <div style={{ fontFamily: F.d, fontSize: 11, letterSpacing: 2, color: g.c, marginBottom: 6 }}>WHY</div>
-        <WhyBlock r={r} />
+        <BlenderBlock r={r} sport={sport} />
+      <WhyBlock r={r} />
       </div>
       {runners.length > 0 && <div style={{ marginTop: 12, paddingTop: 12, borderTop: `1px solid ${T.line}` }}>
         <div style={{ fontFamily: F.d, fontSize: 11, letterSpacing: 2, color: T.chrome, marginBottom: 6 }}>NEXT BEST</div>
@@ -5732,7 +5880,7 @@ export default function App() {
       else if(phase==="setup"&&inner) history.back();          // went home with an in-app button: drop the extra entry
     }catch(_){/* no history */}
   },[phase]);
-  useEffect(()=>{try{localStorage.removeItem(TRACK_LS);}catch(_){/* none */}loadLearned().then(()=>setTrackVer(v=>v+1)).catch(()=>{});},[]);
+  useEffect(()=>{try{localStorage.removeItem(TRACK_LS);}catch(_){/* none */}Promise.all([loadLearned(),loadKalshiNow().catch(()=>null)]).then(()=>setTrackVer(v=>v+1)).catch(()=>{});},[]);
 
   // One ranking per scan: SLATE, BEST OF SLATE and the way back from a full sim all read the same result.
   const ranked=useMemo(()=>{

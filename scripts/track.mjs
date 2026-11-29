@@ -9,6 +9,7 @@ import { mkdirSync, readFileSync, writeFileSync, existsSync, readdirSync } from 
 import { join } from "path";
 import { parseFinal, finalRundown, algoReview, archiveGame, boardFinal } from "../src/postgame.js";
 import { ROUTES, SITE, summaryUrl, fieldBoard, liveBoard, leagueName, pool } from "../src/routes.js";
+import { LOG_SPORTS, logSeries, groupMarkets, logSnap, logFile } from "../src/kalshilog.js";
 
 const ROOT = process.cwd(), LOCAL = "https://data.local/";
 const UA = { "User-Agent": "bobbys-boardroom-data-job/1.0", Accept: "application/json" };
@@ -59,6 +60,29 @@ localStorage.setItem(T.TRACK_LS, JSON.stringify({ v: 1, games, learnOn: true }))
 const before = Object.keys(T.trackLoad().games).length;
 T.refreshLearned();                                         // price today's board with what has been learned so far
 
+// ---- 0. Kalshi prices: every open game, spread and total market in the series our sports trade on ----
+// The engine reads them as a technique and prices each bet at Kalshi's ask when it pays more; every logged game's
+// snapshot goes into the price log below (kept forever, committed with the tracker's records).
+const KALSHI_API = "https://external-api.kalshi.com/trade-api/v2";
+let kalshiMarkets = 0;
+try {
+  const series = [...new Set(LOG_SPORTS.flatMap(sp => logSeries(sp)))];
+  const pages = await pool(series, 6, async ser => {
+    const out = []; let cursor = "", n = 0;
+    do {
+      const r = await fetch(`${KALSHI_API}/markets?series_ticker=${encodeURIComponent(ser)}&status=open&limit=1000${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
+      const j = r.ok ? await r.json().catch(() => null) : null;
+      if (!j) break;
+      for (const m of j.markets || []) out.push({ ...m, series_ticker: m.series_ticker || ser });
+      cursor = j.cursor || ""; n++;
+    } while (cursor && n < 6);
+    return out;
+  });
+  const all = pages.flat(); kalshiMarkets = all.length;
+  if (all.length) T.setKalshiBook(groupMarkets(all));
+} catch (e) { console.log("kalshi prices:", String(e.message || e).slice(0, 120)); }
+const kalshiSeen = [];                                      // [key, sport, day, time, snapshot] for every game priced this run
+
 // ---- 1. log today's board ----
 const logged = {};
 for (const sp of T.SPORT_KEYS) {
@@ -67,7 +91,12 @@ for (const sp of T.SPORT_KEYS) {
     if (T.isIndiv(sp)) { const r = await T.fetchIndiv(sp); T.trackIndiv(r); logged[sp] = r.list.filter(m => m.known).length; continue; }
     const data = await T.fetchSlate(sp, { all: true });          // every game on the board, not the slate screen's top 40
     if (!data.games.length) { logged[sp] = 0; continue; }
-    logged[sp] = T.trackSlate(T.rankSlate(data.games, sp), sp, data.slateDate);
+    const ranked = T.rankSlate(data.games, sp);
+    logged[sp] = T.trackSlate(ranked, sp, data.slateDate);
+    for (const r of ranked.rows) if (r.kal && r.md && r.date && Number.isFinite(Date.parse(r.date))) {
+      const day = T.etISO(r.date);
+      kalshiSeen.push([T.trackKey(sp, day, r.md.away.abbr, r.md.home.abbr), sp, day, r.time || "", r.kal]);
+    }
   } catch (e) { logged[sp] = `error: ${String(e.message || e).slice(0, 80)}`; }
 }
 
@@ -141,6 +170,18 @@ for (const [rel, gs] of Object.entries(by)) {
 }
 writeFileSync(join(ROOT, "data", "learned.json"), JSON.stringify({ updated: now, sports: learned, stats }));
 
+// ---- 3b. the Kalshi price log: data/kalshi/prices/<SPORT>/<YYYY-MM>.json, a snapshot each run until the game starts ----
+const KDIR = join(ROOT, "data", "kalshi", "prices"), kfiles = {}, nowGames = {};
+const kload = rel => kfiles[rel] || (kfiles[rel] = (() => { try { return JSON.parse(readFileSync(join(KDIR, rel), "utf8")); } catch (_) { return { games: {} }; } })());
+let kLogged = 0;
+for (const [key, sp, day, time, snap] of kalshiSeen) {
+  if (T.startedET({ day, time })) continue;                // the last snapshot before the start is Kalshi's close
+  if (logSnap(kload(logFile(sp, day)), key, { sport: sp, day }, snap, now)) { kLogged++; nowGames[key] = { ...snap, at: now }; }
+}
+for (const [rel, f] of Object.entries(kfiles)) { mkdirSync(join(KDIR, rel.split("/")[0]), { recursive: true }); writeFileSync(join(KDIR, rel), JSON.stringify({ updated: now, games: f.games })); }
+mkdirSync(join(ROOT, "data", "kalshi"), { recursive: true });
+writeFileSync(join(ROOT, "data", "kalshi", "now.json"), JSON.stringify({ updated: now, games: nowGames }));
+
 // ---- 4. the archive: every finished game, every sport and league, call or no call ----
 // data/games/<SPORT>/<YYYY-MM-DD>.json: the full box score (summary route), the game rundown, the algo's call and the
 // post-game review of it. Committed to the repo (not shipped with the site), so future analysis can read our own logs.
@@ -197,4 +238,4 @@ for (const D of Object.values(day0)) {
   const sorted = Object.fromEntries(Object.entries(D.games).sort(([a], [b]) => (a < b ? -1 : 1)));
   writeFileSync(join(GDIR, D.sp, `${D.day}.json`), JSON.stringify({ updated: new Date().toISOString(), games: sorted }));
 }
-console.log(JSON.stringify({ records: { before, after: Object.keys(all).length }, logged, graded, rebuilt, archived: archiveCounts, summaries: nSummaries, filesWritten: wrote, requests: calls, failed: fails }));
+console.log(JSON.stringify({ records: { before, after: Object.keys(all).length }, kalshi: { markets: kalshiMarkets, logged: kLogged }, logged, graded, rebuilt, archived: archiveCounts, summaries: nSummaries, filesWritten: wrote, requests: calls, failed: fails }));

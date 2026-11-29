@@ -4,3 +4,4 @@ dist/
 .state
 wrangler.toml
 .wrangler
+scripts/backtest/techrows.json
