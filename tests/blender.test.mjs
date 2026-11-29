@@ -126,6 +126,12 @@ check("techniques: books, Kalshi, sim, Pythagorean, sharp all answer", ["mkt", "
 check("techniques: Kalshi snapshot kept for the log", T6.kal && T6.kal.code === "26NOV13OKCLAC");
 check("techniques: the books' price is the power no-vig one", Math.abs(T6.answers.mkt.p.a - 0.635) < 0.02, T6.answers.mkt);
 E.setKalshiBook(null);
+// the 401 message says which side said no
+const R = h => ({ headers: new Headers(h) });
+check("401: the site's login ran out, not Kalshi", /Boardroom login has expired/.test(E.kalshi401(R({}), { error: "Log in to use bet slips.", login: true }, { key: {} }, "x")));
+check("401: a device clock 95s behind", /clock is 9[45] seconds behind/.test(E.kalshi401(R({ "x-from-kalshi": "1", "x-kalshi-date": new Date(Date.now() + 95e3).toUTCString() }), {}, { key: {} }, "bad")));
+check("401: Kalshi refused the key, with its reason", /didn't accept the key \(Kalshi: "INCORRECT_API_KEY_SIGNATURE"\)/.test(E.kalshi401(R({ "x-from-kalshi": "1", "x-kalshi-date": new Date().toUTCString() }), {}, { key: {} }, "INCORRECT_API_KEY_SIGNATURE")));
+
 
 console.log(`blender: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

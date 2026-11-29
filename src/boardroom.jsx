@@ -2387,7 +2387,7 @@ async function fetchFinals(sport, games) {
   return n;
 }
 // The background tracker (scripts/track.mjs, run by the GitHub data job) drives these. The page never logs or grades.
-export const engine = { runSimulations, priceGame, liveState, LEAGUE, learnFrom, buildPlan, fetchMatchup, driverLine, poolSide, powerLeague, RESULTS, _powerFits, startBlend, makeBet, reportCard, candidates, pickBar, fairPrices, V5, V4_KEEP, techAnswers, voteBet, shopKalshi, kalshiAsk, kalshiOdds, blendPrior, blendWeights, setKalshiBook, eloFor, RESULTS_: () => RESULTS, livePrice, liveBase, LIVE_EDGE };   // for the tests
+export const engine = { runSimulations, priceGame, liveState, LEAGUE, learnFrom, buildPlan, fetchMatchup, driverLine, poolSide, powerLeague, RESULTS, _powerFits, startBlend, makeBet, reportCard, candidates, pickBar, fairPrices, V5, V4_KEEP, techAnswers, voteBet, shopKalshi, kalshiAsk, kalshiOdds, blendPrior, blendWeights, setKalshiBook, eloFor, RESULTS_: () => RESULTS, livePrice, liveBase, LIVE_EDGE, kalshi401 };   // for the tests
 export const tracker = { fetchSlate, rankSlate, trackSlate, fetchIndiv, trackIndiv, fetchFinals, trackLoad, trackSave, refreshLearned, trackStats, startedET, isIndiv, isField, SPORT_KEYS, TRACK_LS,
   reconstructCall, trackKey, trackUpsert, trackGrade, board, leaguesOn, indivFinal, etISO, LEAGUE, setKalshiBook };
 // <<< SLATE ENGINE
@@ -4869,6 +4869,16 @@ function NewSlip({ onPlaced, kal, onTools, seed = null, onUnseed }) {
   </Box>;
 }
 // ─── KALSHI on the slip: each person's own key, kept on their device; every order confirmed before it's sent ─────
+// A 401 can come from two places: the site (your Boardroom login has run out: nothing to do with Kalshi) or Kalshi
+// itself (the signature was turned down). Kalshi's own refusals say why, and a device clock that is off by more than
+// a few seconds makes every signature look stale, so that is checked against Kalshi's clock.
+function kalshi401(r, j, rec, m) {
+  if (!r.headers.get("x-from-kalshi") || j?.login) return "Your Boardroom login has expired, so the site couldn't pass this to Kalshi. Your Kalshi key is still saved on this device: refresh the page, log back in, and try again.";
+  const kd = Date.parse(r.headers.get("x-kalshi-date") || ""), skew = Number.isFinite(kd) ? Math.round((Date.now() - kd) / 1000) : null;
+  if (skew != null && Math.abs(skew) > 20) return `Kalshi turned the request down because this device's clock is ${Math.abs(skew)} seconds ${skew > 0 ? "ahead" : "behind"}. Set the date and time to automatic in your device settings and try again. Your key is fine.`;
+  if (!rec?.key) return "Kalshi needs your key for this. Connect it in Tools → Kalshi.";
+  return `Kalshi didn't accept the key (Kalshi: "${String(m).slice(0, 120)}"). If you deleted or replaced this key on kalshi.com, connect the new one in Tools → Kalshi.`;
+}
 async function kalshiCall(rec, method, sub, body) {
   const env = rec?.env || "live", headers = rec?.key ? await signHeaders(rec, method, `${API_ROOT}/${sub}`) : {};
   let r;
@@ -4877,7 +4887,8 @@ async function kalshiCall(rec, method, sub, body) {
   const j = await r.json().catch(() => ({}));
   if (!r.ok) {
     const m = j?.error?.message || j?.error?.code || j?.message || j?.error || `Kalshi said no (${r.status})`;
-    throw new Error(r.status === 401 ? "Kalshi didn't accept the key. Check the Key ID and private key in the KALSHI tab." : /insufficient/i.test(String(m)) ? `Kalshi says there isn't enough cash for this order where this market trades (Kalshi: "${String(m).slice(0, 160)}").` : String(m));
+    if (r.status === 401) throw new Error(kalshi401(r, j, rec, String(m)));
+    throw new Error(/insufficient/i.test(String(m)) ? `Kalshi says there isn't enough cash for this order where this market trades (Kalshi: "${String(m).slice(0, 160)}").` : String(m));
   }
   return j;
 }

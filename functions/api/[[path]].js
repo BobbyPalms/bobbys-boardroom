@@ -35,8 +35,13 @@ async function verifiedEmail(token, env) {
     // the site's own Access team: the first one seen is kept and every later login must match it
     const pinned = await setting(env, "access_iss");
     if (pinned && pinned !== claims.iss) return null;
-    const certs = certCache[claims.iss] || (certCache[claims.iss] = await fetch(`${claims.iss}/cdn-cgi/access/certs`).then(r => r.json()));
-    const jwk = (certs.keys || []).find(k => k.kid === head.kid);
+    // Cloudflare rotates the Access signing keys every few weeks: a login signed with a key this copy hasn't seen re-reads
+    // the team's keys (at most once a minute) instead of turning everyone away until the worker restarts
+    const read = async () => { const keys = (await fetch(`${claims.iss}/cdn-cgi/access/certs`).then(r => r.json())).keys || []; certCache[claims.iss] = { t: Date.now(), keys, tried: certCache[claims.iss]?.tried || {} }; return keys; };
+    let c = certCache[claims.iss];
+    let jwk = (c && Date.now() - c.t < 3600e3 ? c.keys : await read()).find(k => k.kid === head.kid);
+    c = certCache[claims.iss];
+    if (!jwk && !(Date.now() - (c.tried[head.kid] || 0) < 60e3)) { c.tried[head.kid] = Date.now(); jwk = (await read()).find(k => k.kid === head.kid); }   // one re-read per new key a minute
     if (!jwk) return null;
     const key = await crypto.subtle.importKey("jwk", jwk, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
     const ok = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, b64u(sig), new TextEncoder().encode(`${h}.${p}`));
@@ -454,7 +459,9 @@ async function relayKalshi(request, env, path) {
   try { r = await fetch(`${host}/trade-api/v2/${sub}${new URL(request.url).search}`, { method: m, headers: h, body }); }
   catch (_) { return bad("Couldn't reach Kalshi. Try again.", 502); }
   const empty = r.status === 204 || r.status === 205 || r.status === 304;                       // e.g. an accepted quote: no body
-  return new Response(empty ? null : await r.text(), { status: r.status, headers: { "content-type": r.headers.get("content-type") || "application/json", "cache-control": "no-store" } });
+  // x-from-kalshi: this answer is Kalshi's (not the site's); x-kalshi-date: Kalshi's clock, so the page can tell a
+  // signature turned down for a device clock that is off
+  return new Response(empty ? null : await r.text(), { status: r.status, headers: { "content-type": r.headers.get("content-type") || "application/json", "cache-control": "no-store", "x-from-kalshi": "1", "x-kalshi-date": r.headers.get("date") || "" } });
 }
 
 // ---------- routes ----------
@@ -462,7 +469,7 @@ export async function onRequest({ request, env, params, waitUntil }) {
   if (!env.DB) return bad("Bet slips storage isn't connected yet.", 503);
   await init(env);
   const email = await whoIs(request, env);
-  if (!email) return bad("Log in to use bet slips.", 401);
+  if (!email) return json({ error: "Log in to use bet slips.", login: true }, 401);   // the site's own login, not Kalshi's
   const path = [].concat(params.path || []), m = request.method, what = path[0] || "";
   if (what === "kalshi") return relayKalshi(request, env, path.slice(1));
   const me = await env.DB.prepare("SELECT username FROM users WHERE email=?").bind(email).first();
