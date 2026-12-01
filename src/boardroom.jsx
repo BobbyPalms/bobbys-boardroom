@@ -12,6 +12,7 @@ import { MENU, menuFor, placeOf, itemLabel } from "./sportmenu.js";
 import { TECHS, VOTERS, BLEND_PRIOR, eloFit, eloProbs, pythProbs, sharpProbs, blendProbs, sideP, coverP, learnBlend } from "./blender.js";
 import { snapGame, kalshiProbs, impliedMargin, impliedLine } from "./kalshilog.js";
 import { MU_FAMILY, matchupReport, teamCell } from "./matchups.js";
+import { WEATHER_SPORTS } from "./weather.js";
 import { depthUrl, parseDepth, buildRoster, rosterPower, lineGrade, DEPTH_SPORTS, ROSTER_FAM } from "./roster.js";
 import { ROUTES, scoreboardUrl, standingsUrl, summaryUrl, parseStandings, leagueAvg, parseScoreboard, parseSummary, injuryNote, finalsFrom, espnSeason, ymd, etDayLabel, makeBoards, pool, sportsDay, sportsDayISO, fieldBoard, leagueName, seasonStartYear, FIELD_SPORTS } from "./routes.js";
 
@@ -487,6 +488,7 @@ async function fetchMatchup(sport, awayName, homeName, isNeutral) {
   const score = teamQueryScore;   // abbreviations, short names (UMass), nicknames, "St" for State, either order
   const hist = await loadHistory(sport);
   await loadResults(sport);                                 // the season's game log: power ratings (v4)
+  await loadWeather(sport).catch(() => null);              // NWS game-time weather (US outdoor games)
   let found = null, foundLeague = null;
   // the next 8 days of boards, read once up front (tabs with many leagues: only the leagues with games each day)
   const days = [...new Set(Array.from({ length: 9 }, (_, k) => sportsDay(k)))].slice(0, 8);   // from the sports day: a game past midnight is still found
@@ -1347,7 +1349,7 @@ async function fetchRundown(md, sim, signals, sport) {
   const fd = (sim.factors?.display || []).filter(f => f.label !== "Official" && (Math.abs((f.hm ?? 1) - 1) >= 0.005 || Math.abs((f.am ?? 1) - 1) >= 0.005));
   add("Situational factors",
     fd.length ? fd.map(f => `${f.label}: ${f.desc}${f.note ? `, ${f.note.toLowerCase()}` : ""} (${H.abbr} ×${f2(f.hm ?? 1)}, ${A.abbr} ×${f2(f.am ?? 1)}).`).join(" ") : "Nothing situational moves this game: rest, travel, form and conditions are all within what's normal for the sport, so the projection is pure team strength.",
-    md.weather?.applicable && md.weather.summary ? `Conditions at kick-off: ${md.weather.summary}${md.weather.precipitation && md.weather.precipitation !== "none" ? `, ${md.weather.precipitation}` : ""}.` : md.weather?.dome ? "Indoors, so weather plays no part." : "",
+    md.weather?.applicable && md.weather.summary ? `${md.weather.src === "NWS observation" ? "Conditions right now" : "Conditions at kick-off"}${/NWS/.test(md.weather.src || "") ? " (National Weather Service)" : ""}: ${md.weather.summary}${md.weather.precipitation && md.weather.precipitation !== "none" ? `; the engine reads it as ${md.weather.precipitation}` : ""}.${md.weather.alerts?.length ? ` Active weather alerts at the venue: ${md.weather.alerts.join(", ")}.` : ""}` : md.weather?.dome ? "Indoors, so weather plays no part." : "",
     md.schedule?.awayDaysRest != null || md.schedule?.homeDaysRest != null ? `Rest: ${A.abbr} ${md.schedule.awayDaysRest ?? "?"} days, ${H.abbr} ${md.schedule.homeDaysRest ?? "?"} days${md.schedule.awayTravelMiles ? `; ${A.abbr} travelled about ${Math.round(md.schedule.awayTravelMiles).toLocaleString()} miles` : ""}.` : "",
     md.situational?.awayForm || md.situational?.homeForm ? `Recent form: ${A.abbr} ${md.situational.awayForm || "n/a"}, ${H.abbr} ${md.situational.homeForm || "n/a"}.` : "");
 
@@ -1530,6 +1532,7 @@ async function fetchSlate(sport, opts = {}) {
   if (!R) throw new Error(`${sport} isn't on the live routes yet.`);
   const hist = await loadHistory(sport);
   await loadResults(sport);                                 // the season's game log: power ratings (v4)
+  await loadWeather(sport).catch(() => null);              // NWS game-time weather (US outdoor games)
   // today, else the next day with games (football: the coming week). Tabs with many leagues read only the leagues with
   // games that day, and a league's standings are fetched only once it has a game still to start.
   const ks = sport === "NFL" || sport === "CFB" || sport === "GRID" ? [0, 1, 2, 3, 4, 5, 6] : [0, 1];
@@ -1628,7 +1631,9 @@ const nn = v => {                                              // a sourced numb
 };
 const initials = n => String(n).replace(/[^A-Za-z ]/g, "").split(/\s+/).filter(Boolean).map(w => w[0]).join("").slice(0, 3).toUpperCase() || "TBD";
 function slateGameToMatchData(g, sport) {
-  const cfg = SPORT_CFG[sport], A = g.away || {}, H = g.home || {}, m = g.mkt || {}, wx = g.wx || null;
+  const cfg = SPORT_CFG[sport], A = g.away || {}, H = g.home || {}, m = g.mkt || {};
+  // the National Weather Service forecast for the venue at game time, when the data job has it; else ESPN's reading
+  const nws = g.id && !g.wx?.dome ? NWS_WX[sport]?.[String(g.id)] : null, wx = nws || g.wx || null;
   const missing = [];
   // the day's starter in the shape the engine reads: pitcher ERA + IP, goalie save % + starts, keeper goals/match, QB rating
   const starter = t => {
@@ -1675,7 +1680,8 @@ function slateGameToMatchData(g, sport) {
     matchInfo: { league: sport, game: "", venue: g.venue ? String(g.venue) : "", time: g.time ? String(g.time) : "", injuryNote: g.note ? String(g.note) : "" },
     league: { gpg: nn(g.lg) },
     weather: wx ? { applicable: !wx.dome, dome: !!wx.dome, tempF: nn(wx.tempF), windMph: nn(wx.windMph), precipitation: wx.precip ? String(wx.precip) : "none",
-      summary: `${nn(wx.tempF) != null ? nn(wx.tempF) + "°F" : "?"} · ${nn(wx.windMph) != null ? nn(wx.windMph) : "?"} mph wind` } : null,
+      summary: wx.summary ? String(wx.summary) : `${nn(wx.tempF) != null ? nn(wx.tempF) + "°F" : "?"} · ${nn(wx.windMph) != null ? nn(wx.windMph) : "?"} mph wind`,
+      src: wx.src || (wx.dome ? "" : "ESPN"), gustMph: nn(wx.gustMph), pop: nn(wx.pop), alerts: Array.isArray(wx.alerts) ? wx.alerts : [], updated: wx.updated || null } : null,
     schedule: { awayDaysRest: nn(A.rest), homeDaysRest: nn(H.rest), awayTravelMiles: nn(A.miles) },
     situational: { awayMomentum: mom(A), homeMomentum: mom(H), awayForm: form(A), homeForm: form(H) },
     market: { openLine: "", currentLine: "", publicPctHome: pubAway != null ? 100 - pubAway : undefined, sharpSide: sharp, reverseLineMove: m.rlm === true, steamMove: m.steam === true, overUnder: total != null ? String(total) : "" },
@@ -1840,6 +1846,16 @@ function pickBar(b, sport) {
 // the price paid. Women's college hoops and the NHL show and log the blender but keep their v4 picks.
 let KALSHI_NOW = {}, KALSHI_BOOK = null;
 const setKalshiBook = b => { KALSHI_BOOK = b || null; };
+// game-time weather from the National Weather Service (data/weather/<SPORT>.json, by ESPN event id; built by the data
+// job every half hour from api.weather.gov). It takes the place of ESPN's reading (a temperature and a word, no wind).
+const NWS_WX = {}, _wxAt = {};
+async function loadWeather(sport) {
+  if (!WEATHER_SPORTS.includes(sport)) return null;
+  if (NWS_WX[sport] && Date.now() - (_wxAt[sport] || 0) < 10 * 60e3) return NWS_WX[sport];
+  const f = await getJSON(`${DATA_BASE}/weather/${sport}.json?t=${Math.floor(Date.now() / 600e3)}`).catch(() => null);
+  if (f?.games) { NWS_WX[sport] = f.games; _wxAt[sport] = Date.now(); }
+  return NWS_WX[sport] || null;
+}
 async function loadKalshiNow() { const j = await dataFile("kalshi/now.json"); if (j && j.games && typeof j.games === "object") KALSHI_NOW = j.games; return KALSHI_NOW; }
 const _eloFits = {};
 function eloFor(sport, league) {

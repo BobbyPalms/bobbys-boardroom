@@ -8,6 +8,8 @@
 //   ratings/<SPORT>.json     Elo for every player / fighter, fitted and back-tested on held-out matches
 //   matchups/<SPORT>.json    every team's season stats, offense and what it allows, ranked across its league (the
 //                            rundown's unit-vs-unit matchups; display only, the engine never reads it)
+//   weather/<SPORT>.json     National Weather Service game-time weather for every outdoor US game in the next week
+//                            (venues placed once in weather/venues.json with their NWS forecast grid)
 //   results/<SPORT>.json     the season's game log: every finished game, with its closing spread and total where the
 //                            lines were on file (the power ratings, engine v4, are fitted on it)
 // State carries over between runs through the deployed site (scripts/restore-state.mjs) and a daily commit.
@@ -15,6 +17,7 @@ import { mkdirSync, readFileSync, writeFileSync, existsSync, readdirSync } from 
 import { powerTeamUrl, parsePower, SPLITS, anSplitsUrl, dkSplitsUrl, parseANSplits, parseDKSplits } from "../src/routes.js";
 import { ROUTES, TEAM_SPORTS, scoreboardUrl, standingsUrl, summaryUrl, parseStandings, leagueAvg, parseScoreboard, parseSummary, finalsFrom, espnSeason, ymd, makeBoards, seasonStartYear, resultRows, SEASON_START, ALL_BOARD, allBoardUrl, splitAllBoard } from "../src/routes.js";
 import { MU_FAMILY, MU_SOCCER, statsUrl, seasonUrl, buildLeague, allowedFromGames } from "../src/matchups.js";
+import { NWS, WEATHER_SPORTS, GAME_HOURS, outdoorGames, geoQueries, nominatimUrl, parsePoint, hourlyFor, gridFor, alertsFor, obsOf, gameWeather, gameWindow } from "../src/weather.js";
 import { parseTennis, parseUFC, fitElo, tennisProfiles, h2hShard } from "../src/ratings.js";
 
 const FORCE_BACKFILL = process.argv.includes("--backfill");
@@ -395,6 +398,69 @@ async function matchupsDue() {
   }
 }
 
+
+// ---- 8. game-time weather: the National Weather Service for every outdoor US game in the next 7 days ----
+// ESPN's scoreboard has a temperature and a word (no wind). The NWS forecast for the venue's grid over the hours the
+// game is played: wind (and gusts), temperature, chance and amount of rain or snow, alerts; a game under way gets the
+// nearest station's latest observation. Every half hour (src/weather.js).
+const NWS_UA = { "User-Agent": "(bobbys-boardroom, github.com/BobbyPalms/bobbys-boardroom)", Accept: "application/geo+json" };
+async function nwsGet(url, tries = 3) {
+  for (let i = 0; i < tries; i++) {
+    try { calls++; const r = await fetch(url, { headers: NWS_UA }); if (r.ok) return await r.json(); if (r.status === 404 || r.status === 400) return null; }
+    catch (_) { /* blip */ }
+    await sleep(800 * (i + 1));
+  }
+  fails++; return null;
+}
+async function placeVenue(v) {
+  for (const q of geoQueries(v)) {
+    await sleep(1100);                                   // OpenStreetMap's geocoder: one request a second
+    let hit = null;
+    try { calls++; const r = await fetch(nominatimUrl(q), { headers: { "User-Agent": NWS_UA["User-Agent"], Accept: "application/json" } }); hit = r.ok ? (await r.json())[0] : null; } catch (_) { hit = null; }
+    if (!hit?.lat) continue;
+    const lat = Math.round(+hit.lat * 1e4) / 1e4, lon = Math.round(+hit.lon * 1e4) / 1e4, pt = parsePoint(await nwsGet(`${NWS}/points/${lat},${lon}`));
+    if (pt) return { name: v.name, city: v.city, state: v.state, lat, lon, q, pt };
+  }
+  return null;
+}
+async function weatherJob(sport) {
+  if (!WEATHER_SPORTS.includes(sport) || !due(`weather:${sport}`, 30)) return;
+  JOBS[`weather:${sport}`] = new Date().toISOString();
+  const V = read("data/weather/venues.json", { v: {}, miss: {} });
+  const days = Array.from({ length: 8 }, (_, k) => ymd(new Date(Date.now() + (k - 1) * 864e5)));
+  const jobs = [];
+  for (const d of days) for (const league of await BOARDS.leaguesOn(sport, d).catch(() => [])) jobs.push([league, d]);
+  const boards = await pool(jobs, 6, ([league, d]) => BOARDS.board(sport, league, d).catch(() => null));
+  const lo = Date.now() - 5 * 3600e3, hi = Date.now() + 7 * 864e5, games = new Map();
+  for (const j of boards) for (const g of outdoorGames(j)) if (g.state !== "post" && Date.parse(g.date) > lo && Date.parse(g.date) < hi) games.set(g.id, g);
+  // place new venues (at most 25 a run; a venue that can't be placed is retried after a day)
+  let placed = 0;
+  for (const g of games.values()) {
+    const id = g.venue.id;
+    if (V.v[id] || placed >= 25 || (V.miss[id] && Date.now() - V.miss[id] < 864e5)) continue;
+    placed++;
+    const p = await placeVenue(g.venue);
+    if (p) { V.v[id] = p; delete V.miss[id]; } else V.miss[id] = Date.now();
+  }
+  // one forecast per grid square; alerts per venue; the latest observation only for games under way
+  const hourly = {}, grid = {}, alerts = {}, obs = {}, once = (m, k, f) => (m[k] = m[k] || f());
+  const out = {};
+  await pool([...games.values()].filter(g => V.v[g.venue.id]), 4, async g => {
+    const v = V.v[g.venue.id], key = `${v.pt.office}/${v.pt.x},${v.pt.y}`, win = gameWindow(g.date, GAME_HOURS[sport] || 3);
+    const [h, gr, al] = await Promise.all([once(hourly, key, () => nwsGet(v.pt.hourly)), once(grid, key, () => nwsGet(v.pt.grid)), once(alerts, g.venue.id, () => nwsGet(`${NWS}/alerts/active?point=${v.lat},${v.lon}`))]);
+    let ob = null;
+    if (g.state === "in") {
+      if (!v.station) { const st = await nwsGet(v.pt.stations); v.station = st?.features?.[0]?.properties?.stationIdentifier || null; }
+      if (v.station) ob = obsOf(await once(obs, v.station, () => nwsGet(`${NWS}/stations/${v.station}/observations/latest`)));
+    }
+    const live = g.state === "in", w = gameWeather({ hourly: hourlyFor(h, live ? [Date.now(), Math.max(Date.now() + 3600e3, win[1])] : win), grid: gridFor(gr, live ? [Date.now(), Math.max(Date.now() + 3600e3, win[1])] : win), alerts: alertsFor(al), obs: ob, live });
+    if (w) out[g.id] = { ...w, venue: v.name, office: v.pt.office, at: g.date, updated: new Date().toISOString() };
+  });
+  write("data/weather/venues.json", V);
+  write(`data/weather/${sport}.json`, { games: out, venues: Object.keys(V.v).length });
+  console.log(`weather ${sport}: ${Object.keys(out).length} of ${games.size} outdoor US games (${placed} venues placed this run)`);
+}
+
 if (!ONLY.length || ONLY.includes("Soccer")) { try { await fifa(); } catch (e) { console.error("fifa", e); fails++; } }
 if (!ONLY.length || ONLY.includes("Kalshi")) { try { await kalshiIndex(); console.log(`Kalshi index: done (${calls} requests so far)`); } catch (e) { console.error("kalshi", e); fails++; } }
 for (const s of sports) {
@@ -406,6 +472,7 @@ for (const s of sports) {
   console.log(`${s}: done (${calls} requests so far)`);
 }
 try { await matchupsDue(); } catch (e) { console.error("matchups", e); fails++; }
+for (const s of sports.filter(x => WEATHER_SPORTS.includes(x))) { try { await weatherJob(s); } catch (e) { console.error("weather", s, e); fails++; } }
 if (HOURLY) JOBS.hourly = new Date().toISOString();
 mkdirSync("data/meta", { recursive: true }); writeFileSync("data/meta/jobs.json", JSON.stringify(JOBS));
 console.log(`requests ${calls}, failed ${fails}`);
