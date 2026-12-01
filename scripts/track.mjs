@@ -234,6 +234,8 @@ const loadDay = (sp, day) => {
 const recs = T.trackLoad().games;
 const recFor = (sp, day, a, h, eid) => recs[T.trackKey(sp, day, a, h)] || Object.values(recs).find(g => g.sport === sp && g.eid != null && String(g.eid) === String(eid)) || null;
 const stale = x => x && x.partial && Date.now() - Date.parse(x.archived || 0) > 864e5;   // give up on a summary after a day
+// a month file whose records all moved or were dropped would otherwise keep stale copies of them
+for (const rel of Object.keys(files)) if (!by[rel] && existsSync(join(DIR, rel))) { unlinkSync(join(DIR, rel)); wrote++; }
 const archiveCounts = {};
 for (const [sp, list] of Object.entries(finals)) {
   for (const f of list) {
