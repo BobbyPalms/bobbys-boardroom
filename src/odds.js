@@ -5,8 +5,11 @@
 //   /v4/sports/{key}/events            free: the games on the board (skips a sport with nothing coming)
 //   /v4/sports/{key}/odds              3 credits a call (h2h + spreads + totals, US books)
 // Calls are paced to the plan: the credits left (x-requests-remaining) are spread over the days left in the month,
-// soonest games first. The consensus of the books (median line, median price) becomes the market the engine reads;
-// ESPN's single book stays as the fallback and keeps its opening lines for line movement.
+// soonest games first.
+// Sharp-weighted fair price: every book's price has its margin taken out (power method) and the books are averaged with
+// the sharp ones counting most (Pinnacle, then Circa, then BetOnline), because sharp books take big bets and move to
+// the truth fastest; the retail books (DraftKings, FanDuel, BetMGM...) are the prices to bet into. The fair line is the
+// sharpest book's line. The price to bet at is the best one on offer among books whose price is fresh.
 
 export const ODDS_API = "https://api.the-odds-api.com/v4";
 export const ODDS_KEYS = {
@@ -17,7 +20,12 @@ export const ODDS_KEYS = {
 export const CREDITS_PER_CALL = 3;                         // markets (3) x regions (us)
 export const sportsUrl = () => `${ODDS_API}/sports`;
 export const eventsUrl = key => `${ODDS_API}/sports/${key}/events?dateFormat=iso`;
-export const oddsUrl = key => `${ODDS_API}/sports/${key}/odds?regions=us&markets=h2h,spreads,totals&oddsFormat=american&dateFormat=iso`;
+// ten books (= one region's cost, 3 credits a call): the three sharp anchors and seven retail books. Pinnacle is in the
+// EU region; Circa, Caesars and Fanatics only come with a paid plan (they're simply absent on the free one).
+export const BOOKS = ["pinnacle", "circasports", "betonlineag", "draftkings", "fanduel", "betmgm", "williamhill_us", "espnbet", "betrivers", "fanatics"];
+export const SHARP = { pinnacle: 5, circasports: 3, betonlineag: 2 };      // weight of each sharp book; every other book counts 1
+export const bookWeight = k => SHARP[k] || 1;
+export const oddsUrl = key => `${ODDS_API}/sports/${key}/odds?bookmakers=${BOOKS.join(",")}&markets=h2h,spreads,totals&oddsFormat=american&dateFormat=iso`;
 // the key goes in a header, never in a URL (so it can't end up in a log line)
 export const oddsHeaders = apiKey => ({ "x-api-key": apiKey, Accept: "application/json", "Accept-Encoding": "gzip" });
 
@@ -31,6 +39,9 @@ export function parseEvent(ev) {
   const books = {};
   for (const b of ev?.bookmakers || []) {
     const o = { title: b.title || b.key };
+    const ups = (b.markets || []).map(mk => Date.parse(mk.last_update || "")).filter(Number.isFinite);
+    const u = ups.length ? Math.max(...ups) : Date.parse(b.last_update || "");
+    if (Number.isFinite(u)) o.u = new Date(u).toISOString();
     for (const mk of b.markets || []) {
       const by = nm => (mk.outcomes || []).find(x => x.name === nm);
       if (mk.key === "h2h") { const h = by(ev.home_team), a = by(ev.away_team), d = by("Draw"); if (h && a) o.ml = { home: h.price, away: a.price, ...(d ? { draw: d.price } : {}) }; }
@@ -42,37 +53,69 @@ export function parseEvent(ev) {
   return { oid: ev.id, key: ev.sport_key, t: ev.commence_time, home: ev.home_team, away: ev.away_team, books };
 }
 
-// the books together: the median line and the median price at it (the market the engine reads), and the best price
-// on each side with the book offering it
-export function consensus(books) {
+// margin-free chances from one book's prices (power method; the same one the engine uses)
+export function devig(odds) {
+  const q = odds.map(o => amToProb(o)).map(v => Math.min(1, Math.max(1e-6, v)));
+  if (q.length < 2) return q;
+  let lo = 0.5, hi = 4;
+  for (let i = 0; i < 60; i++) { const k = (lo + hi) / 2, t = q.reduce((a, v) => a + v ** k, 0); if (t > 1) lo = k; else hi = k; }
+  const k = (lo + hi) / 2, p = q.map(v => v ** k), z = p.reduce((a, v) => a + v, 0) || 1;
+  return p.map(v => v / z);
+}
+// a weighted median (each value counted by its book's weight)
+const wmed = pairs => { const a = pairs.filter(([v]) => Number.isFinite(v)).sort((x, y) => x[0] - y[0]); const W = a.reduce((t, [, w]) => t + w, 0); let c = 0; for (const [v, w] of a) { c += w; if (c >= W / 2) return v; } return null; };
+const fresh = (b, now, maxAge) => !maxAge || (b.u && now - Date.parse(b.u) <= maxAge);
+
+// the books together. fair: margin-free chances, sharp books weighted most, at the sharp line (fair.src names the
+// sharpest book in it). The consensus prices (median line, median price) are kept for display; best: the best price on
+// each side among fresh books, with the book offering it.
+export function consensus(books, { now = Date.now(), maxAge = 0 } = {}) {
   const B = Object.entries(books || {});
   if (!B.length) return null;
   const ml = B.filter(([, b]) => b.ml), sp = B.filter(([, b]) => b.sp), tot = B.filter(([, b]) => b.tot);
-  const out = { n: B.length };
+  const out = { n: B.length, sharp: B.filter(([k]) => SHARP[k]).map(([k]) => k) };
+  const fair = {};
+  const top = list => list.reduce((w, x) => (!w || bookWeight(x[0]) > bookWeight(w[0]) ? x : w), null);
   if (ml.length) {
     const side = s => { const ps = ml.map(([, b]) => b.ml[s]).filter(Number.isFinite); return ps.length ? probToAm(med(ps.map(amToProb))) : null; };
     out.homeML = side("home"); out.awayML = side("away");
-    if (ml.some(([, b]) => Number.isFinite(b.ml.draw))) out.drawML = side("draw");
+    const three = ml.some(([, b]) => Number.isFinite(b.ml.draw));
+    if (three) out.drawML = side("draw");
+    const use = ml.filter(([, b]) => Number.isFinite(b.ml.home) && Number.isFinite(b.ml.away) && (!three || Number.isFinite(b.ml.draw)));
+    if (use.length) {
+      let W = 0; const acc = [0, 0, 0];
+      for (const [k, b] of use) { const f = devig(three ? [b.ml.home, b.ml.away, b.ml.draw] : [b.ml.home, b.ml.away]), w = bookWeight(k); W += w; f.forEach((v, i) => { acc[i] += w * v; }); }
+      const z = acc.reduce((a, v) => a + v, 0) || 1;
+      fair.ml = { home: acc[0] / z, away: acc[1] / z, ...(three ? { draw: acc[2] / z } : {}), src: top(use)[0], n: use.length };
+    }
   }
   if (sp.length) {
     const line = med(sp.map(([, b]) => b.sp.away[0])), at = sp.filter(([, b]) => b.sp.away[0] === line), use = at.length ? at : sp;
-    const snap = Math.round(line * 2) / 2;
-    out.awaySpread = at.length ? line : snap;
+    out.awaySpread = at.length ? line : Math.round(line * 2) / 2;
     out.awaySpreadOdds = probToAm(med(use.map(([, b]) => amToProb(b.sp.away[1]))));
     out.homeSpreadOdds = probToAm(med(use.map(([, b]) => amToProb(b.sp.home[1]))));
+    // the fair line is the sharpest book's (or the weighted median); the chance at it from every book quoting it
+    const lead = top(sp), sl = SHARP[lead[0]] ? lead[1].sp.away[0] : wmed(sp.map(([k, b]) => [b.sp.away[0], bookWeight(k)]));
+    const on = sp.filter(([, b]) => b.sp.away[0] === sl);
+    if (on.length) { let W = 0, a = 0; for (const [k, b] of on) { const w = bookWeight(k); W += w; a += w * devig([b.sp.home[1], b.sp.away[1]])[0]; } fair.sp = { line: sl, home: a / W, src: top(on)[0], n: on.length }; }
   }
   if (tot.length) {
     const line = med(tot.map(([, b]) => b.tot.line)), at = tot.filter(([, b]) => b.tot.line === line), use = at.length ? at : tot;
     out.total = at.length ? line : Math.round(line * 2) / 2;
     out.overOdds = probToAm(med(use.map(([, b]) => amToProb(b.tot.over))));
     out.underOdds = probToAm(med(use.map(([, b]) => amToProb(b.tot.under))));
+    const lead = top(tot), tl = SHARP[lead[0]] ? lead[1].tot.line : wmed(tot.map(([k, b]) => [b.tot.line, bookWeight(k)]));
+    const on = tot.filter(([, b]) => b.tot.line === tl);
+    if (on.length) { let W = 0, a = 0; for (const [k, b] of on) { const w = bookWeight(k); W += w; a += w * devig([b.tot.over, b.tot.under])[0]; } fair.tot = { line: tl, over: a / W, src: top(on)[0], n: on.length }; }
   }
-  // best price per side (moneylines; spreads and totals at the consensus line)
+  if (Object.keys(fair).length) out.fair = fair;
+  // best price per side among fresh books (moneylines; spreads and totals at the fair line, else the consensus line)
   const best = {};
-  const top = (list, get) => { let w = null; for (const [k, b] of list) { const v = get(b); if (Number.isFinite(v) && (!w || amToDec(v) > amToDec(w.price))) w = { price: v, book: b.title || k }; } return w; };
-  if (ml.length) { best.homeML = top(ml, b => b.ml.home); best.awayML = top(ml, b => b.ml.away); if (out.drawML != null) best.drawML = top(ml, b => b.ml.draw); }
-  if (sp.length) { const at = sp.filter(([, b]) => b.sp.away[0] === out.awaySpread); best.awaySpread = top(at, b => b.sp.away[1]); best.homeSpread = top(at, b => b.sp.home[1]); }
-  if (tot.length) { const at = tot.filter(([, b]) => b.tot.line === out.total); best.over = top(at, b => b.tot.over); best.under = top(at, b => b.tot.under); }
+  const pick = (list, get) => { let w = null; for (const [k, b] of list) { if (!fresh(b, now, maxAge)) continue; const v = get(b); if (Number.isFinite(v) && (!w || amToDec(v) > amToDec(w.price))) w = { price: v, book: b.title || k, key: k }; } return w; };
+  const spL = fair.sp?.line ?? out.awaySpread, toL = fair.tot?.line ?? out.total;
+  if (ml.length) { best.homeML = pick(ml, b => b.ml.home); best.awayML = pick(ml, b => b.ml.away); if (out.drawML != null) best.drawML = pick(ml, b => b.ml.draw); }
+  if (sp.length) { const at = sp.filter(([, b]) => b.sp.away[0] === spL); best.line = spL; best.awaySpread = pick(at, b => b.sp.away[1]); best.homeSpread = pick(at, b => b.sp.home[1]); }
+  if (tot.length) { const at = tot.filter(([, b]) => b.tot.line === toL); best.total = toL; best.over = pick(at, b => b.tot.over); best.under = pick(at, b => b.tot.under); }
   out.best = best;
   return out;
 }

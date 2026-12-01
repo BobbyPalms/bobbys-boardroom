@@ -1,0 +1,65 @@
+// PRICE ALERTS: the two fastest edges there are, checked every data run (about every 5 minutes).
+//  1. Stale prices: Kalshi's ask (fee included) below the sharp books' fair chance. The sharp books (Pinnacle first)
+//     react to news and money first; an exchange price that hasn't caught up is worth more than it costs.
+//  2. News before prices: a key player's injury status flips (ESPN's league injury reports) and Kalshi's price on that
+//     team's next game hasn't moved since. The edge lives in the minutes before the market reacts.
+// Both are alerts, not picks: they say where the price is behind the information, and how far.
+
+const BAD = { out: 3, "injured reserve": 3, suspension: 3, "out for season": 3, doubtful: 2, questionable: 1, "day-to-day": 1, probable: 0, active: 0 };
+export const severity = s => { const k = String(s || "").toLowerCase().trim(); if (!k || k === "removed") return 0; for (const [w, v] of Object.entries(BAD)) if (k.includes(w)) return v; return 1; };
+
+// ESPN's league injury report (site API .../injuries) -> one row per player
+export function parseInjuries(j) {
+  const out = [];
+  for (const t of j?.injuries || []) for (const it of t.injuries || []) {
+    const a = it.athlete || {}, href = (a.links || []).find(l => /\/id\/\d+/.test(l.href || ""))?.href || "", pid = (href.match(/\/id\/(\d+)/) || [])[1] || String(it.id || a.displayName || "");
+    out.push({ pid, name: a.displayName || "", pos: a.position?.abbreviation || "", teamId: String(t.id || a.team?.id || ""), team: t.displayName || a.team?.displayName || "", abbr: a.team?.abbreviation || "",
+      status: it.status || it.type?.description || "", date: it.date || null, note: it.shortComment || "" });
+  }
+  return out;
+}
+// what changed since the last report: a player added, removed (back), or moved by two or more steps of severity
+// (questionable -> out counts; out -> doubtful doesn't)
+export function diffInjuries(prev, rows, at) {
+  const cur = {}, flips = [];
+  for (const r of rows) cur[r.pid] = [r.status, r.abbr, r.name, r.pos, r.teamId, r.team];
+  if (!prev) return { snap: cur, flips };
+  for (const r of rows) {
+    const was = prev[r.pid]?.[0] || "", from = severity(was), to = severity(r.status);
+    if (Math.abs(to - from) >= 2) flips.push({ pid: r.pid, name: r.name, pos: r.pos, abbr: r.abbr, teamId: r.teamId, team: r.team, from: was || "not on the report", to: r.status, at, reported: r.date, note: r.note });
+  }
+  for (const [pid, p] of Object.entries(prev)) if (!cur[pid] && severity(p[0]) >= 2) flips.push({ pid, name: p[2], pos: p[3], abbr: p[1], teamId: p[4], team: p[5], from: p[0], to: "off the report (available)", at, reported: null, note: "" });
+  return { snap: cur, flips };
+}
+
+// Kalshi's cost of one side, fee included (7% x p x (1 - p) per contract)
+export const kalshiCost = ask => (ask > 0 && ask < 1 ? ask + 0.07 * ask * (1 - ask) : null);
+// one game: Kalshi's moneyline asks against the sharp fair chances -> the sides where Kalshi is cheaper than fair by at
+// least `min` (default 1.5 points)
+export function staleSides(snap, fair, min = 0.015) {
+  if (!snap?.ml || !fair) return [];
+  const out = [];
+  for (const [side, f] of [["home", fair.home], ["away", fair.away], ["tie", fair.draw]]) {
+    const q = snap.ml[side], ask = q?.[1], cost = kalshiCost(ask);
+    if (cost == null || !Number.isFinite(f)) continue;
+    const edge = f - cost;
+    if (edge >= min) out.push({ side: side === "tie" ? "draw" : side, ask, cost: Math.round(cost * 1000) / 1000, fair: Math.round(f * 1000) / 1000, edge: Math.round(edge * 1000) / 1000, ev: Math.round((f / cost - 1) * 1000) / 1000 });
+  }
+  return out;
+}
+// Kalshi's mid for a side at a moment, from the logged history ([at, homeMid, awayMid, tieMid], oldest first)
+export function midAt(hist, side, t) {
+  const i = side === "home" ? 1 : side === "away" ? 2 : 3;
+  let v = null;
+  for (const h of hist || []) { if (Date.parse(h[0]) <= t) v = h[i]; else break; }
+  return v;
+}
+// a flip against the team's next game on Kalshi: its price when the report changed and now; "unmoved" when it has
+// moved less than `min` (2 cents) since
+export function newsCheck(flip, row, side, now = Date.now(), min = 0.02) {
+  const t = Date.parse(flip.reported || flip.at) || Date.parse(flip.at), hist = row?.hist || [];
+  const before = midAt(hist, side, t), last = hist.length ? hist[hist.length - 1][side === "home" ? 1 : 2] : null;
+  if (before == null || last == null) return null;
+  const move = Math.round((last - before) * 100) / 100;
+  return { before, now: last, move, unmoved: Math.abs(move) < min, mins: Math.round((now - t) / 60e3) };
+}

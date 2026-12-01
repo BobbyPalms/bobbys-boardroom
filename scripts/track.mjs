@@ -10,6 +10,8 @@ import { join } from "path";
 import { parseFinal, finalRundown, algoReview, archiveGame, boardFinal } from "../src/postgame.js";
 import { ROUTES, SITE, summaryUrl, fieldBoard, liveBoard, leagueName, pool } from "../src/routes.js";
 import { LOG_SPORTS, logSeries, groupMarkets, logSnap, logFile } from "../src/kalshilog.js";
+import { consensus } from "../src/odds.js";
+import { staleSides, newsCheck } from "../src/alerts.js";
 
 const ROOT = process.cwd(), LOCAL = "https://data.local/";
 const UA = { "User-Agent": "bobbys-boardroom-data-job/1.0", Accept: "application/json" };
@@ -104,7 +106,7 @@ for (const sp of T.SPORT_KEYS) {
     logged[sp] = T.trackSlate(ranked, sp, data.slateDate);
     for (const r of ranked.rows) if (r.kal && r.md && r.date && Number.isFinite(Date.parse(r.date))) {
       const day = T.etISO(r.date);
-      kalshiSeen.push([T.trackKey(sp, day, r.md.away.abbr, r.md.home.abbr), sp, day, r.time || "", r.kal]);
+      kalshiSeen.push([T.trackKey(sp, day, r.md.away.abbr, r.md.home.abbr), sp, day, r.time || "", r.kal, r.eventId || null, r.md.away.abbr, r.md.home.abbr]);
     }
   } catch (e) { logged[sp] = `error: ${String(e.message || e).slice(0, 80)}`; }
 }
@@ -190,6 +192,34 @@ for (const [key, sp, day, time, snap] of kalshiSeen) {
 for (const [rel, f] of Object.entries(kfiles)) { mkdirSync(join(KDIR, rel.split("/")[0]), { recursive: true }); writeFileSync(join(KDIR, rel), JSON.stringify({ updated: now, games: f.games })); }
 mkdirSync(join(ROOT, "data", "kalshi"), { recursive: true });
 writeFileSync(join(ROOT, "data", "kalshi", "now.json"), JSON.stringify({ updated: now, games: nowGames }));
+
+// ---- 3c. price alerts: Kalshi behind the sharp books, and news Kalshi hasn't priced in (src/alerts.js) ----
+{
+  const readJ = p => { try { return JSON.parse(readFileSync(join(ROOT, p), "utf8")); } catch (_) { return null; } };
+  const ODDS = {}, FRESH = 20 * 60e3, nowMs = Date.now(), stale = [], news = [];
+  for (const [key, sp, day, time, snap, eid, aAbbr, hAbbr] of kalshiSeen) {
+    if (T.startedET({ day, time }) || !eid) continue;
+    const f = (ODDS[sp] = ODDS[sp] || readJ(`data/odds/${sp}.json`) || { games: {} }).games?.[eid];
+    if (!f || !(nowMs - Date.parse(f.at || 0) <= FRESH)) continue;           // the sharp price has to be fresh too
+    const c = consensus(f.books, { maxAge: FRESH }), F = c?.fair?.ml;
+    if (!F || !c.sharp?.length) continue;                                      // no sharp book in it: no alert
+    for (const x of staleSides(snap, F)) stale.push({ sport: sp, key, day, time, away: aAbbr, home: hAbbr, team: x.side === "home" ? hAbbr : x.side === "away" ? aAbbr : "Draw", ...x, src: F.src, oddsAt: f.at });
+  }
+  const NEWS = readJ("data/news/injuries.json"), seenBy = {};
+  for (const x of kalshiSeen) for (const ab of [x[6], x[7]]) { const k = `${x[1]}|${ab}`; if (!seenBy[k] || x[2] < seenBy[k][2]) seenBy[k] = x; }   // each team's next game
+  for (const fl of (NEWS?.flips || []).filter(f => f.key && nowMs - Date.parse(f.at) < 6 * 3600e3)) {
+    const x = seenBy[`${fl.sport}|${fl.abbr}`];
+    if (!x) continue;
+    const [key, sp, day, time] = x, side = fl.abbr === x[7] ? "home" : "away";
+    if (T.startedET({ day, time })) continue;
+    const row = kfiles[logFile(sp, day)]?.games?.[key] || kload(logFile(sp, day))?.games?.[key];
+    const chk = newsCheck(fl, row, side, nowMs);
+    news.push({ sport: sp, key, day, time, team: fl.abbr, side, player: fl.name, pos: fl.pos, from: fl.from, to: fl.to, rating: fl.rating, reported: fl.reported || fl.at, note: fl.note, ...(chk || {}) });
+  }
+  stale.sort((a, b) => b.edge - a.edge);
+  writeFileSync(join(ROOT, "data", "alerts.json"), JSON.stringify({ updated: now, stale, news }));
+  console.log(`alerts: ${stale.length} stale Kalshi prices, ${news.length} key injury flips (${news.filter(n => n.unmoved).length} not priced in yet)`);
+}
 
 // ---- 4. the archive: every finished game, every sport and league, call or no call ----
 // data/games/<SPORT>/<YYYY-MM-DD>.json: the full box score (summary route), the game rundown, the algo's call and the

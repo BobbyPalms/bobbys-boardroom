@@ -12,6 +12,8 @@
 //                            (venues placed once in weather/venues.json with their NWS forecast grid)
 //   odds/<SPORT>.json        every US sportsbook's moneyline, spread and total per game (The Odds API, paced to the
 //                            plan's credits; odds/meta.json keeps the credits left and when each sport was pulled)
+//   news/injuries.json       ESPN's league injury reports: the latest status of every listed player and every status flip
+//                            in the last 3 days (key players marked), for the "news before prices" alerts
 //   results/<SPORT>.json     the season's game log: every finished game, with its closing spread and total where the
 //                            lines were on file (the power ratings, engine v4, are fitted on it)
 // State carries over between runs through the deployed site (scripts/restore-state.mjs) and a daily commit.
@@ -20,6 +22,8 @@ import { powerTeamUrl, parsePower, SPLITS, anSplitsUrl, dkSplitsUrl, parseANSpli
 import { ROUTES, TEAM_SPORTS, scoreboardUrl, standingsUrl, summaryUrl, parseStandings, leagueAvg, parseScoreboard, parseSummary, finalsFrom, espnSeason, ymd, makeBoards, seasonStartYear, resultRows, SEASON_START, ALL_BOARD, allBoardUrl, splitAllBoard } from "../src/routes.js";
 import { MU_FAMILY, MU_SOCCER, statsUrl, seasonUrl, buildLeague, allowedFromGames } from "../src/matchups.js";
 import { NWS, WEATHER_SPORTS, GAME_HOURS, outdoorGames, geoQueries, nominatimUrl, parsePoint, hourlyFor, gridFor, alertsFor, obsOf, gameWeather, gameWindow } from "../src/weather.js";
+import { parseInjuries, diffInjuries, severity } from "../src/alerts.js";
+import { athleteSeasonUrl, playerRating } from "../src/routes.js";
 import { ODDS_KEYS, CREDITS_PER_CALL, sportsUrl, eventsUrl, oddsUrl, oddsHeaders, parseEvent, matchEvents, storeEvent, pace } from "../src/odds.js";
 import { parseTennis, parseUFC, fitElo, tennisProfiles, h2hShard } from "../src/ratings.js";
 
@@ -529,6 +533,38 @@ async function oddsJob() {
   console.log(`odds: ${pulled} sport pulls, ${M.remaining ?? "?"} credits left, each sport every ${minutes} min${M.error ? ` (${M.error})` : ""}`);
 }
 
+
+// ---- 10. injury news: ESPN's league injury reports, every run; what changed since the last run ----
+// A flip (questionable -> out, out -> back...) is kept for 3 days with when it was reported. Key players (a starting
+// QB, a goalie, a starting pitcher, or anyone rated 74+ on his season) are marked: those are the flips that move lines.
+const NEWS_SPORTS = ["NFL", "NBA", "NHL", "MLB", "WNBA", "CFB"];
+const RPOS = p => (/^QB$/.test(p) ? "QB" : /^(RB|FB)$/.test(p) ? "RB" : /^WR$/.test(p) ? "WR" : /^TE$/.test(p) ? "TE" : /^(PK|K)$/.test(p) ? "K" : /^P$/.test(p) ? "P" : /^(OT|OG|C|G|T|OL|LS)$/.test(p) ? "OL" : p);
+async function newsJob() {
+  const F = read("data/news/injuries.json", { snap: {}, flips: [] }), at = new Date().toISOString();
+  let nNew = 0;
+  for (const sp of sports.filter(x => NEWS_SPORTS.includes(x))) {
+    const league = ROUTES[sp].leagues[0], j = await get(`https://site.api.espn.com/apis/site/v2/sports/${ROUTES[sp].sport}/${league}/injuries`);
+    if (!j?.injuries) continue;
+    const { snap, flips } = diffInjuries(F.snap[sp] || null, parseInjuries(j), at);
+    F.snap[sp] = snap;
+    for (const f of flips) {
+      // how much the player matters: his season rating (and the positions that always matter)
+      let r = null;
+      if (f.pid && /^\d+$/.test(f.pid) && severity(f.to) !== severity(f.from)) {
+        const pos = sp === "NFL" || sp === "CFB" ? RPOS(f.pos) : sp === "MLB" && /P$/.test(f.pos) ? "SP" : sp === "NHL" && f.pos === "G" ? "G" : "";
+        r = pos === "OL" ? null : playerRating(await get(athleteSeasonUrl(sp, league, espnSeason(sp, startYearNow(sp)), f.pid)), sp, pos);
+      }
+      const key = /^QB$/.test(f.pos) && (sp === "NFL" || sp === "CFB") || (sp === "NHL" && f.pos === "G") || (sp === "MLB" && /^SP$/.test(f.pos)) || (r?.rating ?? 0) >= 74;
+      F.flips.push({ sport: sp, ...f, rating: r?.rating ?? null, why: r?.why || null, key });
+      nNew++;
+    }
+  }
+  const cut = Date.now() - 3 * 864e5;
+  F.flips = F.flips.filter(f => Date.parse(f.at) > cut).slice(-400);
+  write("data/news/injuries.json", F);
+  console.log(`news: ${nNew} injury status flips this run (${F.flips.length} in the last 3 days)`);
+}
+
 if (!ONLY.length || ONLY.includes("Soccer")) { try { await fifa(); } catch (e) { console.error("fifa", e); fails++; } }
 if (!ONLY.length || ONLY.includes("Kalshi")) { try { await kalshiIndex(); console.log(`Kalshi index: done (${calls} requests so far)`); } catch (e) { console.error("kalshi", e); fails++; } }
 for (const s of sports) {
@@ -541,6 +577,7 @@ for (const s of sports) {
 }
 try { await matchupsDue(); } catch (e) { console.error("matchups", e); fails++; }
 for (const s of sports.filter(x => WEATHER_SPORTS.includes(x))) { try { await weatherJob(s); } catch (e) { console.error("weather", s, e); fails++; } }
+try { await newsJob(); } catch (e) { console.error("news", e); fails++; }
 try { await oddsJob(); } catch (e) { console.error("odds", String(e?.message || e).replace(/[0-9a-f]{24,}/gi, "[key]")); fails++; }
 if (HOURLY) JOBS.hourly = new Date().toISOString();
 mkdirSync("data/meta", { recursive: true }); writeFileSync("data/meta/jobs.json", JSON.stringify(JOBS));

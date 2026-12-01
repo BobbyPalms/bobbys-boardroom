@@ -631,6 +631,22 @@ export function probableLineup(last, injuries, sport) {
 }
 
 // ---------- player ratings from season stats (core athlete statistics route), 45-99 with ~72 a regular starter ----------
+// a player's whole career in that league (college players: the college career; pros: the pro career). Soccer: every
+// competition he has played in.
+export const athleteCareerUrl = (sport, league, id) => sport === "Soccer" ? `${CORE}/soccer/athletes/${id}/statistics` : `${CORE}/${ROUTES[sport].sport}/leagues/${league}/athletes/${id}/statistics`;
+// How much of the rating is this season and how much the career: this season counts by its games, n / (n + K), where K
+// is how many games of a career a season has to match before it outweighs it. A football season is short and noisy
+// (K 8); an NBA or NHL season is long (25); a hitter needs a lot of games (60). The career holds the player's level; the
+// season says where he is now.
+export const CAREER_K = { NFL: 8, CFB: 6, NBA: 25, WNBA: 15, CBB: 12, CBBW: 12, NHL: 25, MLB: 60, Soccer: 12 };
+export function withCareer(sport, season, career) {
+  if (!career || !(career.n > 0)) return season || null;
+  if (!season) return { ...career, why: `career: ${career.why}`, career: true };
+  // a career no bigger than this season adds nothing (a rookie, a freshman)
+  if (career.n <= season.n + 0.5) return season;
+  const K = CAREER_K[sport] ?? 15, w = season.n / (season.n + K);
+  return { ...season, rating: Math.round(w * season.rating + (1 - w) * career.rating), why: `${season.why} · career ${career.rating} over ${Math.round(career.n)} ${sport === "Soccer" ? "apps" : "g"} (season ${Math.round(w * 100)}%)`, seasonRating: season.rating, careerRating: career.rating };
+}
 export const athleteSeasonUrl = (sport, league, espnYear, id) => `${CORE}/${ROUTES[sport].sport}/leagues/${league}/seasons/${espnYear}/types/${sport === "Soccer" ? 1 : 2}/athletes/${id}/statistics`;
 const r1 = x => Math.round(x * 10) / 10;
 export function playerRating(j, sport, pos = "") {
@@ -698,7 +714,7 @@ export function playerRating(j, sport, pos = "") {
   } else return null;
   // a few games are a thin sample: pulled toward a regular starter's 72
   const rating = Math.round(Math.max(45, Math.min(99, 72 + (raw - 72) * n / (n + 3))));
-  return { rating, why, keeper };
+  return { rating, why, keeper, n };
 }
 
 // ---------- soccer: one overall rating from every competition a player plays in (league, cups, Europe, his country) ----------
