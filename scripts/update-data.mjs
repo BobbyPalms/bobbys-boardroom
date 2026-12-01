@@ -478,8 +478,10 @@ async function oddsJob() {
   const M = read("data/odds/meta.json", { last: {}, remaining: null, used: null, active: [], activeAt: null, error: null });
   if (!apiKey) { M.error = "no key: add the ODDS_API_KEY secret in GitHub"; write("data/odds/meta.json", M); console.log("odds: ODDS_API_KEY not set, skipped"); return; }
   const H = oddsHeaders(apiKey), now = () => new Date().toISOString();
+  let lastCall = 0;
   const oget = async url => {
-    calls++;
+    const wait = 1500 - (Date.now() - lastCall); if (wait > 0) await sleep(wait);   // the API rate-limits bursts (429)
+    lastCall = Date.now(); calls++;
     try {
       const r = await fetch(url, { headers: H });
       const rem = r.headers.get("x-requests-remaining"), used = r.headers.get("x-requests-used");
