@@ -5,7 +5,7 @@
 //   3. learns from every graded game and writes data/learned.json, which the site reads on load.
 // Records live in data/track/<SPORT>/<YYYY-MM>.json (past months stop changing, so the daily commit stays small).
 import { build } from "esbuild";
-import { mkdirSync, readFileSync, writeFileSync, existsSync, readdirSync } from "fs";
+import { mkdirSync, readFileSync, writeFileSync, existsSync, readdirSync, unlinkSync } from "fs";
 import { join } from "path";
 import { parseFinal, finalRundown, algoReview, archiveGame, boardFinal } from "../src/postgame.js";
 import { ROUTES, SITE, summaryUrl, fieldBoard, liveBoard, leagueName, pool } from "../src/routes.js";
@@ -50,12 +50,21 @@ const { tracker: T } = await import(out + "?t=" + Date.now());
 // ---- load every record on file ----
 const DIR = join(ROOT, "data", "track"), games = {};
 const files = {};
+// ESPN once handed out a placeholder date (1993-01-31) for a few games: anything dated before 2020 is not a real game
+// on this site, so its records and archive files are dropped (and stay dropped if an old copy is restored)
+const BOGUS = day => !/^20[2-9]\d-/.test(String(day || ""));
+let dropped = 0;
+for (const base of [join(ROOT, "data", "track"), join(ROOT, "data", "games")]) if (existsSync(base)) for (const sp of readdirSync(base)) for (const f of readdirSync(join(base, sp))) {
+  if (f.endsWith(".json") && BOGUS(f)) { unlinkSync(join(base, sp, f)); dropped++; }
+}
+if (dropped) console.log(`removed ${dropped} files dated before 2020`);
 if (existsSync(DIR)) for (const sp of readdirSync(DIR)) for (const f of readdirSync(join(DIR, sp))) {
   if (!f.endsWith(".json")) continue;
   const rel = `${sp}/${f}`, txt = readFileSync(join(DIR, sp, f), "utf8");
   files[rel] = txt;
   try { Object.assign(games, JSON.parse(txt).games || {}); } catch (_) { console.log("unreadable", rel); }
 }
+for (const [k, g] of Object.entries(games)) if (BOGUS(g?.day)) delete games[k];
 localStorage.setItem(T.TRACK_LS, JSON.stringify({ v: 1, games, learnOn: true }));
 const before = Object.keys(T.trackLoad().games).length;
 T.refreshLearned();                                         // price today's board with what has been learned so far
@@ -150,7 +159,7 @@ for (const sp of Object.keys(finals)) {
 
 // ---- 3. tidy, learn, write ----
 const all = T.trackLoad().games;
-for (const [k, g] of Object.entries(all)) if (!g.result && g.day < cut) delete all[k];   // never got a final (postponed / cancelled)
+for (const [k, g] of Object.entries(all)) if ((!g.result && g.day < cut) || BOGUS(g.day)) delete all[k];   // never got a final (postponed / cancelled), or a placeholder date
 const learned = T.refreshLearned(), stats = {};
 for (const sp of T.SPORT_KEYS) {
   const S = T.trackStats(all, sp);
@@ -206,6 +215,7 @@ for (const [sp, list] of Object.entries(finals)) {
       D.dirty = true; nArchived++; archiveCounts[sp] = (archiveCounts[sp] || 0) + 1;
       continue;
     }
+    if (BOGUS(T.etISO(f.ev.date))) continue;                // a placeholder date: not archived
     const day = T.etISO(f.ev.date), D = loadDay(sp, day), id = String(f.ev.id), old = D.games[id];
     if (old && (!old.partial || stale(old))) continue;
     if (nSummaries >= SUMMARY_MAX) continue;                 // the rest wait for the next run

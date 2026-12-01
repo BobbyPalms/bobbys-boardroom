@@ -13,6 +13,7 @@ import { TECHS, VOTERS, BLEND_PRIOR, eloFit, eloProbs, pythProbs, sharpProbs, bl
 import { snapGame, kalshiProbs, impliedMargin, impliedLine } from "./kalshilog.js";
 import { MU_FAMILY, matchupReport, teamCell } from "./matchups.js";
 import { WEATHER_SPORTS } from "./weather.js";
+import { ODDS_KEYS } from "./odds.js";
 import { depthUrl, parseDepth, buildRoster, rosterPower, lineGrade, DEPTH_SPORTS, ROSTER_FAM } from "./roster.js";
 import { ROUTES, scoreboardUrl, standingsUrl, summaryUrl, parseStandings, leagueAvg, parseScoreboard, parseSummary, injuryNote, finalsFrom, espnSeason, ymd, etDayLabel, makeBoards, pool, sportsDay, sportsDayISO, fieldBoard, leagueName, seasonStartYear, FIELD_SPORTS } from "./routes.js";
 
@@ -489,6 +490,7 @@ async function fetchMatchup(sport, awayName, homeName, isNeutral) {
   const hist = await loadHistory(sport);
   await loadResults(sport);                                 // the season's game log: power ratings (v4)
   await loadWeather(sport).catch(() => null);              // NWS game-time weather (US outdoor games)
+  await loadOdds(sport).catch(() => null);                 // every US sportsbook (The Odds API)
   let found = null, foundLeague = null;
   // the next 8 days of boards, read once up front (tabs with many leagues: only the leagues with games each day)
   const days = [...new Set(Array.from({ length: 9 }, (_, k) => sportsDay(k)))].slice(0, 8);   // from the sports day: a game past midnight is still found
@@ -1533,6 +1535,7 @@ async function fetchSlate(sport, opts = {}) {
   const hist = await loadHistory(sport);
   await loadResults(sport);                                 // the season's game log: power ratings (v4)
   await loadWeather(sport).catch(() => null);              // NWS game-time weather (US outdoor games)
+  await loadOdds(sport).catch(() => null);                 // every US sportsbook (The Odds API)
   // today, else the next day with games (football: the coming week). Tabs with many leagues read only the leagues with
   // games that day, and a league's standings are fetched only once it has a game still to start.
   const ks = sport === "NFL" || sport === "CFB" || sport === "GRID" ? [0, 1, 2, 3, 4, 5, 6] : [0, 1];
@@ -1631,7 +1634,7 @@ const nn = v => {                                              // a sourced numb
 };
 const initials = n => String(n).replace(/[^A-Za-z ]/g, "").split(/\s+/).filter(Boolean).map(w => w[0]).join("").slice(0, 3).toUpperCase() || "TBD";
 function slateGameToMatchData(g, sport) {
-  const cfg = SPORT_CFG[sport], A = g.away || {}, H = g.home || {}, m = g.mkt || {};
+  const cfg = SPORT_CFG[sport], A = g.away || {}, H = g.home || {}, m = booksMarket(sport, g) || g.mkt || {};
   // the National Weather Service forecast for the venue at game time, when the data job has it; else ESPN's reading
   const nws = g.id && !g.wx?.dome ? NWS_WX[sport]?.[String(g.id)] : null, wx = nws || g.wx || null;
   const missing = [];
@@ -1719,6 +1722,7 @@ function slateGameToMatchData(g, sport) {
     total, overOdds: od(m.overOdds), underOdds: od(m.underOdds), sharp, rlm: m.rlm === true, steam: m.steam === true, pubAway, pubOver, pubAwayMoney, pubOverMoney, mlAwayBets, mlAwayMoney, splitSrc: S.src || null,
   };
   md.priced = mkt; md.dq = sourced; md.used = used; md.missing = missing;          // the rundown reads these
+  md.books = m.books ? { list: m.books, best: m.best || {}, n: m.nBooks, at: m.booksAt } : null;
   return { md, mkt, dq: sourced, missing, used, usable: rated(md.away) && rated(md.home) && sourced >= 4, neutral: g.neutral === true };
 }
 // ---- pricing: sim projection -> probabilities -> EV --------------------------
@@ -1855,6 +1859,32 @@ async function loadWeather(sport) {
   const f = await getJSON(`${DATA_BASE}/weather/${sport}.json?t=${Math.floor(Date.now() / 600e3)}`).catch(() => null);
   if (f?.games) { NWS_WX[sport] = f.games; _wxAt[sport] = Date.now(); }
   return NWS_WX[sport] || null;
+}
+// every US sportsbook's prices (data/odds/<SPORT>.json, by ESPN event id; The Odds API, pulled by the data job). The
+// books' consensus (median line, median price) is the market the engine reads before a game; ESPN's single book is the
+// fallback. Opening lines: the consensus the first time it was seen (ESPN's own open only when it matches today's line).
+const BOOKS = {}, _bkAt = {};
+async function loadOdds(sport) {
+  if (!ODDS_KEYS[sport]) return null;
+  if (BOOKS[sport] && Date.now() - (_bkAt[sport] || 0) < 5 * 60e3) return BOOKS[sport];
+  const f = await getJSON(`${DATA_BASE}/odds/${sport}.json?t=${Math.floor(Date.now() / 300e3)}`).catch(() => null);
+  if (f?.games) { BOOKS[sport] = f.games; _bkAt[sport] = Date.now(); }
+  return BOOKS[sport] || null;
+}
+function booksMarket(sport, g) {
+  const b = g?.id ? BOOKS[sport]?.[String(g.id)] : null, c = b?.cons, e = g?.mkt || {};
+  if (!c || g.state === "in" || g.state === "post") return null;
+  const same = (x, y) => x != null && y != null && Math.abs(x - y) < 0.01;
+  const o = b.open || {};
+  return {
+    ...e,
+    homeML: c.homeML ?? e.homeML, awayML: c.awayML ?? e.awayML, drawML: c.drawML ?? e.drawML ?? null,
+    awaySpread: c.awaySpread ?? e.awaySpread, awaySpreadOdds: c.awaySpreadOdds ?? e.awaySpreadOdds, homeSpreadOdds: c.homeSpreadOdds ?? e.homeSpreadOdds,
+    total: c.total ?? e.total, overOdds: c.overOdds ?? e.overOdds, underOdds: c.underOdds ?? e.underOdds,
+    awaySpreadOpen: o.awaySpread ?? (same(e.awaySpread, c.awaySpread) ? e.awaySpreadOpen : null), totalOpen: o.total ?? (same(e.total, c.total) ? e.totalOpen : null),
+    homeMLOpen: o.homeML ?? null, awayMLOpen: o.awayML ?? null,
+    book: `${c.n} sportsbooks (consensus)`, books: b.books, best: c.best, nBooks: c.n, booksAt: b.at || null,
+  };
 }
 async function loadKalshiNow() { const j = await dataFile("kalshi/now.json"); if (j && j.games && typeof j.games === "object") KALSHI_NOW = j.games; return KALSHI_NOW; }
 const _eloFits = {};
@@ -4251,6 +4281,43 @@ function RundownSection({sc,A,H,AC,HC}){
       return <div key={i} style={{fontSize:13,color:T.ink,opacity:.9,lineHeight:1.75,marginTop:i?9:0,...(pc?{paddingLeft:9,borderLeft:`2px solid ${pc}`}:{})}}><RdText text={p} A={A} H={H} AC={AC} HC={HC}/></div>;})}
   </div>;
 }
+// EVERY SPORTSBOOK: each US book's moneyline, spread and total for this game (The Odds API), the consensus the engine
+// reads, and the best price on each side
+function BooksPanel({md,AWAY_C,HOME_C}){
+  const B=md.books;if(!B||!B.list)return null;
+  const A=md.away.abbr,H=md.home.abbr,fa=v=>v==null?"—":v>0?`+${v}`:String(v),fl=v=>v==null?"":v>0?`+${v}`:String(v);
+  const rows=Object.entries(B.list).sort((x,y)=>String(x[1].title).localeCompare(String(y[1].title)));
+  const best=B.best||{},isBest=(k,v)=>best[k]&&best[k].price===v;
+  const cell=(v,k,col)=><span style={{fontFamily:F.m,fontSize:12,color:isBest(k,v)?NEON.green:col||T.ink,fontWeight:isBest(k,v)?700:400}}>{fa(v)}</span>;
+  const c=md.priced||{};
+  return <Panel title="EVERY SPORTSBOOK" right={`${B.n} books${B.at?` · ${new Date(B.at).toLocaleTimeString("en-US",{timeZone:"America/New_York",hour:"numeric",minute:"2-digit"})} ET`:""}`}>
+    <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,150px),1fr))",gap:8,marginBottom:12}}>
+      {[["Moneyline",`${A} ${fa(c.awayML)} · ${H} ${fa(c.homeML)}${c.drawML!=null?` · draw ${fa(c.drawML)}`:""}`,best.awayML&&`best ${A} ${fa(best.awayML.price)} ${best.awayML.book} · ${H} ${fa(best.homeML?.price)} ${best.homeML?.book||""}`],
+        ["Spread",c.awaySpread!=null?`${A} ${fl(c.awaySpread)} (${fa(c.awaySpreadOdds)})`:"—",best.awaySpread&&`best ${A} ${fa(best.awaySpread.price)} ${best.awaySpread.book} · ${H} ${fa(best.homeSpread?.price)} ${best.homeSpread?.book||""}`],
+        ["Total",c.total!=null?`${c.total} (o ${fa(c.overOdds)} / u ${fa(c.underOdds)})`:"—",best.over&&`best over ${fa(best.over.price)} ${best.over.book} · under ${fa(best.under?.price)} ${best.under?.book||""}`]].map(([l,v,b])=>
+        <div key={l} style={{padding:"8px 10px",border:`1px solid ${T.line}`,background:"rgba(14,4,26,.5)",minWidth:0}}>
+          <div style={{fontSize:10,color:T.dim,letterSpacing:1.5}}>{l.toUpperCase()} · CONSENSUS</div>
+          <div style={{fontFamily:F.m,fontSize:13,color:T.ink,marginTop:2}}>{v}</div>
+          {b&&<div style={{fontSize:10,color:NEON.green,marginTop:3,lineHeight:1.4}}>{b}</div>}
+        </div>)}
+    </div>
+    <div style={{overflowX:"auto"}}>
+      <table style={{width:"100%",borderCollapse:"collapse",minWidth:460}}>
+        <thead><tr style={{fontSize:10,color:T.dim,textAlign:"left"}}>
+          <th style={{padding:"4px 6px",fontWeight:400}}>BOOK</th><th style={{padding:"4px 6px",fontWeight:400,color:AWAY_C}}>{A} ML</th><th style={{padding:"4px 6px",fontWeight:400,color:HOME_C}}>{H} ML</th>
+          <th style={{padding:"4px 6px",fontWeight:400}}>SPREAD ({A})</th><th style={{padding:"4px 6px",fontWeight:400}}>TOTAL</th></tr></thead>
+        <tbody>{rows.map(([k,b])=><tr key={k} style={{borderTop:`1px solid ${T.line}`}}>
+          <td style={{padding:"6px",fontSize:12,color:T.ink,whiteSpace:"nowrap"}}>{b.title}</td>
+          <td style={{padding:"6px"}}>{cell(b.ml?.away,"awayML",AWAY_C)}</td>
+          <td style={{padding:"6px"}}>{cell(b.ml?.home,"homeML",HOME_C)}</td>
+          <td style={{padding:"6px",whiteSpace:"nowrap"}}>{b.sp?<><span style={{fontFamily:F.m,fontSize:12,color:T.ink}}>{fl(b.sp.away[0])} </span>{b.sp.away[0]===c.awaySpread?cell(b.sp.away[1],"awaySpread"):<span style={{fontFamily:F.m,fontSize:12,color:T.dim}}>{fa(b.sp.away[1])}</span>}</>:"—"}</td>
+          <td style={{padding:"6px",whiteSpace:"nowrap"}}>{b.tot?<span style={{fontFamily:F.m,fontSize:12,color:T.ink}}>{b.tot.line} <span style={{color:b.tot.line===c.total&&isBest("over",b.tot.over)?NEON.green:T.dim}}>o{fa(b.tot.over)}</span> <span style={{color:b.tot.line===c.total&&isBest("under",b.tot.under)?NEON.green:T.dim}}>u{fa(b.tot.under)}</span></span>:"—"}</td>
+        </tr>)}</tbody>
+      </table>
+    </div>
+    <div style={{fontSize:10,color:T.faint,marginTop:8,lineHeight:1.5}}>Green = the best price on that side. The engine reads the consensus (median line and price across the books); bets still go to Kalshi when it pays more.</div>
+  </Panel>;
+}
 function SimScreen({matchData,simResult,sport,isNeutral,onReset,onBack,lineupNote}){
   const [activeTab,setActiveTab]=useState("overview");
   const [rd,setRd]=useState(null),[rdErr,setRdErr]=useState(null),[rdStatus,setRdStatus]=useState("");
@@ -4375,7 +4442,7 @@ function SimScreen({matchData,simResult,sport,isNeutral,onReset,onBack,lineupNot
       </Panel>
     </div>}
 
-    {activeTab==="betting"&&<PublicBetting md={matchData} signals={signals} AWAY_C={AWAY_C} HOME_C={HOME_C}/>}
+    {activeTab==="betting"&&<><PublicBetting md={matchData} signals={signals} AWAY_C={AWAY_C} HOME_C={HOME_C}/><BooksPanel md={matchData} AWAY_C={AWAY_C} HOME_C={HOME_C}/></>}
 
     {/* RUNDOWN */}
     {activeTab==="rundown"&&<Panel title="GAME RUNDOWN">

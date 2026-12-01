@@ -10,6 +10,8 @@
 //                            rundown's unit-vs-unit matchups; display only, the engine never reads it)
 //   weather/<SPORT>.json     National Weather Service game-time weather for every outdoor US game in the next week
 //                            (venues placed once in weather/venues.json with their NWS forecast grid)
+//   odds/<SPORT>.json        every US sportsbook's moneyline, spread and total per game (The Odds API, paced to the
+//                            plan's credits; odds/meta.json keeps the credits left and when each sport was pulled)
 //   results/<SPORT>.json     the season's game log: every finished game, with its closing spread and total where the
 //                            lines were on file (the power ratings, engine v4, are fitted on it)
 // State carries over between runs through the deployed site (scripts/restore-state.mjs) and a daily commit.
@@ -18,6 +20,7 @@ import { powerTeamUrl, parsePower, SPLITS, anSplitsUrl, dkSplitsUrl, parseANSpli
 import { ROUTES, TEAM_SPORTS, scoreboardUrl, standingsUrl, summaryUrl, parseStandings, leagueAvg, parseScoreboard, parseSummary, finalsFrom, espnSeason, ymd, makeBoards, seasonStartYear, resultRows, SEASON_START, ALL_BOARD, allBoardUrl, splitAllBoard } from "../src/routes.js";
 import { MU_FAMILY, MU_SOCCER, statsUrl, seasonUrl, buildLeague, allowedFromGames } from "../src/matchups.js";
 import { NWS, WEATHER_SPORTS, GAME_HOURS, outdoorGames, geoQueries, nominatimUrl, parsePoint, hourlyFor, gridFor, alertsFor, obsOf, gameWeather, gameWindow } from "../src/weather.js";
+import { ODDS_KEYS, CREDITS_PER_CALL, sportsUrl, eventsUrl, oddsUrl, oddsHeaders, parseEvent, matchEvents, storeEvent, pace } from "../src/odds.js";
 import { parseTennis, parseUFC, fitElo, tennisProfiles, h2hShard } from "../src/ratings.js";
 
 const FORCE_BACKFILL = process.argv.includes("--backfill");
@@ -461,6 +464,71 @@ async function weatherJob(sport) {
   console.log(`weather ${sport}: ${Object.keys(out).length} of ${games.size} outdoor US games (${placed} venues placed this run)`);
 }
 
+
+// ---- 9. sportsbook odds: The Odds API (every US book), paced to the plan's credits ----
+// The key comes only from the environment (GitHub secret ODDS_API_KEY), goes only in a request header, and is never
+// written anywhere. Each sport is pulled when it's due: the credits left are spread over the days left in the month
+// (src/odds.js pace); a sport with nothing on its board in the next few days costs nothing (the events list is free).
+async function oddsJob() {
+  const apiKey = process.env.ODDS_API_KEY;
+  const M = read("data/odds/meta.json", { last: {}, remaining: null, used: null, active: [], activeAt: null, error: null });
+  if (!apiKey) { M.error = "no key: add the ODDS_API_KEY secret in GitHub"; write("data/odds/meta.json", M); console.log("odds: ODDS_API_KEY not set, skipped"); return; }
+  const H = oddsHeaders(apiKey), now = () => new Date().toISOString();
+  const oget = async url => {
+    calls++;
+    try {
+      const r = await fetch(url, { headers: H });
+      const rem = r.headers.get("x-requests-remaining"), used = r.headers.get("x-requests-used");
+      if (rem != null && rem !== "") { M.remaining = Number(rem); M.used = Number(used); M.at = now(); }
+      if (r.status === 401) { M.error = "The Odds API rejected the key (401)"; return null; }
+      if (r.status === 429) { M.error = "rate limited (429)"; return null; }
+      if (!r.ok) { fails++; return null; }
+      M.error = null;
+      return await r.json();
+    } catch (_) { fails++; return null; }
+  };
+  if (!M.activeAt || Date.now() - Date.parse(M.activeAt) > 6 * 3600e3) {
+    const list = await oget(sportsUrl());
+    if (Array.isArray(list)) { M.active = list.filter(x => x.active).map(x => x.key); M.activeAt = now(); }
+    else if (M.error) { write("data/odds/meta.json", M); console.log(`odds: ${M.error}`); return; }
+  }
+  const keys = sports.flatMap(sp => (ODDS_KEYS[sp] || []).map(k => [sp, k])).filter(([, k]) => !M.active.length || M.active.includes(k));
+  const { minutes, callsPerDay } = pace({ remaining: M.remaining ?? 500, nKeys: keys.length });
+  M.pace = { minutes, callsPerDay, keys: keys.length };
+  const got = {};                                         // sport -> parsed events pulled this run
+  let pulled = 0;
+  for (const [sp, k] of keys) {
+    if (Date.now() - Date.parse(M.last[k] || 0) < minutes * 60e3) continue;
+    if (M.remaining != null && M.remaining < 30 + CREDITS_PER_CALL) break;
+    const ev = await oget(eventsUrl(k));
+    if (!Array.isArray(ev)) { if (M.error) break; continue; }
+    M.last[k] = now();
+    const ahead = (sp === "NFL" || sp === "CFB" ? 7 : 3) * 864e5;
+    if (!ev.some(e => { const t = Date.parse(e.commence_time); return t > Date.now() - 4 * 3600e3 && t < Date.now() + ahead; })) continue;
+    const odds = await oget(oddsUrl(k));
+    if (!Array.isArray(odds)) { if (M.error) break; continue; }
+    pulled++;
+    (got[sp] = got[sp] || []).push(...odds.map(parseEvent).filter(e => Object.keys(e.books).length));
+  }
+  // match to ESPN's games (the boards for the coming week) and merge with what's on file
+  for (const [sp, events] of Object.entries(got)) {
+    const days = Array.from({ length: 8 }, (_, i) => ymd(new Date(Date.now() + (i - 1) * 864e5)));
+    const jobs = [];
+    for (const d of days) for (const league of await BOARDS.leaguesOn(sp, d).catch(() => [])) jobs.push([league, d]);
+    const boards = await pool(jobs, 6, ([league, d]) => BOARDS.board(sp, league, d).catch(() => null));
+    const games = [];
+    boards.forEach((j, i) => { if (j) for (const g of parseScoreboard(j, sp, { league: jobs[i][0] })) games.push({ id: g.id, date: g.date, home: { name: g.home.name }, away: { name: g.away.name } }); });
+    const match = matchEvents(events, games), F = read(`data/odds/${sp}.json`, { games: {} }), keep = {};
+    for (const [id, g] of Object.entries(F.games || {})) if (Date.parse(g.t) > Date.now() - 6 * 3600e3) keep[id] = g;
+    // the books' consensus the first time we saw it is the game's opening line (for line movement across the books)
+    for (const [id, m] of Object.entries(match)) { const x = storeEvent(m.e, m.swapped), c = x.cons || {}; keep[id] = { ...x, open: keep[id]?.open || { awaySpread: c.awaySpread ?? null, total: c.total ?? null, homeML: c.homeML ?? null, awayML: c.awayML ?? null }, at: now() }; }
+    write(`data/odds/${sp}.json`, { games: keep });
+    console.log(`odds ${sp}: ${Object.keys(match).length} of ${events.length} book events matched to ESPN games (${Object.keys(keep).length} on file)`);
+  }
+  write("data/odds/meta.json", M);
+  console.log(`odds: ${pulled} sport pulls, ${M.remaining ?? "?"} credits left, each sport every ${minutes} min${M.error ? ` (${M.error})` : ""}`);
+}
+
 if (!ONLY.length || ONLY.includes("Soccer")) { try { await fifa(); } catch (e) { console.error("fifa", e); fails++; } }
 if (!ONLY.length || ONLY.includes("Kalshi")) { try { await kalshiIndex(); console.log(`Kalshi index: done (${calls} requests so far)`); } catch (e) { console.error("kalshi", e); fails++; } }
 for (const s of sports) {
@@ -473,6 +541,7 @@ for (const s of sports) {
 }
 try { await matchupsDue(); } catch (e) { console.error("matchups", e); fails++; }
 for (const s of sports.filter(x => WEATHER_SPORTS.includes(x))) { try { await weatherJob(s); } catch (e) { console.error("weather", s, e); fails++; } }
+try { await oddsJob(); } catch (e) { console.error("odds", String(e?.message || e).replace(/[0-9a-f]{24,}/gi, "[key]")); fails++; }
 if (HOURLY) JOBS.hourly = new Date().toISOString();
 mkdirSync("data/meta", { recursive: true }); writeFileSync("data/meta/jobs.json", JSON.stringify(JOBS));
 console.log(`requests ${calls}, failed ${fails}`);
