@@ -14,7 +14,7 @@
 import { mkdirSync, readFileSync, writeFileSync, existsSync, readdirSync } from "fs";
 import { powerTeamUrl, parsePower, SPLITS, anSplitsUrl, dkSplitsUrl, parseANSplits, parseDKSplits } from "../src/routes.js";
 import { ROUTES, TEAM_SPORTS, scoreboardUrl, standingsUrl, summaryUrl, parseStandings, leagueAvg, parseScoreboard, parseSummary, finalsFrom, espnSeason, ymd, makeBoards, seasonStartYear, resultRows, SEASON_START, ALL_BOARD, allBoardUrl, splitAllBoard } from "../src/routes.js";
-import { MU_FAMILY, MU_SOCCER, statsUrl, seasonUrl, buildLeague } from "../src/matchups.js";
+import { MU_FAMILY, MU_SOCCER, statsUrl, seasonUrl, buildLeague, allowedFromGames } from "../src/matchups.js";
 import { parseTennis, parseUFC, fitElo, tennisProfiles, h2hShard } from "../src/ratings.js";
 
 const FORCE_BACKFILL = process.argv.includes("--backfill");
@@ -356,11 +356,16 @@ async function matchups(sport) {
   if (!rows.length) return false;
   const maxY = Math.max(...rows.flatMap(([, r]) => r.map(x => x[0])));
   const lastRow = (r, lg) => r.filter(x => x[0] === maxY && (!lg || x[5] === lg)).pop();
+  // what opponents did against each team, from every finished game's box score in the archive (this season's games)
+  const gdir = `data/games/${sport}`, from = `${startYearNow(sport)}-07-01`;
+  const days = existsSync(gdir) ? readdirSync(gdir).filter(f => f.endsWith(".json") && f >= from).sort() : [];
+  const games = days.flatMap(f => Object.values(read(`${gdir}/${f}`, { games: {} }).games || {}));
+  const allowed = allowedFromGames(sport, games), boxNote = days.length ? { games: games.length, since: days[0].slice(0, 10) } : null;
   const fetchAll = async (lg, list) => {
     const probe = await get(seasonUrl(sport, lg, list[0][0]));
     const season = probe?.season ? { year: probe.season.year, type: probe.season.type, name: probe.season.displayName || probe.season.name } : { year: espnSeason(sport, startYearNow(sport)), type: 2 };
     const entries = await pool(list, 6, async ([id, r]) => ({ id, j: await get(statsUrl(sport, lg, id, season)), row: lastRow(r, MU_FAMILY[sport] === "soccer" ? lg : null) }));
-    return { season, ...buildLeague(sport, entries) };
+    return { season, ...(boxNote ? { box: boxNote } : {}), ...buildLeague(sport, entries, allowed) };
   };
   let out;
   if (sport === "Soccer") {
@@ -382,9 +387,9 @@ async function matchups(sport) {
 }
 async function matchupsDue() {
   for (const s of sports) {
-    if (!MU_FAMILY[s] || !due(`matchups:${s}`, 720)) continue;
+    if (!MU_FAMILY[s] || !due(`matchups2:${s}`, 720)) continue;
     const ok = await matchups(s);
-    JOBS[`matchups:${s}`] = new Date(ok ? Date.now() : Date.now() - 600 * 60e3).toISOString();   // a failed pull tries again in about 2 hours
+    JOBS[`matchups2:${s}`] = new Date(ok ? Date.now() : Date.now() - 600 * 60e3).toISOString();   // a failed pull tries again in about 2 hours
     console.log(`matchups ${s}: ${ok ? "written" : "no data"} (${calls} requests so far)`);
     if (!process.argv.includes("--all") && !FORCE_BACKFILL) break;   // one sport per run keeps every run short
   }

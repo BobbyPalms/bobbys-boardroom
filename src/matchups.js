@@ -118,7 +118,11 @@ export const METRICS = {
     ppg: ["points a game", F1, 1], pace: ["possessions a game", F1, 0], efg: ["effective FG%", P1, 1], ts: ["true shooting %", P1, 1], ortg: ["points per 100 possessions", F1, 1],
     threeRate: ["of shots are 3s", P1, 0], threePct: ["3-point %", P1, 1], ftRate: ["free throws per 100 shots", F1, 1], tov: ["turnovers per 100 plays", F1, -1], orb: ["offensive rebound rate", P1, 1],
     paint: ["paint points a game", F1, 1], fast: ["fast-break points a game", F1, 1], ast: ["assist rate", F1, 1],
-    ppgA: ["points allowed a game", F1, -1], stl: ["steals a game", F1, 1], blk: ["blocks a game", F1, 1], drb: ["defensive rebounds a game", F1, 1], fouls: ["fouls a game", F1, -1],
+    ppgA: ["points allowed a game", F1, -1], stl: ["steals a game", F1, 1],
+    // what opponents did against them, from every finished game's box score on file (allowedFromGames)
+    drtg: ["points allowed per 100 possessions", F1, -1], efgA: ["effective FG% allowed", P1, -1], threePctA: ["3-point % allowed", P1, -1], threeRateA: ["of opponents' shots are 3s", P1, -1],
+    tovForced: ["turnovers forced per 100 plays", F1, 1], orbA: ["offensive rebound rate allowed", P1, -1], ftRateA: ["free throws allowed per 100 shots", F1, -1],
+    paintA: ["paint points allowed a game", F1, -1], fastA: ["fast-break points allowed a game", F1, -1], blk: ["blocks a game", F1, 1], drb: ["defensive rebounds a game", F1, 1], fouls: ["fouls a game", F1, -1],
   },
   hockey: {
     gpg: ["goals a game", F2, 1], shots: ["shots a game", F1, 1], shPct: ["shooting %", P1, 1], pp: ["power play %", P1, 1], ppOpp: ["power plays a game", F2, 1], fo: ["faceoff %", P1, 1],
@@ -130,6 +134,7 @@ export const METRICS = {
     crosses: ["crosses a game", F1, 0], chances: ["big chances a game", F2, 1], conv: ["of shots scored", P1, 1],
     ga: ["goals conceded a game", F2, -1], xga: ["expected goals conceded", F2, -1], shotsF: ["shots faced a game", F1, -1], savePct: ["save %", P1, 1], cs: ["clean-sheet rate", P1, 1],
     tackles: ["tackles a game", F1, 0], intc: ["interceptions a game", F1, 1], fouls: ["fouls a game", F1, -1], cards: ["yellow cards a game", F2, -1],
+    passA: ["pass accuracy allowed", P1, -1], sotA: ["shots on target allowed a game", F1, -1], possA: ["possession allowed", P1, -1], cornersA: ["corners allowed a game", F1, -1],
   },
   base: {
     rpg: ["runs a game", F2, 1], ops: ["OPS", F3, 1], hr: ["home runs a game", F2, 1], kRate: ["strikeout rate", P1, -1], bbRate: ["walk rate", P1, 1], iso: ["isolated power", F3, 1], sb: ["steals a game", F2, 0],
@@ -157,24 +162,28 @@ export function rankLeague(teams, fam) {
 export const UNITS = {
   foot: [["Scoring", "ppg", "ppgA"], ["Yards a play", "ypp", "yppA"], ["Run game", "ypc", "ypcA", "rushYpg", "rushYpgA"], ["Pass game", "ypa", "ypaA", "passYpg", "passYpgA"],
     ["Protection vs pass rush", "sackRate", "pressure"], ["Third downs", "third", "thirdA"], ["Ball security vs takeaways", "give", "take"]],
-  basket: [["Scoring vs points allowed", "ppg", "ppgA"], ["Ball security vs pressure", "tov", "stl"], ["Offensive glass vs defensive glass", "orb", "drb"], ["Paint scoring vs rim protection", "paint", "blk"], ["Getting to the line vs fouling", "ftRate", "fouls"]],
+  basket: [["Scoring efficiency vs defense", "ortg|ppg", "drtg|ppgA"], ["Shot making vs shot defense", "efg", "efgA"], ["3-point shooting vs 3-point defense", "threePct", "threePctA"],
+    ["Ball security vs pressure", "tov", "tovForced|stl"], ["Offensive glass vs defensive glass", "orb", "orbA|drb"], ["Paint scoring vs rim protection", "paint", "paintA|blk", null, "blk"],
+    ["Transition vs getting back", "fast", "fastA"], ["Getting to the line vs fouling", "ftRate", "ftRateA|fouls"]],
   hockey: [["Scoring vs goals allowed", "gpg", "gaa"], ["Shot volume vs shots allowed", "shots", "shotsA"], ["Finishing vs goaltending", "shPct", "sv"], ["Power play vs penalty kill", "pp", "pk"], ["Drawing penalties vs discipline", "ppOpp", "shortH"]],
-  soccer: [["Scoring vs conceding", "gpg", "ga"], ["Chance quality (xG)", "xg", "xga"], ["Shot volume vs shots faced", "shots", "shotsF"], ["On target vs the keeper", "sot", "savePct"]],
+  soccer: [["Scoring vs conceding", "gpg", "ga"], ["Chance quality (xG)", "xg", "xga"], ["Shot volume vs shots faced", "shots", "shotsF"], ["Shots on target vs allowed", "sot", "sotA"], ["Finishing vs the keeper", "conv", "savePct"],
+    ["Passing vs pressing", "pass", "passA"]],
   base: [["Hitting vs pitching (OPS)", "ops", "oppOps"], ["Scoring vs runs allowed", "rpg", "rapg"], ["Power vs home runs allowed", "hr", "hr9"], ["Contact vs strikeout stuff", "kRate", "k9"], ["Patience vs control", "bbRate", "bb9"]],
 };
 // head to head on the same skill (both teams' own number)
-export const DUELS = { basket: [["Tempo", "pace"], ["Shot making (eFG%)", "efg"]], hockey: [["Faceoffs", "fo"]], soccer: [["Possession", "poss"]], foot: [["Tempo (plays a game)", "plays"]], base: [] };
+export const DUELS = { basket: [["Tempo", "pace"]], hockey: [["Faceoffs", "fo"]], soccer: [["Possession", "poss"]], foot: [["Tempo (plays a game)", "plays"]], base: [] };
 
 // how a team plays, from where its numbers rank (top / bottom fifth of the league)
 const IDENT = {
   foot: { off: [["runRate", "run-first", "pass-first"], ["plays", "up-tempo", "slow, ball-control pace"], ["ypa", "pushes the ball downfield", null], ["ypc", "runs the ball well", "struggles to run it"], ["sackRate", "protects the passer", "leaky protection"], ["third", "sustains drives on 3rd down", "stalls on 3rd down"], ["give", "takes care of the ball", "turnover-prone"]],
     def: [["ypcA", "stout against the run", "soft against the run"], ["ypaA", "tight in coverage", "vulnerable through the air"], ["pressure", "gets after the quarterback", "little pass rush"], ["take", "takes the ball away", "few takeaways"], ["thirdA", "gets off the field on 3rd down", "can't get off the field on 3rd down"]] },
   basket: { off: [["pace", "plays fast", "plays slow"], ["threeRate", "lives behind the arc", "few 3s, works inside"], ["paint", "attacks the paint", null], ["fast", "runs in transition", null], ["orb", "crashes the offensive glass", null], ["tov", "takes care of the ball", "careless with the ball"], ["ftRate", "gets to the line", "rarely gets to the line"], ["efg", "efficient shooting", "inefficient shooting"]],
-    def: [["stl", "ball-hawking defense", null], ["blk", "protects the rim", null], ["drb", "owns the defensive glass", "gives up second chances"], ["fouls", "defends without fouling", "fouls a lot"]] },
+    def: [["drtg", "elite defense", "leaky defense"], ["efgA", "contests every shot", "gives up good looks"], ["threePctA", "runs shooters off the 3-point line", "gets burned from 3"], ["tovForced", "forces turnovers", "rarely forces turnovers"],
+      ["stl", "ball-hawking defense", null], ["blk", "protects the rim", null], ["orbA|drb", "owns the defensive glass", "gives up second chances"], ["ftRateA|fouls", "defends without fouling", "fouls a lot"]] },
   hockey: { off: [["shots", "high shot volume", "low shot volume"], ["pp", "dangerous power play", "weak power play"], ["fo", "wins faceoffs", "loses faceoffs"], ["shPct", "finishes chances", null]],
     def: [["pk", "strong penalty kill", "leaky penalty kill"], ["sv", "hot goaltending", "shaky goaltending"], ["shotsA", "limits shots", "gives up shots"], ["hits", "plays physical", null], ["pim", "disciplined", "takes penalties"]] },
   soccer: { off: [["poss", "keeps the ball", "plays on the counter"], ["xg", "creates quality chances", "struggles to create"], ["crosses", "attacks wide with crosses", null], ["conv", "clinical finishing", "wasteful finishing"]],
-    def: [["xga", "tight defensively", "concedes good chances"], ["cs", "keeps clean sheets", null], ["intc", "reads and intercepts", null], ["cards", "disciplined", "picks up cards"]] },
+    def: [["xga", "tight defensively", "concedes good chances"], ["cs", "keeps clean sheets", null], ["passA", "presses high (opponents struggle to pass)", "lets opponents play through them"], ["intc", "reads and intercepts", null], ["cards", "disciplined", "picks up cards"]] },
   base: { off: [["hr", "hits for power", "little power"], ["kRate", "puts the ball in play", "strikes out a lot"], ["bbRate", "patient at the plate", "free swingers"], ["sb", "runs on the bases", null]],
     def: [["k9", "strikeout staff", "pitch-to-contact staff"], ["bb9", "throws strikes", "walks too many"], ["hr9", "keeps it in the park", "homer-prone"], ["fld", "sure-handed defense", "error-prone defense"]] },
 };
@@ -182,10 +191,16 @@ const IDENT = {
 const ord = n => { const s = ["th", "st", "nd", "rd"], v = n % 100; return n + (s[(v - 20) % 10] || s[v] || s[0]); };
 // one side's metric as shown: value, rank among n teams
 function cell(fam, team, key, file) {
+  if (key && key.includes("|")) { for (const k of key.split("|")) { const c = cell(fam, team, k, file); if (c) return c; } return null; }
   const M = METRICS[fam][key], v = team?.m?.[key];
   if (!M || !Number.isFinite(v)) return null;
   const rank = team.r?.[key] ?? null, n = file?.n?.[key] ?? null;
   return { key, v, txt: `${M[1](v)} ${M[0]}`, val: M[1](v), label: M[0], rank, n, rankTxt: rank && n ? `${ord(rank)} of ${n}` : "" };
+}
+// one team's metric, ranked, straight from a matchups file (the roster view grades football's offensive line with it)
+export function teamCell(sport, file, id, key, league = null) {
+  const fam = MU_FAMILY[sport], F = file?.leagues ? file.leagues[league] || Object.values(file.leagues).find(L => L.teams?.[id]) : file;
+  return fam && F?.teams?.[String(id)] ? cell(fam, F.teams[String(id)], key, F) : null;
 }
 const strength = c => (c && c.rank && c.n > 1 ? 1 - (c.rank - 1) / (c.n - 1) : null);   // 1 = best in the league, 0 = worst
 const tagOf = e => (e >= 0.4 ? "big edge offense" : e >= 0.18 ? "edge offense" : e <= -0.4 ? "big edge defense" : e <= -0.18 ? "edge defense" : "even");
@@ -194,9 +209,10 @@ const tagOf = e => (e >= 0.4 ? "big edge offense" : e >= 0.18 ? "edge offense" :
 // [style metric, "top" (leans into it) or "bottom" (leans away from it), the defense metric it runs into, what the lean is]
 export const SCHEMES = {
   foot: [["runRate", "top", "ypcA", "leans on the run"], ["runRate", "bottom", "ypaA", "leans on the pass"], ["ypa", "top", "ypaA", "throws downfield"], ["sackRate", "bottom", "pressure", "has leaky protection"], ["give", "bottom", "take", "turns it over"]],
-  basket: [["paint", "top", "blk", "pounds the paint"], ["fast", "top", "stl", "runs in transition"], ["orb", "top", "drb", "crashes the glass"], ["tov", "bottom", "stl", "gets loose with the ball"], ["ftRate", "top", "fouls", "lives at the line"]],
+  basket: [["threeRate", "top", "threePctA", "lives behind the arc"], ["paint", "top", "paintA|blk", "pounds the paint"], ["fast", "top", "fastA|stl", "runs in transition"], ["orb", "top", "orbA|drb", "crashes the glass"],
+    ["tov", "bottom", "tovForced|stl", "gets loose with the ball"], ["ftRate", "top", "ftRateA|fouls", "lives at the line"]],
   hockey: [["shots", "top", "sv", "throws a lot of pucks on net"], ["pp", "top", "pk", "leans on its power play"], ["ppOpp", "top", "shortH", "draws a lot of penalties"]],
-  soccer: [["poss", "top", "intc", "dominates the ball"], ["poss", "bottom", "xga", "plays on the counter"], ["xg", "top", "xga", "creates quality chances"], ["sot", "top", "savePct", "tests the keeper often"]],
+  soccer: [["poss", "top", "passA|intc", "dominates the ball"], ["poss", "bottom", "xga", "plays on the counter"], ["xg", "top", "xga", "creates quality chances"], ["sot", "top", "savePct", "tests the keeper often"]],
   base: [["hr", "top", "hr9", "hits for power"], ["kRate", "bottom", "k9", "strikes out a lot"], ["bbRate", "top", "bb9", "works walks"], ["ops", "top", "oppOps", "has a deep lineup"]],
 };
 const DEF_WORD = { foot: "defense", basket: "defense", hockey: "defense", soccer: "defense", base: "pitching" };
@@ -216,7 +232,8 @@ export function matchupReport(sport, file, awayId, homeId, names = {}, league = 
       const o = cell(fam, off, ok, F), d = cell(fam, def, dk, F);
       if (!o || !d) continue;
       const so = strength(o), sd = strength(d), edge = so != null && sd != null ? so - sd : 0;
-      units.push({ label, att, def: att === "away" ? "home" : "away", o, d, o2: ok2 ? cell(fam, off, ok2, F) : null, d2: dk2 ? cell(fam, def, dk2, F) : null, edge, tag: tagOf(edge) });
+      const d2 = dk2 && dk2 !== d.key ? cell(fam, def, dk2, F) : null;
+      units.push({ label, att, def: att === "away" ? "home" : "away", o, d, o2: ok2 ? cell(fam, off, ok2, F) : null, d2, edge, tag: tagOf(edge) });
     }
   }
   const duels = (DUELS[fam] || []).map(([label, k]) => { const a = cell(fam, A, k, F), h = cell(fam, H, k, F); return a && h ? { label, a, h, edge: (strength(a) ?? 0.5) - (strength(h) ?? 0.5) } : null; }).filter(Boolean);
@@ -245,16 +262,63 @@ export function matchupReport(sport, file, awayId, homeId, names = {}, league = 
       ? `${offNm}'s ${unitName(u.label)} (${u.o.txt}, ${ord(u.o.rank)}) vs ${defNm}'s ${u.d.txt} (${ord(u.d.rank)} of ${u.d.n}): ${how} ${offNm}.`
       : `${defNm}'s ${DEF_WORD[fam]} (${u.d.txt}, ${ord(u.d.rank)}) vs ${offNm}'s ${unitName(u.label)} (${u.o.txt}, ${ord(u.o.rank)} of ${u.o.n}): ${how} ${defNm}.`;
   });
-  return { fam, nm, units, duels, identity, schemes, top, season: (file?.leagues ? F?.season : null) || file?.season || null, updated: file?.updated || null };
+  return { fam, nm, units, duels, identity, schemes, top, season: (file?.leagues ? F?.season : null) || file?.season || null, box: F?.box || file?.box || null, nA: { away: A.nA || 0, home: H.nA || 0 }, updated: file?.updated || null };
+}
+
+// ---- what opponents did against each team, from every finished game's box score on file (data/games/<SPORT>/*.json) ----
+// ESPN's team stats pages have no "allowed" side for basketball or soccer; the box scores do: each game gives both teams'
+// lines, so a team's opponents' shooting, turnovers, rebounding... add up game by game. games: archive rows
+// ({ away: { id, score }, home: { id, score }, stats: [[label, away, home], ...] }). Returns { teamId: { n, m } }.
+const made = v => { const m = String(v ?? "").match(/^(\d+)\s*-\s*(\d+)$/); return m ? [+m[1], +m[2]] : null; };
+const numOf = v => { const x = parseFloat(String(v ?? "").replace("%", "")); return Number.isFinite(x) ? x : null; };
+export function allowedFromGames(sport, games, minGames = 3) {
+  const fam = MU_FAMILY[sport], acc = {};
+  if (fam !== "basket" && fam !== "soccer") return {};
+  for (const g of games || []) {
+    const a = g?.away, h = g?.home, st = g?.stats;
+    if (!a?.id || !h?.id || !Array.isArray(st) || !st.length) continue;
+    const row = lab => st.find(r => r[0] === lab);
+    for (const [me, opp, mi, oi] of [[a, h, 1, 2], [h, a, 2, 1]]) {
+      const T = (acc[String(me.id)] = acc[String(me.id)] || { n: 0, s: {} }), S = T.s, add = (k, v) => { if (v != null && Number.isFinite(v)) S[k] = (S[k] || 0) + v; };
+      if (fam === "basket") {
+        const fg = made(row("FG")?.[oi]), tp = made(row("3PT")?.[oi]), ft = made(row("FT")?.[oi]);
+        const oOrb = numOf(row("Offensive Rebounds")?.[oi]), myDrb = numOf(row("Defensive Rebounds")?.[mi]);
+        const oTo = numOf((row("Total Turnovers") || row("Turnovers"))?.[oi]);
+        if (!fg || !tp || !ft || oOrb == null || oTo == null || !Number.isFinite(Number(opp.score))) continue;
+        T.n++;
+        add("pts", Number(opp.score)); add("fgm", fg[0]); add("fga", fg[1]); add("tpm", tp[0]); add("tpa", tp[1]); add("fta", ft[1]);
+        add("orb", oOrb); add("drb", myDrb); add("to", oTo); add("poss", fg[1] - oOrb + oTo + 0.44 * ft[1]);
+        add("paint", numOf(row("Points in Paint")?.[oi])); add("fast", numOf(row("Fast Break Points")?.[oi])); add("gPaint", row("Points in Paint") ? 1 : 0); add("gFast", row("Fast Break Points") ? 1 : 0);
+      } else {
+        const acc_ = numOf(row("Accurate Passes")?.[oi]), pas = numOf(row("Passes")?.[oi]), sot = numOf(row("ON GOAL")?.[oi]), pos = numOf(row("Possession")?.[oi]), cor = numOf(row("Corner Kicks")?.[oi]);
+        if (sot == null && pas == null) continue;
+        T.n++;
+        if (pas > 0) { add("acc", acc_); add("pas", pas); }
+        add("sot", sot); add("gSot", sot != null ? 1 : 0); add("pos", pos); add("gPos", pos != null ? 1 : 0); add("cor", cor); add("gCor", cor != null ? 1 : 0);
+      }
+    }
+  }
+  const out = {};
+  for (const [id, { n, s: S }] of Object.entries(acc)) {
+    if (n < minGames) continue;
+    const m = fam === "basket" ? {
+      drtg: div(S.pts * 100, S.poss), efgA: div(((S.fgm || 0) + 0.5 * (S.tpm || 0)) * 100, S.fga), threePctA: div(S.tpm * 100, S.tpa), threeRateA: div(S.tpa * 100, S.fga),
+      tovForced: div(S.to * 100, S.poss), orbA: div(S.orb * 100, (S.orb || 0) + (S.drb || 0)), ftRateA: div(S.fta * 100, S.fga),
+      paintA: S.gPaint ? div(S.paint, S.gPaint) : null, fastA: S.gFast ? div(S.fast, S.gFast) : null,
+    } : { passA: div(S.acc * 100, S.pas), sotA: S.gSot ? div(S.sot, S.gSot) : null, possA: S.gPos ? div(S.pos, S.gPos) : null, cornersA: S.gCor ? div(S.cor, S.gCor) : null };
+    out[id] = { n, m: clean(m) };
+  }
+  return out;
 }
 
 // one league's file from every team's ESPN answer: [{ id, j (ESPN), row (standings row) }] -> { teams, n, avg }
 const r4 = v => (Math.abs(v) >= 100 ? Math.round(v * 10) / 10 : Number(v.toPrecision(4)));
-export function buildLeague(sport, entries) {
+export function buildLeague(sport, entries, allowed = {}) {
   const fam = MU_FAMILY[sport], teams = {};
   for (const { id, j, row } of entries) {
     if (!j) continue;
-    const t = withHistory(sport, extract(sport, j), row);
+    const t = withHistory(sport, extract(sport, j), row), al = allowed[String(id)];
+    if (al) { Object.assign(t.m, al.m); t.nA = al.n; }
     if (!Object.keys(t.m).length) continue;
     t.m = Object.fromEntries(Object.entries(t.m).map(([k, v]) => [k, r4(v)]));
     teams[String(id)] = t;

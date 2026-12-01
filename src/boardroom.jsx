@@ -11,7 +11,8 @@ import { seriesFor, mapLeg, sizeOrder, priceToAm, cents, comboCollection, bestCo
 import { MENU, menuFor, placeOf, itemLabel } from "./sportmenu.js";
 import { TECHS, VOTERS, BLEND_PRIOR, eloFit, eloProbs, pythProbs, sharpProbs, blendProbs, sideP, coverP, learnBlend } from "./blender.js";
 import { snapGame, kalshiProbs, impliedMargin, impliedLine } from "./kalshilog.js";
-import { MU_FAMILY, matchupReport } from "./matchups.js";
+import { MU_FAMILY, matchupReport, teamCell } from "./matchups.js";
+import { depthUrl, parseDepth, buildRoster, rosterPower, lineGrade, DEPTH_SPORTS, ROSTER_FAM } from "./roster.js";
 import { ROUTES, scoreboardUrl, standingsUrl, summaryUrl, parseStandings, leagueAvg, parseScoreboard, parseSummary, injuryNote, finalsFrom, espnSeason, ymd, etDayLabel, makeBoards, pool, sportsDay, sportsDayISO, fieldBoard, leagueName, seasonStartYear, FIELD_SPORTS } from "./routes.js";
 
 // ─── SPORT CONFIG ─────────────────────────────────────────────────────────────
@@ -439,25 +440,27 @@ function lineupEdge(g, sport) {
 // season numbers go to the keeper panels (and, in soccer, into the engine as the keeper's goals allowed).
 const _pr = {};
 let _fifa = null;
+// soccer: one overall rating from every competition, this season in full and last season at half (cached per player)
+function socOverall(p, y) { const k = `soc:${p.id}`; return (_pr[k] = _pr[k] || (async () => {
+  const refs = logRefs(await getJSON(athleteLogUrl(p.id)), [y, y - 1], [1, 0.5]);
+  if (!refs.length) return null;
+  const parts = (await Promise.all(refs.map(r => getJSON(r.url).then(json => ({ ...r, json })).catch(() => null)))).filter(Boolean);
+  const r = playerRating(combineStats(parts), "Soccer", p.pos);
+  if (!r) return null;
+  const cur = parts.filter(x => x.year === y), cs = {};
+  for (const c of combineStats(cur.map(x => ({ ...x, w: 1 }))).splits.categories[0].stats) cs[c.name] = c.value;
+  const comps = new Set(cur.map(x => x.league)).size;
+  const kpr = /^G/.test(String(p.pos)) ? `${Math.round(cs.saves || 0)} saves, ${Math.round(cs.goalsConceded || 0)} conceded` : `${Math.round(cs.totalGoals || 0)} G · ${Math.round(cs.goalAssists || 0)} A`;
+  if (r.keeper) r.keeper.apps = Math.round(cs.appearances || 0);
+  r.why = `${kpr} in ${Math.round(cs.appearances || 0)} apps across ${comps} competition${comps === 1 ? "" : "s"} this season${parts.some(x => x.year === y - 1) ? " (last season counted at half)" : ""}`;
+  return r;
+})().catch(() => null)); };
 async function rateLineups(g, sport, league) {
   const y = espnSeason(sport, seasonYear(sport));
   const fifa = sport === "Soccer" ? await (_fifa = _fifa || dataFile("fifa/players.json").then(f => f?.players?.length ? fifaIndex(f) : null).catch(() => null)) : null;
   const one = (yy, p) => { const k = `${sport}:${league}:${yy}:${p.id}`; return (_pr[k] = _pr[k] || getJSON(athleteSeasonUrl(sport, league, yy, p.id)).then(j => playerRating(j, sport, p.pos)).catch(() => null)); };
   // soccer: every competition (league, cups, Europe, national team), this season in full and last season at half
-  const overall = p => { const k = `soc:${p.id}`; return (_pr[k] = _pr[k] || (async () => {
-    const refs = logRefs(await getJSON(athleteLogUrl(p.id)), [y, y - 1], [1, 0.5]);
-    if (!refs.length) return null;
-    const parts = (await Promise.all(refs.map(r => getJSON(r.url).then(json => ({ ...r, json })).catch(() => null)))).filter(Boolean);
-    const r = playerRating(combineStats(parts), "Soccer", p.pos);
-    if (!r) return null;
-    const cur = parts.filter(x => x.year === y), cs = {};
-    for (const c of combineStats(cur.map(x => ({ ...x, w: 1 }))).splits.categories[0].stats) cs[c.name] = c.value;
-    const comps = new Set(cur.map(x => x.league)).size;
-    const kpr = /^G/.test(String(p.pos)) ? `${Math.round(cs.saves || 0)} saves, ${Math.round(cs.goalsConceded || 0)} conceded` : `${Math.round(cs.totalGoals || 0)} G · ${Math.round(cs.goalAssists || 0)} A`;
-    if (r.keeper) r.keeper.apps = Math.round(cs.appearances || 0);
-    r.why = `${kpr} in ${Math.round(cs.appearances || 0)} apps across ${comps} competition${comps === 1 ? "" : "s"} this season${parts.some(x => x.year === y - 1) ? " (last season counted at half)" : ""}`;
-    return r;
-  })().catch(() => null)); };
+  const overall = p => socOverall(p, y);
   await Promise.all(["away", "home"].map(async side => {
     const t = g[side], li = t?.lineupInfo;
     if (!li?.players?.length) return;
@@ -1200,7 +1203,8 @@ const muN = R => Math.max(0, ...R.units.flatMap(u => [u.o.n || 0, u.d.n || 0]));
 // the rundown's unit-vs-unit section, in words
 function muParas(R, sport) {
   const [OFF, DEF] = muSideWords(sport), out = [], n = muN(R);
-  out.push(`Season stats from ESPN${R.season?.name ? ` (${R.season.name})` : ""}, each ranked across ${n} teams in the league. These explain how the two sides line up; the engine's prices don't use them.`);
+  const boxed = R.units.some(u => /A$|Forced$|^drtg$/.test(u.d.key) && MU_FAMILY[sport] !== "foot" && MU_FAMILY[sport] !== "hockey");
+  out.push(`Season stats from ESPN${R.season?.name ? ` (${R.season.name})` : ""}, each ranked across ${n} teams in the league${boxed && R.box ? `; what opponents did against each team (the "allowed" numbers) is added up from every box score on file since ${new Date(R.box.since + "T12:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric" })} (${R.nm.away} ${R.nA.away} games, ${R.nm.home} ${R.nA.home})` : ""}. These explain how the two sides line up; the engine's prices don't use them.`);
   if (R.top.length) out.push(`Biggest mismatches: ${R.top.join(" ")}`);
   else out.push("No unit on either side is far ahead of the one it faces: the matchups grade out close across the board.");
   const unitLine = u => `${u.label}: ${u.o.txt} (${u.o.rankTxt}) vs ${u.d.txt} (${u.d.rankTxt}), ${muTagTxt(R, u)}.`;
@@ -1213,6 +1217,56 @@ function muParas(R, sport) {
   if (R.schemes.length) out.push(`Style against scheme: ${R.schemes.map(x => x.txt).join(" ")}`);
   if (R.duels.length) out.push(`Head to head: ${R.duels.map(d => `${d.label[0].toLowerCase() + d.label.slice(1)} ${R.nm.away} ${d.a.val} (${d.a.rankTxt}), ${R.nm.home} ${d.h.val} (${d.h.rankTxt})`).join("; ")}.`);
   return out;
+}
+// ---------- rosters: every unit (src/roster.js), each player rated from his season. Display only: the projection's
+// lineup input (applyLineups / rateLineups) is not touched by any of this. ----------
+const _rosters = {}, _rj = {};
+const rawAthlete = (sport, league, yy, id) => { const u = athleteSeasonUrl(sport, league, yy, id); return (_rj[u] = _rj[u] || getJSON(u).catch(() => null)); };
+async function rosterRate(sport, league, team, R) {
+  const y = espnSeason(sport, seasonYear(sport));
+  const fifa = sport === "Soccer" ? await (_fifa = _fifa || dataFile("fifa/players.json").then(f => f?.players?.length ? fifaIndex(f) : null).catch(() => null)) : null;
+  // a player already rated for tonight's lineup keeps that exact number (same position family)
+  const known = new Map((team.lineupInfo?.players || []).filter(p => p.rating != null).map(p => [String(p.id), p]));
+  const fam = ROSTER_FAM[sport], all = R.units.flatMap(u => u.players).filter(p => /^\d+$/.test(String(p.id)));
+  await pool(all, 6, async p => {
+    const k = known.get(String(p.id));
+    if (k && (fam !== "foot" || k.pos === p.rpos || (k.pos === "WR" && p.rpos === "TE"))) { p.rating = k.rating; p.why = k.why; return; }
+    if (p.rpos === "OL" || p.rpos === "LS" || p.rpos === "H") return;                  // no individual stats for linemen and snappers
+    let r = null;
+    if (sport === "Soccer") r = (await socOverall({ id: p.id, pos: p.rpos || p.pos }, y)) || playerRating(await rawAthlete(sport, league, y, p.id), sport, p.rpos);
+    else r = playerRating(await rawAthlete(sport, league, y, p.id), sport, p.rpos) || playerRating(await rawAthlete(sport, league, y - 1, p.id), sport, p.rpos);
+    if (r) { p.rating = r.rating; p.why = r.why; }
+    if (fifa) { const f = matchFifa(p.name, team.name, fifa); if (f) { p.rating = Math.round(r ? 0.65 * f.ovr + 0.35 * r.rating : f.ovr); p.why = `EA FC ${f.ovr}${f.pos ? ` ${f.pos}` : ""}${r ? ` · stats ${r.rating}: ${r.why}` : ""}`; } }
+  });
+}
+async function loadRoster(md, side, sport) {
+  const t = md?.[side];
+  if (!t?.espnId || !ROSTER_FAM[sport]) return null;
+  const key = `${sport}|${md.leagueSlug || ""}|${t.espnId}|${t.lineupInfo?.from?.id || ""}`;
+  if (_rosters[key]) return _rosters[key];
+  return (_rosters[key] = (async () => {
+    const league = md.leagueSlug || ROUTES[sport].leagues[0], path = ROUTES[sport].sport;
+    const depth = DEPTH_SPORTS.has(sport) ? parseDepth(await getJSON(depthUrl(path, league, t.espnId)).catch(() => null)) : [];
+    let summary = null, players = null, from = null;
+    if (!depth.length) {
+      from = t.lineupInfo?.from?.id ? t.lineupInfo.from : lastCompletedEvent(await getJSON(teamScheduleUrl(sport, league, t.espnId)).catch(() => null), new Date().toISOString());
+      if (from) { summary = await getJSON(summaryUrl(sport, league, from.id)).catch(() => null); players = parseLineups(summary)?.[String(t.espnId)]?.players || null; }
+      // a posted lineup (soccer's XI, tonight's starters) beats last game's
+      if (t.lineupInfo?.status === "official" && t.lineupInfo.players?.length && ROSTER_FAM[sport] !== "foot") { players = [...t.lineupInfo.players, ...(players || []).filter(p => !p.starter && !t.lineupInfo.players.some(q => q.id === p.id))]; from = null; }
+    }
+    const R = buildRoster(sport, { depth, summary, players, teamId: t.espnId, starter: t.goalie?.name && t.goalie.name !== "TBD" ? t.goalie.name : null });
+    if (!R) return null;
+    R.from = from;
+    // football: the offensive line, graded from the team's protection and run game
+    if (ROSTER_FAM[sport] === "foot") {
+      const F = await loadMatchups(sport).catch(() => null), off = R.units.find(u => u.key === "off");
+      const g = F ? lineGrade([teamCell(sport, F, t.espnId, "sackRate", md.leagueSlug), teamCell(sport, F, t.espnId, "ypc", md.leagueSlug)]) : null;
+      if (off && g) off.grade = { ...g, label: "Offensive line" };
+    }
+    await rosterRate(sport, league, t, R);
+    rosterPower(sport, R);
+    return R;
+  })().catch(() => null));
 }
 const poss2 = nm => /s$/i.test(nm) ? `${nm}'` : `${nm}'s`;
 // The rundown is written from the numbers on screen (no AI call). It walks through everything the algo used, in
@@ -4095,8 +4149,92 @@ function MatchupsPanel({R,sport,AWAY_C,HOME_C}){
         {R.schemes.map((x,i)=><div key={i} style={{fontSize:12,color:T.ink,lineHeight:1.55,padding:"6px 10px",marginBottom:5,borderLeft:`3px solid ${col(x.side)}`,background:"rgba(14,4,26,.5)"}}>{x.txt}</div>)}
       </div>}
     </div>}
-    <div style={{fontSize:10,color:T.faint,marginTop:10,lineHeight:1.5}}>Edge = how far apart the two units rank in the league. Display only: the engine's prices are unchanged.</div>
+    <div style={{fontSize:10,color:T.faint,marginTop:10,lineHeight:1.5}}>Edge = how far apart the two units rank in the league.{R.box&&(sport!=="NFL"&&sport!=="CFB"&&sport!=="NHL"&&sport!=="MLB")?` "Allowed" numbers come from every box score on file since ${new Date(R.box.since+"T12:00Z").toLocaleDateString("en-US",{month:"short",day:"numeric"})} (${R.nm.away} ${R.nA.away} games, ${R.nm.home} ${R.nA.home}).`:""} Display only: the engine's prices are unchanged.</div>
   </Panel>;
+}
+// ROSTERS: each team's units (offense / defense / special teams, starters and rotation; lines and pairs; lineup,
+// rotation and bullpen...), every player rated from his season, a rating per unit and the roster's power rating.
+function RosterUnit({u,col,live}){
+  const starters=u.players.filter(p=>p.role!=="rotation").length,rot=u.players.length-starters;
+  return <div style={{marginTop:12}}>
+    <div style={{display:"flex",justifyContent:"space-between",alignItems:"baseline",gap:8,paddingBottom:4,borderBottom:`1px solid ${col}55`}}>
+      <span style={{fontFamily:F.d,fontSize:10,letterSpacing:1.5,color:col}}>{u.label}<span style={{color:T.faint,letterSpacing:0}}> · {starters&&rot?`${starters} + ${rot} rotation`:u.players.length}</span></span>
+      <span style={{fontFamily:F.d,fontSize:15,fontWeight:700,color:col,textShadow:`0 0 8px ${col}66`}}>{u.rating!=null?u.rating.toFixed(1):"—"}</span>
+    </div>
+    {u.players.map((p,j)=>{const ln=live?.get(String(p.id));return <div key={p.id+"-"+j} style={{display:"grid",gridTemplateColumns:"44px minmax(0,1fr) auto",gap:8,alignItems:"center",padding:"5px 0",borderBottom:`1px solid ${T.line}`,opacity:p.role==="rotation"?.78:1}}>
+      <span style={{fontSize:10,color:T.dim,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{p.pos}</span>
+      <div style={{minWidth:0}}>
+        <div style={{fontSize:12.5,color:T.ink,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{p.name}{p.role==="rotation"&&<span style={{fontSize:9,color:T.faint,marginLeft:6,letterSpacing:1}}>ROT</span>}</div>
+        {(ln||p.why||p.note)&&<div style={{fontSize:10,color:ln?NEON.green:T.faint,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{ln?`tonight: ${ln}`:[p.note,p.why].filter(Boolean).join(" · ")}</div>}
+      </div>
+      <span style={{fontFamily:F.d,fontSize:13,fontWeight:700,color:p.rating!=null?col:T.faint,minWidth:24,textAlign:"right"}}>{p.rating??"—"}</span>
+    </div>;})}
+    {u.grade&&<div style={{fontSize:10,color:T.dim,marginTop:5,lineHeight:1.5}}><span style={{color:col}}>{u.grade.label} {u.grade.rating.toFixed(1)}</span> · graded from the team: {u.grade.why}</div>}
+    {u.note&&<div style={{fontSize:10,color:T.faint,marginTop:4}}>{u.note}</div>}
+  </div>;
+}
+function RosterTab({md,sport,AWAY_C,HOME_C,info,cfg,fallback}){
+  const [R,setR]=useState({});
+  useEffect(()=>{let on=true;setR({});for(const side of ["away","home"])loadRoster(md,side,sport).then(r=>on&&setR(x=>({...x,[side]:r||null}))).catch(()=>on&&setR(x=>({...x,[side]:null})));return()=>{on=false;};},[md,sport]);
+  const sides=[["away",md.away,AWAY_C],["home",md.home,HOME_C]],A=R.away,H=R.home;
+  const units=A&&H?A.units.filter(u=>H.units.some(v=>v.key===u.key)&&u.rating!=null&&H.units.find(v=>v.key===u.key).rating!=null):[];
+  const src=r=>!r?"":r.source==="depth"?"ESPN depth chart":`last game's ${ROSTER_FAM[sport]==="soccer"?"squad":"box score"}${r.from?.date?` (${new Date(r.from.date).toLocaleDateString("en-US",{timeZone:"America/New_York",month:"short",day:"numeric"})}${r.from.name?`, ${r.from.name}`:""})`:""}`;
+  const proj=sides.map(([,t])=>t.lineupInfo?.teamRating>0?`${t.abbr} ${t.lineupInfo.teamRating.toFixed(1)}${t.lineupInfo.edge!=null?` (${t.lineupInfo.edge>=1?"+":""}${((t.lineupInfo.edge-1)*100).toFixed(1)}%)`:""}`:"").filter(Boolean);
+  return <div>
+    {A?.power!=null&&H?.power!=null&&<Panel title="ROSTER POWER" right="every unit, season ratings">
+      <div style={{display:"grid",gridTemplateColumns:"minmax(0,1fr) auto minmax(0,1fr)",alignItems:"center",gap:10,marginBottom:12}}>
+        <div><div style={{fontFamily:F.d,fontSize:28,fontWeight:700,color:AWAY_C,textShadow:`0 0 12px ${AWAY_C}77`}}>{A.power.toFixed(1)}</div><div style={{fontSize:10,color:T.dim}}>{md.away.abbr} roster</div></div>
+        <div style={{fontSize:11,color:T.dim,textAlign:"center"}}>{Math.abs(A.power-H.power)<0.5?"even":`${A.power>H.power?md.away.abbr:md.home.abbr} +${Math.abs(A.power-H.power).toFixed(1)}`}</div>
+        <div style={{textAlign:"right"}}><div style={{fontFamily:F.d,fontSize:28,fontWeight:700,color:HOME_C,textShadow:`0 0 12px ${HOME_C}77`}}>{H.power.toFixed(1)}</div><div style={{fontSize:10,color:T.dim}}>{md.home.abbr} roster</div></div>
+      </div>
+      {units.map(u=>{const v=H.units.find(x=>x.key===u.key);return <StatBar key={u.key} label={u.label.toLowerCase()} valA={u.rating} valB={v.rating} colorA={AWAY_C} colorB={HOME_C} fmtA={u.rating.toFixed(1)} fmtB={v.rating.toFixed(1)}/>;})}
+      <div style={{fontSize:10,color:T.faint,lineHeight:1.5}}>Starters count fully, rotation players half. Display only: the projection still uses tonight's lineup rating{proj.length?` (${proj.join(", ")})`:""}, unchanged.</div>
+    </Panel>}
+    <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,300px),1fr))",gap:"0 12px"}}>
+      {sides.map(([side,team,col])=>{const r=R[side],live=team.lineupInfo?.live?new Map(team.lineupInfo.players.filter(p=>p.line).map(p=>[String(p.id),p.line])):null;
+        return <Panel key={side} color={col} title={`${team.abbr} · ROSTER`} right={team.coach}>
+          <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-end",gap:10,flexWrap:"wrap"}}>
+            <div><div style={{fontSize:10,color:T.dim,letterSpacing:1.5}}>POWER</div><div style={{fontFamily:F.d,fontSize:24,fontWeight:700,color:col,textShadow:`0 0 10px ${col}77`}}>{r?.power!=null?r.power.toFixed(1):r===undefined?"…":"—"}</div></div>
+            <div style={{display:"flex",gap:14}}>{[[cfg.gLabel,team.gpg],[cfg.dLabel||"allowed",team.gaa]].filter(([,v])=>Number.isFinite(v)).map(([l,v])=><div key={l} style={{textAlign:"right"}}><div style={{fontSize:10,color:T.dim}}>{l}</div><div style={{fontFamily:F.d,fontSize:15,fontWeight:700,color:col}}>{v.toFixed(1)}</div></div>)}</div>
+          </div>
+          {r===undefined&&<div style={{fontSize:12,color:T.dim,padding:"14px 0"}}>Loading the depth chart and rating every player…</div>}
+          {r&&r.units.map(u=><RosterUnit key={u.key} u={u} col={col} live={live}/>)}
+          {r?.out?.length>0&&<div style={{fontSize:11,color:"#FF8095",marginTop:10,lineHeight:1.5}}>Out: {r.out.map(o=>`${o.name} (${o.pos}, ${o.status})`).join(" · ")}</div>}
+          {r&&<div style={{fontSize:10,color:T.faint,marginTop:8}}>From the {src(r)}; {r.source==="depth"?"anyone listed Out, IR or Doubtful is skipped for the next man up":"switches to tonight's lineup when it's posted"}.</div>}
+          {r===null&&fallback(team,col)}
+        </Panel>;})}
+    </div>
+    {info.injuryNote&&<Panel title="INJURIES AND NEWS"><div style={{fontSize:12,color:T.dim,lineHeight:1.7}}>{info.injuryNote}</div></Panel>}
+  </div>;
+}
+// The rundown, color-coded: a section about one team (how the algo rates it) wears that team's color; in the other
+// sections each paragraph about one side gets that side's color bar, and every team name is lit in its own color.
+const rdEsc = x => String(x).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const rdTokens = t => [t?.name, t?.abbr].filter(x => x && String(x).trim().length >= 2).map(String);
+function rdSide(text, A, H) {
+  const has = (t, at0) => rdTokens(t).some(k => at0 ? new RegExp(`^${rdEsc(k)}(?![A-Za-z])`).test(text) : new RegExp(`(?<![A-Za-z])${rdEsc(k)}(?![A-Za-z])`).test(text));
+  const a = has(A), h = has(H);
+  if (a !== h) return a ? "away" : "home";                 // only one team in it
+  // both: a paragraph about one side's unit ("MIL offense vs BOS defense. ...") belongs to the side it opens with
+  const unit = t => rdTokens(t).some(k => new RegExp(`^${rdEsc(k)} (offense|attack|lineup|defense|pitching)\\b`).test(text));
+  return unit(A) ? "away" : unit(H) ? "home" : null;
+}
+function RdText({text,A,H,AC,HC}){
+  const toks=[...rdTokens(A).map(k=>[k,AC]),...rdTokens(H).map(k=>[k,HC])].sort((x,y)=>y[0].length-x[0].length);
+  if(!toks.length)return text;
+  const re=new RegExp(`(?<![A-Za-z])(${toks.map(([k])=>rdEsc(k)).join("|")})(?![A-Za-z])`,"g"),out=[];let last=0,m,i=0;
+  while((m=re.exec(text))){if(m.index>last)out.push(text.slice(last,m.index));const c=toks.find(([k])=>k===m[0])[1];out.push(<b key={i++} style={{color:c,fontWeight:700}}>{m[0]}</b>);last=m.index+m[0].length;}
+  if(last<text.length)out.push(text.slice(last));
+  return out;
+}
+function RundownSection({sc,A,H,AC,HC}){
+  const side=sc.title.includes(A.name)?"away":sc.title.includes(H.name)?"home":null,col=side==="away"?AC:side==="home"?HC:T.chrome;
+  const paras=String(sc.body||"").split(/\n\n+/).filter(Boolean);
+  return <div style={{marginBottom:14,padding:"10px 12px",border:`1px solid ${side?col+"55":T.line}`,borderLeft:`3px solid ${col}`,background:side?`${col}12`:"rgba(14,4,26,.45)"}}>
+    <div style={{fontFamily:F.d,fontSize:11,letterSpacing:1.5,color:col,marginBottom:6,textShadow:side?`0 0 10px ${col}55`:"none"}}>{sc.title}</div>
+    {paras.map((p,i)=>{const ps=side?null:rdSide(p,A,H),pc=ps==="away"?AC:ps==="home"?HC:null;
+      return <div key={i} style={{fontSize:13,color:T.ink,opacity:.9,lineHeight:1.75,marginTop:i?9:0,...(pc?{paddingLeft:9,borderLeft:`2px solid ${pc}`}:{})}}><RdText text={p} A={A} H={H} AC={AC} HC={HC}/></div>;})}
+  </div>;
 }
 function SimScreen({matchData,simResult,sport,isNeutral,onReset,onBack,lineupNote}){
   const [activeTab,setActiveTab]=useState("overview");
@@ -4233,9 +4371,7 @@ function SimScreen({matchData,simResult,sport,isNeutral,onReset,onBack,lineupNot
       {rdErr&&<div style={{padding:"10px 12px",border:"1px solid #FF335566",background:"rgba(255,51,85,.08)",fontSize:12,color:"#FF8095"}}>{rdErr}<div style={{marginTop:8}}><button onClick={loadRundown} style={{padding:"5px 12px",border:"1px solid #FF335599",background:"none",color:"#FF8095",fontSize:12,cursor:"pointer"}}>Retry rundown</button></div></div>}
       {rd&&<>
         <div style={{fontFamily:F.d,fontSize:17,fontWeight:700,color:"#fff",lineHeight:1.4,marginBottom:16,textShadow:"0 0 14px rgba(143,0,255,0.63)"}}>{rd.headline}</div>
-        {(rd.sections||[]).map((sc,i)=><div key={i} style={{marginBottom:16}}>
-          <div style={{fontFamily:F.d,fontSize:11,letterSpacing:1.5,color:T.chrome,marginBottom:5}}>{sc.title}</div>
-          <div style={{fontSize:13,color:T.ink,opacity:.85,lineHeight:1.8,whiteSpace:"pre-line"}}>{sc.body}</div></div>)}
+        {(rd.sections||[]).map((sc,i)=><RundownSection key={i} sc={sc} A={away} H={home} AC={AWAY_C} HC={HOME_C}/>)}
         {rd.honestRead&&<div style={{padding:"12px 14px",background:"rgba(143,0,255,0.11)",border:`1px solid ${T.line}`,borderLeft:`3px solid ${confC}`}}>
           <div style={{fontFamily:F.d,fontSize:11,letterSpacing:1.5,color:confC,marginBottom:6}}>The honest read</div>
           <div style={{fontSize:13,color:T.ink,lineHeight:1.8}}>{rd.honestRead}</div></div>}
@@ -4262,30 +4398,12 @@ function SimScreen({matchData,simResult,sport,isNeutral,onReset,onBack,lineupNot
     </div>}
 
     {/* ROSTERS */}
-    {activeTab==="rosters"&&<div>
-      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(260px,1fr))",gap:"0 12px"}}>
-        {sides.map(([team,col],i)=>{
-          const str=skaterStrength(team),gk=team.goalie;
-          return <Panel key={i} color={col} title={team.abbr} right={team.coach}>
-            <div style={{fontSize:11,color:T.dim,marginBottom:3}}>{cfg.gkLabel}</div>
-            <div style={{display:"flex",alignItems:"center",gap:8,padding:"7px 2px",borderBottom:`1px solid ${T.line}`,marginBottom:8}}>
-              <div style={{width:26,fontSize:11,color:T.dim}}>{gk.role}</div>
-              <div style={{flex:1,minWidth:0}}><div style={{fontSize:13,color:T.ink}}>{gk.name}</div><div style={{fontSize:10,color:T.faint}}>{starterStat(team,sport)||(gk.note?"":"no season stats found")}</div>{gk.note&&<div style={{fontSize:10,color:team.lineupInfo?.live?NEON.green:T.faint}}>{gk.note}</div>}</div>
-              <div style={{fontFamily:F.d,fontSize:15,fontWeight:700,color:col,textShadow:`0 0 8px ${col}77`}}>{team.has?.rating?gk.rating:"—"}</div>
-            </div>
-            <LineupBlock team={team} col={col} sport={sport}/>
-            <div style={{fontSize:11,color:T.dim,marginBottom:3}}>{team.lineupInfo?"":"roster"}</div>
-            {(team.skaters||[]).map((p,j)=><SkaterRow key={j} player={p} color={col} sport={sport}/>)}
-            {!(team.skaters||[]).length&&!team.lineupInfo&&<div style={{fontSize:11,color:T.dim,lineHeight:1.6}}>Lineups and player ratings aren't in the routes before a game, so the algo rates the team from its scoring and every past season instead.</div>}
-            <TeamRating team={team} col={col}/>
-            <div style={{display:"flex",justifyContent:"space-between",marginTop:12,padding:"10px 12px",border:`1px solid ${col}44`,background:`${col}0D`}}>
-              {[...((team.skaters||[]).length?[["avg rtg",str.avg.toFixed(1)],["top 3",str.topAvg.toFixed(1)]]:[]),[cfg.gLabel,team.gpg.toFixed(1)],[cfg.dLabel||"allowed",team.gaa.toFixed(1)]].map(([l,v])=><div key={l}><div style={{fontSize:10,color:T.dim}}>{l}</div><div style={{fontFamily:F.d,fontSize:16,fontWeight:700,color:col}}>{v}</div></div>)}
-            </div>
-          </Panel>;
-        })}
-      </div>
-      {info.injuryNote&&<Panel title="INJURIES AND NEWS"><div style={{fontSize:12,color:T.dim,lineHeight:1.7}}>{info.injuryNote}</div></Panel>}
-    </div>}
+    {activeTab==="rosters"&&<RosterTab md={matchData} sport={sport} AWAY_C={AWAY_C} HOME_C={HOME_C} info={info} cfg={cfg} fallback={(team,col)=><div style={{marginTop:8}}>
+      <LineupBlock team={team} col={col} sport={sport}/>
+      {(team.skaters||[]).map((p,j)=><SkaterRow key={j} player={p} color={col} sport={sport}/>)}
+      {!(team.skaters||[]).length&&!team.lineupInfo&&<div style={{fontSize:11,color:T.dim,lineHeight:1.6}}>No depth chart or recent box score on the routes for this team, so the algo rates it from its scoring and every past season instead.</div>}
+      <TeamRating team={team} col={col}/>
+    </div>}/>}
 
     {/* SCORELINES */}
     {activeTab==="scorelines"&&<div>

@@ -669,12 +669,26 @@ export function playerRating(j, sport, pos = "") {
       const ypc = (m.rushingYards || 0) / m.rushingAttempts;
       raw = 60 + 0.25 * pg("rushingYards") + (ypc - 4.2) * 5 + 6 * pg("rushingTouchdowns");
       why = `${r1(pg("rushingYards"))} rush yds/g · ${r1(ypc)} per carry · ${m.rushingTouchdowns || 0} TD (${n} g)`;
-    } else if (pos === "WR" && (m.receptions > 0 || m.receivingYards > 0)) {
+    } else if ((pos === "WR" || pos === "TE") && (m.receptions > 0 || m.receivingYards > 0)) {
       raw = 60 + 0.25 * pg("receivingYards") + 1.2 * pg("receptions") + 8 * pg("receivingTouchdowns");
       why = `${r1(pg("receptions"))} rec · ${r1(pg("receivingYards"))} yds a game · ${m.receivingTouchdowns || 0} TD (${n} g)`;
     } else if (pos === "DEF" && (m.totalTackles > 0 || m.sacks > 0)) {
       raw = 60 + 1.2 * pg("totalTackles") + 6 * pg("sacks") + 3 * pg("tacklesForLoss") + 4 * pg("passesDefended") + 10 * pg("interceptions");
       why = `${r1(pg("totalTackles"))} tackles · ${m.sacks || 0} sacks · ${m.tacklesForLoss || 0} TFL (${n} g)`;
+    } else if (pos === "K" && m.fieldGoalAttempts > 0) {
+      // kickers and punters: accuracy and range; leg and placement (the roster view, not the engine's lineup)
+      const fg = m.fieldGoalPct ?? 100 * (m.fieldGoalsMade || 0) / m.fieldGoalAttempts;
+      raw = 72 + (fg - 84) * 0.7 + ((m.longFieldGoalMade || 45) - 50) * 0.4 + ((m.extraPointPct ?? 95) - 95) * 0.3 + 1.5 * pg("fieldGoalsMade50");
+      why = `${m.fieldGoalsMade || 0}/${m.fieldGoalAttempts} FG (${r1(fg)}%) · long ${m.longFieldGoalMade || "—"}${m.extraPointAttempts ? ` · XP ${m.extraPointsMade || 0}/${m.extraPointAttempts}` : ""} (${n} g)`;
+    } else if (pos === "P" && m.punts > 0) {
+      const net = m.netAvgPuntYards || m.grossAvgPuntYards || 0, in20 = m.puntsInside20Pct ?? 100 * (m.puntsInside20 || 0) / m.punts;
+      raw = 72 + (net - 41) * 2.2 + (in20 - 38) * 0.15;
+      why = `${r1(m.grossAvgPuntYards || 0)} avg · ${r1(net)} net · ${m.puntsInside20 || 0} inside the 20 on ${m.punts} punts (${n} g)`;
+    } else if (pos === "RET" && (m.kickReturns > 0 || m.puntReturns > 0)) {
+      const kr = m.kickReturns > 0 ? (m.yardsPerKickReturn ?? (m.kickReturnYards || 0) / m.kickReturns) : null, pr = m.puntReturns > 0 && m.puntReturnYards != null ? (m.yardsPerPuntReturn ?? m.puntReturnYards / m.puntReturns) : null;
+      const td = (m.kickReturnTouchdowns || 0) + (m.puntReturnTouchdowns || 0);
+      raw = 66 + (kr != null ? (kr - 22) * 1.2 : 0) + (pr != null ? (pr - 8) * 1.2 : 0) + 5 * td;
+      why = [kr != null ? `${r1(kr)} yds a kick return (${m.kickReturns})` : "", pr != null ? `${r1(pr)} a punt return (${m.puntReturns})` : "", td ? `${td} TD` : ""].filter(Boolean).join(" · ") + ` (${n} g)`;
     } else return null;
   } else if (sport === "MLB") {
     n = m.gamesPlayed || m.games || 0; if (!n) return null;

@@ -2,7 +2,7 @@
 // side's offense lined up against the other's defense unit by unit, each team's identity, and style against scheme.
 // Display only: nothing here may touch the engine. Fixtures are real ESPN answers (tests/fixtures/matchups_samples.json).
 import { readFileSync } from "fs";
-import { extract, rankLeague, buildLeague, matchupReport, statsUrl, METRICS, UNITS, MU_FAMILY, withHistory } from "../src/matchups.js";
+import { extract, rankLeague, buildLeague, matchupReport, statsUrl, METRICS, UNITS, MU_FAMILY, withHistory, allowedFromGames } from "../src/matchups.js";
 let pass = 0, fail = 0;
 const check = (n, c, d) => { if (c) pass++; else { fail++; console.log("  FAIL:", n, d === undefined ? "" : JSON.stringify(d).slice(0, 400)); } };
 const near = (a, b, t = 0.01) => Math.abs(a - b) <= t;
@@ -33,8 +33,28 @@ const nyy = extract("MLB", fx.MLB["1"]).m;
 check("baseball: OPS, ERA, runs allowed a game", near(nyy.ops, 0.7103) && near(nyy.era, 4.0666) && near(nyy.rapg, 739 / 161), nyy);
 check("baseball: walks per 9 from walks and innings", near(nyy.bb9, 535 * 9 / 1436.1), nyy.bb9);
 check("every extracted metric is defined in METRICS", ["CFB", "NBA", "NHL", "Soccer", "MLB"].every(sp => Object.values(fx[sp]).every(j => Object.keys(extract(sp, j).m).every(k => METRICS[MU_FAMILY[sp]][k]))));
-check("every unit uses defined metrics", Object.entries(UNITS).every(([f, us]) => us.every(u => u.slice(1).every(k => METRICS[f][k]))));
+check("every unit uses defined metrics", Object.entries(UNITS).every(([f, us]) => us.every(u => u.slice(1).filter(Boolean).every(k => k.split("|").every(x => METRICS[f][x])))));
 check("basketball points allowed come from the standings row", withHistory("NBA", { m: { ppg: 110 } }, [2026, 20, 110.6, 104.2, 112, "nba", "BOS"]).m.ppgA === 104.2);
+
+// 1b · what opponents did against them, from box scores (basketball and soccer have no "allowed" stats page)
+const bg = (aid, hid, as, hs, a, h) => ({ away: { id: aid, score: as }, home: { id: hid, score: hs }, stats: [["FG", a.fg, h.fg], ["3PT", a.tp, h.tp], ["FT", a.ft, h.ft], ["Offensive Rebounds", a.orb, h.orb], ["Defensive Rebounds", a.drb, h.drb], ["Total Turnovers", a.to, h.to], ["Points in Paint", a.pip, h.pip], ["Fast Break Points", a.fb, h.fb]] });
+const L1 = { fg: "40-90", tp: "12-36", ft: "18-24", orb: "10", drb: "30", to: "14", pip: "44", fb: "12" }, L2 = { fg: "36-88", tp: "10-40", ft: "12-15", orb: "12", drb: "34", to: "10", pip: "36", fb: "8" };
+const AL = allowedFromGames("NBA", [bg("1", "2", 110, 94, L1, L2), bg("2", "1", 94, 110, L2, L1), bg("1", "2", 110, 94, L1, L2)]);
+const poss2 = 88 - 12 + 10 + 0.44 * 15;
+check("box scores: points allowed per 100 opponent possessions", near(AL["1"].m.drtg, 94 * 100 / poss2), AL["1"].m);
+check("box scores: opponent eFG% and 3-point % allowed", near(AL["1"].m.efgA, (36 + 5) * 100 / 88) && near(AL["1"].m.threePctA, 25), AL["1"].m);
+check("box scores: turnovers forced per 100, offensive rebound rate allowed", near(AL["1"].m.tovForced, 10 * 100 / poss2) && near(AL["1"].m.orbA, 12 * 100 / 42), AL["1"].m);
+check("box scores: paint and fast-break points allowed a game", AL["2"].m.paintA === 44 && AL["2"].m.fastA === 12 && AL["2"].n === 3);
+check("box scores: fewer than 3 games on file -> left out", Object.keys(allowedFromGames("NBA", [bg("1", "2", 110, 94, L1, L2)])).length === 0);
+const SA = allowedFromGames("Soccer", Array.from({ length: 3 }, () => ({ away: { id: "9", score: 1 }, home: { id: "8", score: 0 }, stats: [["Possession", "60", "40"], ["ON GOAL", "5", "2"], ["Accurate Passes", "400", "200"], ["Passes", "480", "300"], ["Corner Kicks", "6", "3"]] })));
+check("soccer box scores: pass accuracy and shots on target allowed", near(SA["9"].m.passA, 200 * 100 / 300) && SA["9"].m.sotA === 2 && SA["8"].m.sotA === 5 && SA["9"].m.possA === 40, SA);
+check("football and hockey already have allowed stats: nothing added", Object.keys(allowedFromGames("NFL", [])).length === 0 && Object.keys(allowedFromGames("NHL", [{ away: { id: 1 }, home: { id: 2 }, stats: [["Shots", "1", "2"]] }])).length === 0);
+const BL = buildLeague("NBA", [{ id: "2", j: fx.NBA["2"] }, { id: "8", j: fx.NBA["8"] }], { "2": { n: 9, m: { drtg: 108, tovForced: 15 } }, "8": { n: 8, m: { drtg: 112, tovForced: 13 } } });
+const RB = matchupReport("NBA", BL, "8", "2");
+check("basketball units use the allowed numbers when they are on file", RB.units.some(u => u.label === "Ball security vs pressure" && u.d.key === "tovForced") && RB.units.some(u => u.label === "Scoring efficiency vs defense" && u.d.key === "drtg"), RB.units.map(u => u.label + ":" + u.d.key));
+const BL0 = buildLeague("NBA", [{ id: "2", j: fx.NBA["2"] }, { id: "8", j: fx.NBA["8"] }]);
+check("...and fall back to the team's own defensive numbers when not", matchupReport("NBA", BL0, "8", "2").units.some(u => u.label === "Ball security vs pressure" && u.d.key === "stl"));
+check("games on file kept per team", BL.teams["2"].nA === 9);
 
 // 2 · ranking: direction-aware, ties share a rank
 const T = { a: { m: { ppg: 30, ppgA: 20, runRate: 60 } }, b: { m: { ppg: 25, ppgA: 25, runRate: 40 } }, c: { m: { ppg: 25, ppgA: 30, runRate: 50 } } };
