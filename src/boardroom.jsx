@@ -4109,7 +4109,6 @@ function MarketLines({ md, sim, sport, A, H, AWAY_C, HOME_C }) {
 // MATCHUPS & MISMATCHES: each side's offense against the other's defense, unit by unit, with league ranks; then how
 // each team plays and where its style runs into the other's scheme. Display only.
 function MatchupsPanel({R,sport,AWAY_C,HOME_C}){
-  const [open,setOpen]=useState(false);
   if(!R)return null;
   const col=s=>s==="away"?AWAY_C:s==="home"?HOME_C:T.dim,[OFF,DEF]=muSideWords(sport);
   const Cell=({c,color,al})=><div style={{minWidth:0,textAlign:al}}>
@@ -4141,14 +4140,14 @@ function MatchupsPanel({R,sport,AWAY_C,HOME_C}){
       :<div style={{fontSize:12,color:T.dim,marginBottom:12}}>No unit on either side is far ahead of the one it faces: close across the board.</div>}
     <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,280px),1fr))",gap:"6px 18px"}}><Block att="away"/><Block att="home"/></div>
     {R.duels.length>0&&<div style={{marginTop:12}}>{R.duels.map((d,i)=><StatBar key={i} label={`${d.label}${d.a.rankTxt?` · ${d.a.rankTxt.split(" of ")[0]} vs ${d.h.rankTxt.split(" of ")[0]}`:""}`} valA={d.a.v} valB={d.h.v} colorA={AWAY_C} colorB={HOME_C} fmtA={d.a.val} fmtB={d.h.val}/>)}</div>}
-    <button onClick={()=>setOpen(o=>!o)} aria-expanded={open} style={{marginTop:6,width:"100%",padding:"9px 10px",border:`1px solid ${T.line}`,background:open?"rgba(143,0,255,0.14)":"none",color:T.chrome,fontFamily:F.d,fontSize:10,letterSpacing:2,cursor:"pointer"}}>{open?"▴ HIDE STYLES & SCHEMES":"▾ STYLES & SCHEMES"}</button>
-    {open&&<div style={{marginTop:10}}>
+    <div style={{marginTop:6,paddingTop:10,borderTop:`1px solid ${T.line}`}}>
+      <div style={{fontFamily:F.d,fontSize:11,letterSpacing:1.5,color:T.chrome,marginBottom:8}}>STYLES & SCHEMES</div>
       <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,260px),1fr))",gap:8}}><Ident side="away"/><Ident side="home"/></div>
       {R.schemes.length>0&&<div style={{marginTop:10}}>
         <div style={{fontFamily:F.d,fontSize:11,letterSpacing:1.5,color:T.chrome,marginBottom:6}}>STYLE AGAINST SCHEME</div>
         {R.schemes.map((x,i)=><div key={i} style={{fontSize:12,color:T.ink,lineHeight:1.55,padding:"6px 10px",marginBottom:5,borderLeft:`3px solid ${col(x.side)}`,background:"rgba(14,4,26,.5)"}}>{x.txt}</div>)}
       </div>}
-    </div>}
+    </div>
     <div style={{fontSize:10,color:T.faint,marginTop:10,lineHeight:1.5}}>Edge = how far apart the two units rank in the league.{R.box&&(sport!=="NFL"&&sport!=="CFB"&&sport!=="NHL"&&sport!=="MLB")?` "Allowed" numbers come from every box score on file since ${new Date(R.box.since+"T12:00Z").toLocaleDateString("en-US",{month:"short",day:"numeric"})} (${R.nm.away} ${R.nA.away} games, ${R.nm.home} ${R.nA.home}).`:""} Display only: the engine's prices are unchanged.</div>
   </Panel>;
 }
