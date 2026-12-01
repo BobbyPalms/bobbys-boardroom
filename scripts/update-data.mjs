@@ -542,7 +542,8 @@ async function oddsJob() {
 const NEWS_SPORTS = ["NFL", "NBA", "NHL", "MLB", "WNBA", "CFB"];
 const RPOS = p => (/^QB$/.test(p) ? "QB" : /^(RB|FB)$/.test(p) ? "RB" : /^WR$/.test(p) ? "WR" : /^TE$/.test(p) ? "TE" : /^(PK|K)$/.test(p) ? "K" : /^P$/.test(p) ? "P" : /^(OT|OG|C|G|T|OL|LS)$/.test(p) ? "OL" : p);
 async function newsJob() {
-  const F = read("data/news/injuries.json", { snap: {}, flips: [] }), at = new Date().toISOString();
+  let F = read("data/news/injuries.json", { snap: {}, flips: [] }), at = new Date().toISOString();
+  if (F.v !== 2) F = { v: 2, snap: {}, flips: [] };          // v2: full-list handling (the old flips were mostly list churn)
   let nNew = 0;
   for (const sp of sports.filter(x => NEWS_SPORTS.includes(x))) {
     const league = ROUTES[sp].leagues[0], j = await get(`https://site.api.espn.com/apis/site/v2/sports/${ROUTES[sp].sport}/${league}/injuries`);

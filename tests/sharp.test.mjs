@@ -104,6 +104,10 @@ check("first report is the baseline (no flips)", d0.flips.length === 0 && d0.sna
 const d1 = diffInjuries({ "4065648": ["Questionable", "BOS", "Jayson Tatum", "SF", "2", "Boston Celtics"] }, rows, "t1");
 check("questionable -> out is a flip", d1.flips.length === 1 && d1.flips[0].from === "Questionable" && d1.flips[0].to === "Out");
 check("out -> doubtful is not", diffInjuries({ "4065648": ["Doubtful"] }, rows, "t").flips.length === 0);
+{ const full = Array.from({ length: 25 }, (_, i) => ({ pid: String(100 + i), status: "Questionable", abbr: "BOS", name: "P" + i, pos: "WR", teamId: "2", team: "Boston" }));
+  const prev = { "99": ["Out", "BOS", "Starter", "QB", "2", "Boston"] }, d = diffInjuries(prev, full, "t");
+  check("a full list (25): a player falling off the bottom is not 'back', and keeps his status", !d.flips.some(f => f.pid === "99") && d.snap["99"]?.[0] === "Out", d.flips.slice(0, 2));
+  check("...and reappearing at the same status isn't a flip", diffInjuries(d.snap, [{ pid: "99", status: "Out", abbr: "BOS", name: "Starter", pos: "QB", teamId: "2", team: "Boston" }, ...full.slice(1)], "t2").flips.length === 0); }
 check("off the report (back) is a flip", diffInjuries({ "99": ["Out", "BOS", "X", "C", "2", "Boston"] }, [], "t").flips[0]?.to === "off the report (available)");
 check("Kalshi cost includes the fee", near(kalshiCost(0.5), 0.5175));
 const ss = staleSides({ ml: { home: [0.6, 0.62], away: [0.37, 0.39] } }, { home: 0.66, away: 0.34 });

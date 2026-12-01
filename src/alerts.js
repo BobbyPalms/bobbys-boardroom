@@ -20,15 +20,21 @@ export function parseInjuries(j) {
 }
 // what changed since the last report: a player added, removed (back), or moved by two or more steps of severity
 // (questionable -> out counts; out -> doubtful doesn't)
-export function diffInjuries(prev, rows, at) {
-  const cur = {}, flips = [];
-  for (const r of rows) cur[r.pid] = [r.status, r.abbr, r.name, r.pos, r.teamId, r.team];
+// ESPN's league report lists at most 25 players a team (newest first; the NFL fills every team), so a player dropping
+// off the bottom of a full list hasn't recovered: his last status is kept, and only a team whose list isn't full can
+// show a player coming off the report.
+export const REPORT_CAP = 25;
+export function diffInjuries(prev, rows, at, cap = REPORT_CAP) {
+  const cur = {}, flips = [], perTeam = {};
+  for (const r of rows) { cur[r.pid] = [r.status, r.abbr, r.name, r.pos, r.teamId, r.team]; perTeam[r.teamId] = (perTeam[r.teamId] || 0) + 1; }
+  const full = tid => (perTeam[tid] || 0) >= cap;
   if (!prev) return { snap: cur, flips };
+  for (const [pid, p] of Object.entries(prev)) if (!cur[pid] && full(p[4])) cur[pid] = p;   // fell off a full list: keep it
   for (const r of rows) {
     const was = prev[r.pid]?.[0] || "", from = severity(was), to = severity(r.status);
     if (Math.abs(to - from) >= 2) flips.push({ pid: r.pid, name: r.name, pos: r.pos, abbr: r.abbr, teamId: r.teamId, team: r.team, from: was || "not on the report", to: r.status, at, reported: r.date, note: r.note });
   }
-  for (const [pid, p] of Object.entries(prev)) if (!cur[pid] && severity(p[0]) >= 2) flips.push({ pid, name: p[2], pos: p[3], abbr: p[1], teamId: p[4], team: p[5], from: p[0], to: "off the report (available)", at, reported: null, note: "" });
+  for (const [pid, p] of Object.entries(prev)) if (!rows.some(r => r.pid === pid) && !full(p[4]) && severity(p[0]) >= 2) flips.push({ pid, name: p[2], pos: p[3], abbr: p[1], teamId: p[4], team: p[5], from: p[0], to: "off the report (available)", at, reported: null, note: "" });
   return { snap: cur, flips };
 }
 
