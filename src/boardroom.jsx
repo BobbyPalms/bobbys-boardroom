@@ -11,6 +11,7 @@ import { seriesFor, mapLeg, sizeOrder, priceToAm, cents, comboCollection, bestCo
 import { MENU, menuFor, placeOf, itemLabel } from "./sportmenu.js";
 import { TECHS, VOTERS, BLEND_PRIOR, eloFit, eloProbs, pythProbs, sharpProbs, blendProbs, sideP, coverP, learnBlend } from "./blender.js";
 import { snapGame, kalshiProbs, impliedMargin, impliedLine } from "./kalshilog.js";
+import { MU_FAMILY, matchupReport } from "./matchups.js";
 import { ROUTES, scoreboardUrl, standingsUrl, summaryUrl, parseStandings, leagueAvg, parseScoreboard, parseSummary, injuryNote, finalsFrom, espnSeason, ymd, etDayLabel, makeBoards, pool, sportsDay, sportsDayISO, fieldBoard, leagueName, seasonStartYear, FIELD_SPORTS } from "./routes.js";
 
 // ─── SPORT CONFIG ─────────────────────────────────────────────────────────────
@@ -1185,6 +1186,34 @@ function miniRundown(md, sim, sport) {
   if (pb.ats?.awayBetsPct != null) { const b = pb.ats.awayBetsPct, m = pb.ats.awayDollarsPct; out.push(`Public: ${Math.max(b, 100 - b)}% of spread bets on ${b >= 50 ? A.abbr : H.abbr}${m != null ? `, ${b >= 50 ? m : 100 - m}% of the money` : ""}${md.market?.sharpSide ? `; sharp side reads ${md.market.sharpSide === "home" ? H.abbr : A.abbr}` : ""}.`); }
   return out;
 }
+// ---------- matchups and mismatches: unit vs unit (display only: src/matchups.js; nothing here feeds the engine) ----------
+// data/matchups/<SPORT>.json carries every team's season stats ranked across its league (the data job, twice a day).
+const MU_FILES = {};
+function loadMatchups(sport) { if (!MU_FAMILY[sport]) return Promise.resolve(null); return dataFile(`matchups/${sport}.json`).then(f => (MU_FILES[sport] = f || null)); }
+function muReport(md, sport, file = MU_FILES[sport]) {
+  try { return file && md?.away?.espnId != null && md?.home?.espnId != null ? matchupReport(sport, file, md.away.espnId, md.home.espnId, { away: md.away.abbr, home: md.home.abbr }, md.leagueSlug) : null; } catch (_) { return null; }
+}
+const muEdgeTeam = (R, u) => (Math.abs(u.edge) < 0.18 ? null : u.edge > 0 ? u.att : u.def);
+const muTagTxt = (R, u) => { const s = muEdgeTeam(R, u); return s ? `${Math.abs(u.edge) >= 0.4 ? "big edge" : "edge"} ${R.nm[s]}` : "even"; };
+const muSideWords = sport => (sport === "MLB" ? ["lineup", "pitching"] : sport === "Soccer" || sport === "NHL" ? ["attack", "defense"] : ["offense", "defense"]);
+const muN = R => Math.max(0, ...R.units.flatMap(u => [u.o.n || 0, u.d.n || 0]));
+// the rundown's unit-vs-unit section, in words
+function muParas(R, sport) {
+  const [OFF, DEF] = muSideWords(sport), out = [], n = muN(R);
+  out.push(`Season stats from ESPN${R.season?.name ? ` (${R.season.name})` : ""}, each ranked across ${n} teams in the league. These explain how the two sides line up; the engine's prices don't use them.`);
+  if (R.top.length) out.push(`Biggest mismatches: ${R.top.join(" ")}`);
+  else out.push("No unit on either side is far ahead of the one it faces: the matchups grade out close across the board.");
+  const unitLine = u => `${u.label}: ${u.o.txt} (${u.o.rankTxt}) vs ${u.d.txt} (${u.d.rankTxt}), ${muTagTxt(R, u)}.`;
+  for (const att of ["away", "home"]) {
+    const us = R.units.filter(u => u.att === att);
+    if (us.length) out.push(`${R.nm[att]} ${OFF} vs ${R.nm[att === "away" ? "home" : "away"]} ${DEF}. ${us.map(unitLine).join(" ")}`);
+  }
+  const id = side => { const I = R.identity[side]; const bits = [I.off.length ? `${OFF}: ${I.off.join(", ")}` : "", I.def.length ? `${DEF}: ${I.def.join(", ")}` : ""].filter(Boolean); return bits.length ? `${R.nm[side]}, ${bits.join("; ")}` : `${R.nm[side]} sit near the middle of the league in most areas`; };
+  out.push(`How they play. ${id("away")}. ${id("home")}.`);
+  if (R.schemes.length) out.push(`Style against scheme: ${R.schemes.map(x => x.txt).join(" ")}`);
+  if (R.duels.length) out.push(`Head to head: ${R.duels.map(d => `${d.label[0].toLowerCase() + d.label.slice(1)} ${R.nm.away} ${d.a.val} (${d.a.rankTxt}), ${R.nm.home} ${d.h.val} (${d.h.rankTxt})`).join("; ")}.`);
+  return out;
+}
 const poss2 = nm => /s$/i.test(nm) ? `${nm}'` : `${nm}'s`;
 // The rundown is written from the numbers on screen (no AI call). It walks through everything the algo used, in
 // order: the setup, how each side is rated and why, the matchup math, every situational factor, personnel, officials,
@@ -1254,6 +1283,10 @@ async function fetchRundown(md, sim, signals, sport) {
       `Put together, ${A.abbr}'s ${sideWords(sport)[0]} (${f2(plan.parts.away.off.r)}× average) runs into ${H.abbr}'s ${sideWords(sport)[1]} (${f2(plan.parts.home.def.r)}× average allowed), and ${H.abbr}'s ${sideWords(sport)[0]} (${f2(plan.parts.home.off.r)}×) runs into ${A.abbr}'s ${sideWords(sport)[1]} (${f2(plan.parts.away.def.r)}×). ${plan.neutral ? "There's no home edge at a neutral site." : `Home edge in ${cfg.label} is worth about ${f1(hEdge)} ${u}.`} The situational factors below multiply ${H.abbr}'s scoring by ${f2(fx.homeMult || 1)} and ${A.abbr}'s by ${f2(fx.awayMult || 1)}.`,
       `That gives expected scores of ${A.abbr} ${f1(plan.muA)} and ${H.abbr} ${f1(plan.muH)} before overtime is settled${plan.learn ? `, including what the algo has learned from graded games (scoring level ×${f2(plan.learn.s)}, home edge ${sg(f2(plan.learn.h))} ${u})` : ""}. ${!cfg.hasDraw ? `If regulation ends level, ${H.abbr} win the extra period ${(plan.otP * 100).toFixed(0)}% of the time on team strength.` : ""}`);
   }
+
+  // 3b · unit vs unit: matchups, mismatches, how each side plays (display only)
+  const MU = muReport(md, sport, await loadMatchups(sport).catch(() => null));
+  if (MU) add("Unit vs unit: matchups and mismatches", ...muParas(MU, sport));
 
   // 4 · situational factors
   // factors that move a number (officials have their own section below)
@@ -4019,12 +4052,61 @@ function MarketLines({ md, sim, sport, A, H, AWAY_C, HOME_C }) {
     {(aML != null || hML != null) && cell("FAVORITE", `${homeFav ? H.abbr : A.abbr} ${fo(homeFav ? hML : aML)}`, `${homeFav ? A.abbr : H.abbr} ${fo(homeFav ? aML : hML)}${cfg.hasDraw && m.drawML != null ? ` · draw ${fo(m.drawML)}` : ""} · model ${(homeFav ? sim.homeWin : sim.awayWin).toFixed(1)}%`, homeFav ? HOME_C : AWAY_C)}
   </div>;
 }
+// MATCHUPS & MISMATCHES: each side's offense against the other's defense, unit by unit, with league ranks; then how
+// each team plays and where its style runs into the other's scheme. Display only.
+function MatchupsPanel({R,sport,AWAY_C,HOME_C}){
+  const [open,setOpen]=useState(false);
+  if(!R)return null;
+  const col=s=>s==="away"?AWAY_C:s==="home"?HOME_C:T.dim,[OFF,DEF]=muSideWords(sport);
+  const Cell=({c,color,al})=><div style={{minWidth:0,textAlign:al}}>
+    <div style={{fontFamily:F.d,fontSize:13,color,lineHeight:1.25}}>{c.val}</div>
+    <div style={{fontSize:10,color:T.dim,lineHeight:1.3}}>{c.label}</div>
+    {c.rankTxt&&<div style={{fontSize:10,color:T.faint}}>{c.rankTxt}</div>}
+  </div>;
+  const Row=({u})=>{const e=muEdgeTeam(R,u),ec=col(e);return <div style={{padding:"8px 0",borderTop:`1px solid ${T.line}`}}>
+    <div style={{display:"flex",justifyContent:"space-between",gap:8,alignItems:"baseline",marginBottom:5}}>
+      <span style={{fontSize:11,color:T.ink,minWidth:0}}>{u.label}</span>
+      <span style={{fontSize:9,fontFamily:F.d,letterSpacing:1,whiteSpace:"nowrap",padding:"2px 6px",border:`1px solid ${e?ec+"99":T.line}`,color:e?ec:T.dim,background:e?`${ec}14`:"none"}}>{muTagTxt(R,u).toUpperCase()}</span>
+    </div>
+    <div style={{display:"grid",gridTemplateColumns:"minmax(0,1fr) auto minmax(0,1fr)",gap:8,alignItems:"start"}}>
+      <Cell c={u.o} color={col(u.att)} al="left"/><span style={{fontSize:10,color:T.faint,paddingTop:2}}>vs</span><Cell c={u.d} color={col(u.def)} al="right"/>
+    </div>
+  </div>;};
+  const Block=({att})=>{const def=att==="away"?"home":"away",us=R.units.filter(u=>u.att===att);if(!us.length)return null;return <div style={{minWidth:0}}>
+    <div style={{fontFamily:F.d,fontSize:11,letterSpacing:1.5,marginBottom:4}}><span style={{color:col(att)}}>{R.nm[att]} {OFF.toUpperCase()}</span><span style={{color:T.faint}}> vs </span><span style={{color:col(def)}}>{R.nm[def]} {DEF.toUpperCase()}</span></div>
+    {us.map((u,i)=><Row key={i} u={u}/>)}
+  </div>;};
+  const Ident=({side})=>{const I=R.identity[side];return <div style={{minWidth:0,padding:"9px 11px",border:`1px solid ${T.line}`,borderLeft:`3px solid ${col(side)}`,background:"rgba(14,4,26,.5)"}}>
+    <div style={{fontFamily:F.d,fontSize:12,color:col(side),marginBottom:4}}>{R.nm[side]} · HOW THEY PLAY</div>
+    {I.off.length>0&&<div style={{fontSize:12,color:T.ink,lineHeight:1.6}}><span style={{color:T.dim}}>{OFF}: </span>{I.off.join(" · ")}</div>}
+    {I.def.length>0&&<div style={{fontSize:12,color:T.ink,lineHeight:1.6,marginTop:3}}><span style={{color:T.dim}}>{DEF}: </span>{I.def.join(" · ")}</div>}
+    {!I.off.length&&!I.def.length&&<div style={{fontSize:12,color:T.dim}}>Near the middle of the league in most areas.</div>}
+  </div>;};
+  return <Panel title="MATCHUPS & MISMATCHES" right={R.season?.name?`${R.season.name} · ${muN(R)} teams`:`${muN(R)} teams`}>
+    {R.top.length>0?<div style={{display:"grid",gap:6,marginBottom:12}}>{R.units.filter(u=>Math.abs(u.edge)>=0.18).sort((a,b)=>Math.abs(b.edge)-Math.abs(a.edge)).slice(0,4).map((u,i)=>{const e=muEdgeTeam(R,u);return <div key={i} style={{fontSize:12,color:T.ink,lineHeight:1.55,padding:"7px 10px",borderLeft:`3px solid ${col(e)}`,background:`${col(e)}10`}}>{R.top[i]}</div>;})}</div>
+      :<div style={{fontSize:12,color:T.dim,marginBottom:12}}>No unit on either side is far ahead of the one it faces: close across the board.</div>}
+    <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,280px),1fr))",gap:"6px 18px"}}><Block att="away"/><Block att="home"/></div>
+    {R.duels.length>0&&<div style={{marginTop:12}}>{R.duels.map((d,i)=><StatBar key={i} label={`${d.label}${d.a.rankTxt?` · ${d.a.rankTxt.split(" of ")[0]} vs ${d.h.rankTxt.split(" of ")[0]}`:""}`} valA={d.a.v} valB={d.h.v} colorA={AWAY_C} colorB={HOME_C} fmtA={d.a.val} fmtB={d.h.val}/>)}</div>}
+    <button onClick={()=>setOpen(o=>!o)} aria-expanded={open} style={{marginTop:6,width:"100%",padding:"9px 10px",border:`1px solid ${T.line}`,background:open?"rgba(143,0,255,0.14)":"none",color:T.chrome,fontFamily:F.d,fontSize:10,letterSpacing:2,cursor:"pointer"}}>{open?"▴ HIDE STYLES & SCHEMES":"▾ STYLES & SCHEMES"}</button>
+    {open&&<div style={{marginTop:10}}>
+      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,260px),1fr))",gap:8}}><Ident side="away"/><Ident side="home"/></div>
+      {R.schemes.length>0&&<div style={{marginTop:10}}>
+        <div style={{fontFamily:F.d,fontSize:11,letterSpacing:1.5,color:T.chrome,marginBottom:6}}>STYLE AGAINST SCHEME</div>
+        {R.schemes.map((x,i)=><div key={i} style={{fontSize:12,color:T.ink,lineHeight:1.55,padding:"6px 10px",marginBottom:5,borderLeft:`3px solid ${col(x.side)}`,background:"rgba(14,4,26,.5)"}}>{x.txt}</div>)}
+      </div>}
+    </div>}
+    <div style={{fontSize:10,color:T.faint,marginTop:10,lineHeight:1.5}}>Edge = how far apart the two units rank in the league. Display only: the engine's prices are unchanged.</div>
+  </Panel>;
+}
 function SimScreen({matchData,simResult,sport,isNeutral,onReset,onBack,lineupNote}){
   const [activeTab,setActiveTab]=useState("overview");
   const [rd,setRd]=useState(null),[rdErr,setRdErr]=useState(null),[rdStatus,setRdStatus]=useState("");
   const rdStarted=useRef(false);
   const signals=computeSignals(matchData,simResult,sport);
   const mini=useMemo(()=>{try{return miniRundown(matchData,simResult,sport);}catch(_){return [];}},[matchData,simResult,sport]);
+  const [muFile,setMuFile]=useState(()=>MU_FILES[sport]||null);
+  useEffect(()=>{let on=true;loadMatchups(sport).then(f=>on&&setMuFile(f)).catch(()=>{});return()=>{on=false;};},[sport]);
+  const mu=useMemo(()=>muReport(matchData,sport,muFile),[matchData,sport,muFile]);
   const loadRundown=()=>{
     setRd(null);setRdErr(null);setRdStatus("");
     fetchRundown(matchData,simResult,signals,sport,r=>setRdStatus(`API busy or rate limited. Retrying in ${Math.round(r.waitMs/1000)}s (${r.attempt}/${r.retries})`))
@@ -4088,6 +4170,7 @@ function SimScreen({matchData,simResult,sport,isNeutral,onReset,onBack,lineupNot
           <div style={{marginTop:6}}><b style={{color:AWAY_C}}>{away.abbr}</b> {info.awayContext}</div>
         </div>
       </Panel>
+      <MatchupsPanel R={mu} sport={sport} AWAY_C={AWAY_C} HOME_C={HOME_C}/>
       <Panel title="WIN PROBABILITY" right="10,000 simulations">
         <div style={{display:"grid",gridTemplateColumns:"repeat(3,minmax(0,1fr))",gap:6,alignItems:"center"}}>
           <Ring pct={sim.awayWin} color={AWAY_C} label={away.abbr}/>

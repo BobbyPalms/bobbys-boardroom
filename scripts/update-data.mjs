@@ -6,12 +6,15 @@
 //   officials/<SPORT>.json   each finished game's officials with its final score (referee tendencies)
 //   matches/<SPORT>/<YEAR>.json  tennis matches / UFC fights, every one on record
 //   ratings/<SPORT>.json     Elo for every player / fighter, fitted and back-tested on held-out matches
+//   matchups/<SPORT>.json    every team's season stats, offense and what it allows, ranked across its league (the
+//                            rundown's unit-vs-unit matchups; display only, the engine never reads it)
 //   results/<SPORT>.json     the season's game log: every finished game, with its closing spread and total where the
 //                            lines were on file (the power ratings, engine v4, are fitted on it)
 // State carries over between runs through the deployed site (scripts/restore-state.mjs) and a daily commit.
 import { mkdirSync, readFileSync, writeFileSync, existsSync, readdirSync } from "fs";
 import { powerTeamUrl, parsePower, SPLITS, anSplitsUrl, dkSplitsUrl, parseANSplits, parseDKSplits } from "../src/routes.js";
 import { ROUTES, TEAM_SPORTS, scoreboardUrl, standingsUrl, summaryUrl, parseStandings, leagueAvg, parseScoreboard, parseSummary, finalsFrom, espnSeason, ymd, makeBoards, seasonStartYear, resultRows, SEASON_START, ALL_BOARD, allBoardUrl, splitAllBoard } from "../src/routes.js";
+import { MU_FAMILY, MU_SOCCER, statsUrl, seasonUrl, buildLeague } from "../src/matchups.js";
 import { parseTennis, parseUFC, fitElo, tennisProfiles, h2hShard } from "../src/ratings.js";
 
 const FORCE_BACKFILL = process.argv.includes("--backfill");
@@ -344,6 +347,49 @@ async function kalshiIndex() {
   if (ev.length) write("data/kalshi/sports.json", { series: meta.fast.length + meta.slow.length, markets: ev.reduce((a, e) => a + e[5].length, 0), ev });
 }
 
+
+// ---- 7. matchups: every team's season stats, ranked across the league (twice a day, one sport per run) ----
+// The rundown lines one side's offense up against the other's defense unit by unit (src/matchups.js). Display only.
+async function matchups(sport) {
+  const league = ROUTES[sport].leagues[0], H = read(`data/history/${sport}.json`, { teams: {} });
+  const rows = Object.entries(H.teams || {});
+  if (!rows.length) return false;
+  const maxY = Math.max(...rows.flatMap(([, r]) => r.map(x => x[0])));
+  const lastRow = (r, lg) => r.filter(x => x[0] === maxY && (!lg || x[5] === lg)).pop();
+  const fetchAll = async (lg, list) => {
+    const probe = await get(seasonUrl(sport, lg, list[0][0]));
+    const season = probe?.season ? { year: probe.season.year, type: probe.season.type, name: probe.season.displayName || probe.season.name } : { year: espnSeason(sport, startYearNow(sport)), type: 2 };
+    const entries = await pool(list, 6, async ([id, r]) => ({ id, j: await get(statsUrl(sport, lg, id, season)), row: lastRow(r, MU_FAMILY[sport] === "soccer" ? lg : null) }));
+    return { season, ...buildLeague(sport, entries) };
+  };
+  let out;
+  if (sport === "Soccer") {
+    const leagues = {};
+    for (const lg of MU_SOCCER) {
+      const list = rows.filter(([, r]) => lastRow(r, lg));
+      if (list.length >= 6) { const L = await fetchAll(lg, list); if (Object.keys(L.teams).length >= 6) leagues[lg] = L; }
+    }
+    if (!Object.keys(leagues).length) return false;
+    out = { leagues };
+  } else {
+    const list = rows.filter(([, r]) => lastRow(r));
+    const L = await fetchAll(league, list);
+    if (Object.keys(L.teams).length < Math.min(6, list.length)) return false;
+    out = L;
+  }
+  write(`data/matchups/${sport}.json`, out);
+  return true;
+}
+async function matchupsDue() {
+  for (const s of sports) {
+    if (!MU_FAMILY[s] || !due(`matchups:${s}`, 720)) continue;
+    const ok = await matchups(s);
+    JOBS[`matchups:${s}`] = new Date(ok ? Date.now() : Date.now() - 600 * 60e3).toISOString();   // a failed pull tries again in about 2 hours
+    console.log(`matchups ${s}: ${ok ? "written" : "no data"} (${calls} requests so far)`);
+    if (!process.argv.includes("--all") && !FORCE_BACKFILL) break;   // one sport per run keeps every run short
+  }
+}
+
 if (!ONLY.length || ONLY.includes("Soccer")) { try { await fifa(); } catch (e) { console.error("fifa", e); fails++; } }
 if (!ONLY.length || ONLY.includes("Kalshi")) { try { await kalshiIndex(); console.log(`Kalshi index: done (${calls} requests so far)`); } catch (e) { console.error("kalshi", e); fails++; } }
 for (const s of sports) {
@@ -354,6 +400,7 @@ for (const s of sports) {
   } catch (e) { console.error(s, e); fails++; }
   console.log(`${s}: done (${calls} requests so far)`);
 }
+try { await matchupsDue(); } catch (e) { console.error("matchups", e); fails++; }
 if (HOURLY) JOBS.hourly = new Date().toISOString();
 mkdirSync("data/meta", { recursive: true }); writeFileSync("data/meta/jobs.json", JSON.stringify(JOBS));
 console.log(`requests ${calls}, failed ${fails}`);
