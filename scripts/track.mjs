@@ -68,6 +68,8 @@ if (existsSync(DIR)) for (const sp of readdirSync(DIR)) for (const f of readdirS
 }
 for (const [k, g] of Object.entries(games)) if (BOGUS(g?.day)) delete games[k];
 localStorage.setItem(T.TRACK_LS, JSON.stringify({ v: 1, games, learnOn: true }));
+const regraded = T.regradeDraws();                                 // three-way moneylines: a draw loses (once mis-graded as a push)
+if (regraded) console.log(`re-graded ${regraded} soccer moneyline plays where the game was drawn`);
 const before = Object.keys(T.trackLoad().games).length;
 T.refreshLearned();                                         // price today's board with what has been learned so far
 

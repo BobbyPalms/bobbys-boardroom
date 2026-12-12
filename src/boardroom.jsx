@@ -2405,10 +2405,11 @@ async function reconstructCall(sport, league, eventId, day) {
   return { ...rec, late: true, eid: g.id, league, final };
 }
 // One play against a final score: W / L / P and units at the recorded price (1 unit staked; quarter lines split).
-function gradePlay(pl, as, hs) {
+// draw3: a three-way moneyline (soccer), where a draw loses a bet on either team; elsewhere a tie is a push
+function gradePlay(pl, as, hs, draw3 = false) {
   const one = line => {
     let d;
-    if (pl.market === "ML") d = pl.side === "draw" ? (as === hs ? 1 : -1) : pl.side === "home" ? hs - as : as - hs;
+    if (pl.market === "ML") { d = pl.side === "draw" ? (as === hs ? 1 : -1) : pl.side === "home" ? hs - as : as - hs; if (d === 0 && draw3 && pl.side !== "draw") d = -1; }
     else if (pl.market === "SPR") d = (pl.side === "home" ? hs - as : as - hs) + line;
     else d = pl.side === "over" ? as + hs - line : line - (as + hs);
     if (pl.odds == null) return d > 0 ? 1e-9 : d < 0 ? -1e-9 : 0;     // unpriced model pick: W/L only, no units
@@ -2469,9 +2470,20 @@ function trackGrade(key, as, hs) {
   const st = trackLoad(), g = st.games[key];
   if (!g || !Number.isFinite(as) || !Number.isFinite(hs) || as < 0 || hs < 0) return false;
   g.result = { as, hs, at: Date.now() };
-  g.plays.forEach(pl => Object.assign(pl, gradePlay(pl, as, hs)));
-  (g.entries || []).forEach(e => Object.assign(e, gradePlay(e, as, hs), clvOf(e, g, g.sport) || {}));
+  const d3 = !!SPORT_CFG[g.sport]?.hasDraw;
+  g.plays.forEach(pl => Object.assign(pl, gradePlay(pl, as, hs, d3)));
+  (g.entries || []).forEach(e => Object.assign(e, gradePlay(e, as, hs, d3), clvOf(e, g, g.sport) || {}));
   trackSave(st); return true;
+}
+// Soccer moneylines were once graded with a draw as a push: re-grade every graded three-way game (idempotent)
+function regradeDraws() {
+  const st = trackLoad(); let n = 0;
+  for (const g of Object.values(st.games)) {
+    if (!g.result || !SPORT_CFG[g.sport]?.hasDraw || g.result.as !== g.result.hs) continue;
+    for (const pl of [...(g.plays || []), ...(g.entries || [])]) { if (pl.market !== "ML" || pl.side === "draw") continue; const x = gradePlay(pl, g.result.as, g.result.hs, true); if (x.res !== pl.res || x.u !== pl.u) { Object.assign(pl, x); n++; } }
+  }
+  if (n) trackSave(st);
+  return n;
 }
 const isPending = g => !g.result && g.day <= etDay();
 function trackStats(games, sport) {
@@ -2657,7 +2669,7 @@ async function fetchFinals(sport, games) {
 }
 // The background tracker (scripts/track.mjs, run by the GitHub data job) drives these. The page never logs or grades.
 export const engine = { runSimulations, priceGame, liveState, LEAGUE, learnFrom, buildPlan, fetchMatchup, driverLine, poolSide, powerLeague, RESULTS, _powerFits, startBlend, makeBet, reportCard, candidates, pickBar, fairPrices, V5, V4_KEEP, techAnswers, voteBet, shopKalshi, kalshiAsk, kalshiOdds, blendPrior, blendWeights, setKalshiBook, eloFor, RESULTS_: () => RESULTS, livePrice, liveBase, LIVE_EDGE, kalshi401 };   // for the tests
-export const tracker = { clvOf, closeChance, clvStats, kellyUnits, entryOf, snapRecord, booksMarket, KELLY, CLV_MIN, pickBar, candidates, makeBet, setLearned: (sp, x) => { LEARNED[sp] = x; }, BOOKS_SET: (sp, g) => { BOOKS[sp] = g; }, fetchSlate, rankSlate, trackSlate, fetchIndiv, trackIndiv, fetchFinals, trackLoad, trackSave, refreshLearned, trackStats, startedET, isIndiv, isField, SPORT_KEYS, TRACK_LS,
+export const tracker = { regradeDraws, clvOf, closeChance, clvStats, kellyUnits, entryOf, snapRecord, booksMarket, KELLY, CLV_MIN, pickBar, candidates, makeBet, setLearned: (sp, x) => { LEARNED[sp] = x; }, BOOKS_SET: (sp, g) => { BOOKS[sp] = g; }, fetchSlate, rankSlate, trackSlate, fetchIndiv, trackIndiv, fetchFinals, trackLoad, trackSave, refreshLearned, trackStats, startedET, isIndiv, isField, SPORT_KEYS, TRACK_LS,
   reconstructCall, trackKey, trackUpsert, trackGrade, board, leaguesOn, indivFinal, etISO, LEAGUE, setKalshiBook };
 // <<< SLATE ENGINE
 
@@ -6254,7 +6266,7 @@ async function trackRecordFor(sport, row) {
   const rec = await reconstructCall(sport, row.slug, row.id, ymd(new Date(row.date))).catch(() => null);
   if (!rec) return null;
   const { as, hs } = rec.final, out = { ...rec, fresh: true, result: { as, hs, at: Date.now() } };
-  out.plays = out.plays.map(pl => ({ ...pl, ...gradePlay(pl, as, hs) }));
+  out.plays = out.plays.map(pl => ({ ...pl, ...gradePlay(pl, as, hs, !!SPORT_CFG[sport]?.hasDraw) }));
   return out;
 }
 // tennis / MMA have no summary route: the board row is the report

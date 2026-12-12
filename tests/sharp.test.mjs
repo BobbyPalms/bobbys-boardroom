@@ -84,6 +84,16 @@ check("pick bar: off markets get no official picks", /closing line/.test(T.pickB
 check("pick bar: other markets unaffected", T.pickBar({ market: "ML", ev: 0.05, fair: 0.5 }, "NBA") === null);
 check("v4 sports (CBBW, NHL) untouched by the switch", T.pickBar({ market: "SPR", ev: 0.05, fair: 0.5 }, "NHL") === null);
 
+// three-way moneylines: a draw loses a bet on either team (it used to be graded a push)
+mem.clear();
+const sk = "Soccer|2099-01-02|AAA@BBB", srec = { key: sk, sport: "Soccer", day: "2099-01-02", time: "1:00 PM", source: "slate", at: Date.now(), away: { abbr: "AAA" }, home: { abbr: "BBB" }, p: { h: 0.5, a: 0.3, d: 0.2 }, mkt: {},
+  plays: [{ key: "ml-home", market: "ML", side: "home", odds: 120 }, { key: "ml-draw", market: "ML", side: "draw", odds: 240 }, { key: "ml-away", market: "ML", side: "away", odds: 200 }], pick: "ml-home" };
+T.trackUpsert(srec); T.trackGrade(sk, 1, 1);
+const sg = JSON.parse(mem.get(T.TRACK_LS)).games[sk].plays;
+check("soccer draw: home and away moneylines lose, the draw wins", sg[0].res === "L" && sg[0].u === -1 && sg[2].res === "L" && sg[1].res === "W", sg);
+Object.assign(T.trackLoad().games[sk].plays[0], { res: "P", u: 0 });        // an old record graded the draw as a push
+check("old push re-graded to a loss", T.regradeDraws() === 1 && JSON.parse(mem.get(T.TRACK_LS)).games[sk].plays[0].res === "L");
+
 // ---- 3. quarter Kelly with caps ----
 const b1 = T.makeBet({ key: "x", market: "ML", side: "home", odds: 100, w: 0.55, l: 0.45, fair: 0.5, bw: 1, label: "x" });
 check("stake: a quarter of Kelly in units of 1% (55% at even money -> Kelly 10% -> 2.5u, capped at 2u)", b1.stake === 2 && near(b1.kelly, 0.1, 1e-9), b1);
