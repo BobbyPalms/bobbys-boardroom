@@ -180,6 +180,17 @@ mem.clear();
   check("outside: a game total", c && c.eventId === "7" && c.market === "total" && c.side === "over" && c.line === 47.5, c);
   check("outside: nothing on the board = no match", E.matchOutsideLeg({ kind: "team", text: "Dallas Cowboys ML" }, rows) === null); }
 
+// Kalshi: a phone whose clock is 42 seconds behind still gets through (signed on Kalshi's clock, retried once)
+{ const kp = await crypto.subtle.generateKey({ name: "Ed25519" }, false, ["sign", "verify"]), rec = { key: kp.privateKey, kind: "ed25519", keyId: "k1", env: "live" };
+  const kalshiClock = () => Date.now() + 42000, seen = [], realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, o = {}) => { const ts = Number(o.headers["KALSHI-ACCESS-TIMESTAMP"]); seen.push(ts); const ok = Math.abs(ts - kalshiClock()) < 5000;
+    return new Response(JSON.stringify(ok ? { balance: 100 } : { error: { message: "stale timestamp" } }), { status: ok ? 200 : 401, headers: { "x-from-kalshi": "1", "x-kalshi-date": new Date(kalshiClock()).toUTCString() } }); };
+  try { const j = await E.kalshiCall(rec, "GET", "portfolio/balance"); check("Kalshi: a 42-second clock gap is fixed by itself (one retry on Kalshi's clock)", j.balance === 100 && seen.length === 2 && Math.abs(seen[1] - kalshiClock()) < 3000, seen); }
+  catch (e) { check("Kalshi: a 42-second clock gap is fixed by itself", false, String(e.message)); }
+  seen.length = 0;
+  try { await E.kalshiCall(rec, "GET", "portfolio/balance"); check("Kalshi: the next call is signed on Kalshi's clock straight away", seen.length === 1); } catch (e) { check("Kalshi: next call", false, e.message); }
+  globalThis.fetch = realFetch; }
+
 // the slate uses v7 everywhere (static check of the wiring)
 const app = readFileSync(join(root, "src/boardroom.jsx"), "utf8");
 check("rankSlate prices every bet with v7 and picks by the gap", /Object\.assign\(b, v7Gap\(b, r, sport\)\)/.test(app) && /r\.practice = prac\[0\]/.test(app));

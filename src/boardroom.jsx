@@ -2814,7 +2814,7 @@ async function fetchFinals(sport, games) {
   return n;
 }
 // The background tracker (scripts/track.mjs, run by the GitHub data job) drives these. The page never logs or grades.
-export const engine = { matchOutsideLeg, algoCallV7, callLines, V7, pickBarV7, v7Gap, v7Fair, calP, fitPlatt, gradeV7, runSimulations, priceGame, liveState, LEAGUE, learnFrom, buildPlan, fetchMatchup, driverLine, poolSide, powerLeague, RESULTS, _powerFits, startBlend, makeBet, reportCard, candidates, pickBar, fairPrices, V5, V4_KEEP, techAnswers, voteBet, shopKalshi, kalshiAsk, kalshiOdds, blendPrior, blendWeights, setKalshiBook, eloFor, RESULTS_: () => RESULTS, livePrice, liveBase, LIVE_EDGE, kalshi401 };   // for the tests
+export const engine = { kalshiCall, matchOutsideLeg, algoCallV7, callLines, V7, pickBarV7, v7Gap, v7Fair, calP, fitPlatt, gradeV7, runSimulations, priceGame, liveState, LEAGUE, learnFrom, buildPlan, fetchMatchup, driverLine, poolSide, powerLeague, RESULTS, _powerFits, startBlend, makeBet, reportCard, candidates, pickBar, fairPrices, V5, V4_KEEP, techAnswers, voteBet, shopKalshi, kalshiAsk, kalshiOdds, blendPrior, blendWeights, setKalshiBook, eloFor, RESULTS_: () => RESULTS, livePrice, liveBase, LIVE_EDGE, kalshi401 };   // for the tests
 export const tracker = { trackLive, regradeDraws, clvOf, closeChance, clvStats, kellyUnits, entryOf, snapRecord, booksMarket, KELLY, CLV_MIN, pickBar, candidates, makeBet, setLearned: (sp, x) => { LEARNED[sp] = x; }, BOOKS_SET: (sp, g) => { BOOKS[sp] = g; }, fetchSlate, rankSlate, trackSlate, fetchIndiv, trackIndiv, fetchFinals, trackLoad, trackSave, refreshLearned, trackStats, startedET, isIndiv, isField, SPORT_KEYS, TRACK_LS,
   reconstructCall, trackKey, trackUpsert, trackGrade, board, leaguesOn, indivFinal, etISO, LEAGUE, setKalshiBook };
 // <<< SLATE ENGINE
@@ -5535,19 +5535,34 @@ function NewSlip({ onPlaced, kal, onTools, seed = null, onUnseed }) {
 // a few seconds makes every signature look stale, so that is checked against Kalshi's clock.
 function kalshi401(r, j, rec, m) {
   if (!r.headers.get("x-from-kalshi") || j?.login) return "Your Boardroom login has expired, so the site couldn't pass this to Kalshi. Your Kalshi key is still saved on this device: refresh the page, log back in, and try again.";
-  const kd = Date.parse(r.headers.get("x-kalshi-date") || ""), skew = Number.isFinite(kd) ? Math.round((Date.now() - kd) / 1000) : null;
-  if (skew != null && Math.abs(skew) > 20) return `Kalshi turned the request down because this device's clock is ${Math.abs(skew)} seconds ${skew > 0 ? "ahead" : "behind"}. Set the date and time to automatic in your device settings and try again. Your key is fine.`;
+  const kd = Date.parse(r.headers.get("x-kalshi-date") || ""), skew = Number.isFinite(kd) ? Math.round((kalshiNow() - kd) / 1000) : null;
+  if (skew != null && Math.abs(skew) > 20) return `Kalshi turned the request down on the time even after the site matched Kalshi's clock (${Math.abs(skew)} seconds ${skew > 0 ? "ahead" : "behind"}). Try again in a moment; if it keeps happening, set the date and time to automatic in your device settings. Your key is fine.`;
   if (!rec?.key) return "Kalshi needs your key for this. Connect it in Tools → Kalshi.";
   return `Kalshi didn't accept the key (Kalshi: "${String(m).slice(0, 120)}"). If you deleted or replaced this key on kalshi.com, connect the new one in Tools → Kalshi.`;
 }
-async function kalshiCall(rec, method, sub, body) {
-  const env = rec?.env || "live", headers = rec?.key ? await signHeaders(rec, method, `${API_ROOT}/${sub}`) : {};
+// A phone whose clock is off makes Kalshi turn every signature down. Kalshi's own clock comes back on every relayed
+// answer (x-kalshi-date), so the gap is learned and every signature is timed by Kalshi's clock instead of the phone's;
+// a refusal for a stale time is retried once, re-signed on Kalshi's clock. The phone's settings are never needed.
+const KSKEW_SS = "bb.kalshiSkew";
+let _kSkew = (() => { try { const v = Number(sessionStorage.getItem(KSKEW_SS)); return Number.isFinite(v) ? v : 0; } catch (_) { return 0; } })();
+const kalshiNow = () => Date.now() + _kSkew;
+function learnSkew(r) {
+  const kd = Date.parse(r.headers.get("x-kalshi-date") || ""); if (!Number.isFinite(kd)) return null;
+  const off = kd + 500 - Date.now();                          // the header is to the second: aim at the middle of it
+  if (Math.abs(off - _kSkew) > 1500) { _kSkew = Math.round(off); try { sessionStorage.setItem(KSKEW_SS, String(_kSkew)); } catch (_) { /* fine */ } }
+  return off;
+}
+async function kalshiCall(rec, method, sub, body, retried = false) {
+  const env = rec?.env || "live", headers = rec?.key ? await signHeaders(rec, method, `${API_ROOT}/${sub}`, kalshiNow()) : {};
   let r;
   try { r = await fetch(`${API}/kalshi/${env}/${sub}`, { method, credentials: "same-origin", headers: { ...headers, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined }); }
   catch (_) { throw new Error("Couldn't reach Kalshi. Check your connection and try again."); }
+  const before = _kSkew, off = r.headers.get("x-from-kalshi") ? learnSkew(r) : null;
   const j = await r.json().catch(() => ({}));
   if (!r.ok) {
     const m = j?.error?.message || j?.error?.code || j?.message || j?.error || `Kalshi said no (${r.status})`;
+    // the time was off: sign again on Kalshi's clock (once; an order is never sent twice, since Kalshi refused this one)
+    if (r.status === 401 && !retried && rec?.key && off != null && Math.abs(off - before) > 1500) return kalshiCall(rec, method, sub, body, true);
     if (r.status === 401) throw new Error(kalshi401(r, j, rec, String(m)));
     throw new Error(/insufficient/i.test(String(m)) ? `Kalshi says there isn't enough cash for this order where this market trades (Kalshi: "${String(m).slice(0, 160)}").` : String(m));
   }
