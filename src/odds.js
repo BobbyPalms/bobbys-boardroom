@@ -228,11 +228,19 @@ export const keepOthers = (books, mine, now = Date.now()) => Object.fromEntries(
 // The free credits buy about 16 Pinnacle pulls a day, so they go to the games that need the sharpest book: a moneyline
 // side whose best price beats the fresh books' fair price by the v7 gap (2%+, market chance 30%+), starting within the
 // next 75 minutes. Pinnacle then counts 5x in the fair price, right before the bet would be made.
-export const SOCCER_ODDS_KEY = { "eng.1": "soccer_epl", "esp.1": "soccer_spain_la_liga", "ger.1": "soccer_germany_bundesliga", "ita.1": "soccer_italy_serie_a", "fra.1": "soccer_france_ligue_one", "usa.1": "soccer_usa_mls", "mex.1": "soccer_mexico_ligamx", "uefa.champions": "soccer_uefa_champs_league", "uefa.europa": "soccer_uefa_europa_league" };
+// ESPN league -> The Odds API key. Only keys The Odds API lists as active are ever pulled (oddsJob checks /sports), so a
+// wrong or retired key here costs nothing.
+export const SOCCER_ODDS_KEY = { "eng.1": "soccer_epl", "esp.1": "soccer_spain_la_liga", "ger.1": "soccer_germany_bundesliga", "ita.1": "soccer_italy_serie_a", "fra.1": "soccer_france_ligue_one", "usa.1": "soccer_usa_mls", "mex.1": "soccer_mexico_ligamx", "uefa.champions": "soccer_uefa_champs_league", "uefa.europa": "soccer_uefa_europa_league",
+  "uefa.europa.conf": "soccer_uefa_europa_conference_league", "eng.2": "soccer_efl_champ", "eng.3": "soccer_england_league1", "eng.4": "soccer_england_league2", "eng.fa": "soccer_fa_cup", "esp.2": "soccer_spain_segunda_division", "ger.2": "soccer_germany_bundesliga2", "ita.2": "soccer_italy_serie_b", "fra.2": "soccer_france_ligue_two",
+  "ned.1": "soccer_netherlands_eredivisie", "por.1": "soccer_portugal_primeira_liga", "bel.1": "soccer_belgium_first_div", "sco.1": "soccer_spl", "tur.1": "soccer_turkey_super_league", "gre.1": "soccer_greece_super_league", "aut.1": "soccer_austria_bundesliga", "sui.1": "soccer_switzerland_superleague",
+  "den.1": "soccer_denmark_superliga", "nor.1": "soccer_norway_eliteserien", "swe.1": "soccer_sweden_allsvenskan", "pol.1": "soccer_poland_ekstraklasa", "irl.1": "soccer_league_of_ireland", "bra.1": "soccer_brazil_campeonato", "arg.1": "soccer_argentina_primera_division", "chi.1": "soccer_chile_campeonato",
+  "conmebol.libertadores": "soccer_conmebol_copa_libertadores", "conmebol.sudamericana": "soccer_conmebol_copa_sudamericana", "ksa.1": "soccer_saudi_arabia_pro_league", "jpn.1": "soccer_japan_j_league", "kor.1": "soccer_korea_kleague1", "aus.1": "soccer_australia_aleague", "chn.1": "soccer_china_superleague" };
 export const oddsKeyFor = (sport, league) => (sport === "Soccer" ? SOCCER_ODDS_KEY[league] || null : (ODDS_KEYS[sport] || [])[0] || null);
 // which markets of a game have a v7-size price gap and start soon: "h2h" (moneyline), "spreads", "totals". Pinnacle's
 // spreads and totals cost a credit each, so they're only pulled when that market has a gap too (pushes ignored here).
-export function gapMarketsSoon(g, { now = Date.now(), within = 75 * 60e3, maxAge = 45 * 60e3, minGap = 0.02, floor = 0.30, minBooks = 6 } = {}) {
+// minBooks 4: a gap against 4 or 5 books (BeSoccer's leagues) is worth a Pinnacle pull, because Pinnacle is what can
+// make it a v7 price (4+ books with a sharp one count, see v7Fair)
+export function gapMarketsSoon(g, { now = Date.now(), within = 75 * 60e3, maxAge = 45 * 60e3, minGap = 0.02, floor = 0.30, minBooks = 4 } = {}) {
   const t = Date.parse(g?.t || ""); if (!(t > now && t - now <= within)) return [];
   const fb = freshBooks(g.books, maxAge, now); if (Object.keys(fb).length < minBooks) return [];
   const c = consensus(fb, { now, maxAge }), F = c?.fair || {}, B = c?.best || {}, out = [];

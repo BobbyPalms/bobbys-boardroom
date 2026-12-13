@@ -45,7 +45,21 @@ check("fresh books only: an hour-old Pinnacle is not in a 45-minute fair price",
   const sp0 = c.fair.sp, spOut = sp0 ? { ...e1.books, zz: { title: "Outlier", sp: { home: [-sp0.line, Math.round(100 * (1.06 / sp0.home - 1))], away: [sp0.line, -160] }, at, u: at } } : null;
   check("Pinnacle target: a spread gap asks for spreads (and only what has a gap)", spOut && JSON.stringify(gapMarketsSoon({ ...g, books: spOut }, { now })) === '["spreads"]', spOut && gapMarketsSoon({ ...g, books: spOut }, { now }));
   check("Pinnacle URL names the markets (1 credit each)", /markets=h2h,spreads&/.test(oddsUrl("basketball_nba", ["h2h", "spreads"])) && /markets=h2h&/.test(oddsUrl("basketball_nba")));
-  check("odds keys: soccer by league, others by sport", oddsKeyFor("Soccer", "eng.1") === "soccer_epl" && oddsKeyFor("Soccer", "bra.1") === null && oddsKeyFor("NBA") === "basketball_nba"); }
+  check("odds keys: soccer by league, others by sport", oddsKeyFor("Soccer", "eng.1") === "soccer_epl" && oddsKeyFor("Soccer", "hon.1") === null && oddsKeyFor("NBA") === "basketball_nba"); }
+
+// ---- BeSoccer: soccer's other leagues ----
+{ const B = await import("../src/besoccer.js"), rd = f => readFileSync(join(root, "tests/fixtures/besoccer", f), "utf8");
+  const gq = B.parseBsMatch(rd("guad.html"), "guadalajara/cdsc-cruz-azul/2027280846", at);
+  check("BeSoccer: teams, kickoff (with its time zone) and status from the page", gq && gq.home === "Chivas Guadalajara" && gq.away === "Cruz Azul" && gq.t === "2026-12-14T02:07:00.000Z" && gq.status === "scheduled", gq);
+  check("BeSoccer: five books' 1X2 as American odds, keyed like the other feeds", Object.keys(gq.books).length === 5 && gq.books.draftkings.ml.home === 115 && gq.books.bet365.ml.draw === 275 && gq.books.fanduel.src === "bs", gq.books);
+  const pt = B.parseBsMatch(rd("porto.html"), "fc-porto/cf-estrela-de-amadora/202734047", at);
+  check("BeSoccer: a book with no prices posted is left out", Object.keys(pt.books).length === 4 && !pt.books.fanduel);
+  check("BeSoccer: a game no book prices has no books", Object.keys(B.parseBsMatch(rd("tampere.html"), "a/b/1", at).books).length === 0);
+  check("BeSoccer: the match list gives match paths", B.bsMatchPaths(rd("live.html")).length >= 3);
+  check("BeSoccer: a bot check is recognised (and the job stops)", B.bsBlocked(200, "<html><title>Client Challenge</title></html>") && B.bsBlocked(403, "") && !B.bsBlocked(200, rd("guad.html")));
+  const c3 = consensus(gq.books, { now: Date.parse(at) + 60e3, maxAge: 45 * 60e3 });
+  check("BeSoccer books give a three-way fair price", c3.fair.ml.n === 5 && c3.fair.ml.draw > 0.2 && Math.abs(c3.fair.ml.home + c3.fair.ml.away + c3.fair.ml.draw - 1) < 1e-6, c3.fair.ml);
+  check("odds keys: more soccer leagues map to The Odds API (for Pinnacle)", oddsKeyFor("Soccer", "ned.1") === "soccer_netherlands_eredivisie" && oddsKeyFor("Soccer", "por.1") === "soccer_portugal_primeira_liga"); }
 
 // ---- recalibration (Platt) ----
 let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
@@ -64,6 +78,9 @@ const recF = n => ({ mkt: { fair: { ml: { home: 0.5, away: 0.5, n }, sp: { line:
 const g1 = E.v7Gap(mk(), recF(8), "NBA");
 check("price gap: +110 against a 50% fair price is 5% EV, quarter-Kelly stake under the 1u cap", Math.abs(g1.mev - 0.05) < 1e-9 && g1.fairN === 8 && g1.mStake > 0 && g1.mStake <= E.V7.stakeCap, g1);
 check("price gap: fewer than 6 fresh books = no fair price", E.v7Gap(mk(), recF(4), "NBA").mev === null);
+check("price gap: 4 books with Pinnacle among them = a fair price", E.v7Gap(mk(), { mkt: { ...recF(4).mkt, sharpBooks: ["pinnacle"] } }, "NBA").mev != null);
+check("price gap: 4 books with only a softer 'sharp' (CRIS) = no fair price", E.v7Gap(mk(), { mkt: { ...recF(4).mkt, sharpBooks: ["cris"] } }, "NBA").mev === null);
+check("price gap: 3 books even with Pinnacle = no fair price", E.v7Gap(mk(), { mkt: { ...recF(3).mkt, sharpBooks: ["pinnacle"] } }, "NBA").mev === null);
 check("price gap: stale books = no fair price", E.v7Gap(mk(), { mkt: { ...recF(8).mkt, booksStale: true } }, "NBA").mev === null);
 check("price gap: a spread only against the fair line (same number)", E.v7Gap(mk({ key: "sp-away", market: "SPR", side: "away", line: 3.5 }), recF(8), "NBA").mev != null && E.v7Gap(mk({ key: "sp-away", market: "SPR", side: "away", line: 4.5 }), recF(8), "NBA").mev === null);
 check("price gap: home spread -3.5 matches the away +3.5 fair line", E.v7Gap(mk({ key: "sp-home", market: "SPR", side: "home", line: -3.5 }), recF(8), "NBA").mev != null);

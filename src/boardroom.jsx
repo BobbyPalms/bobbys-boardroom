@@ -1749,7 +1749,7 @@ function slateGameToMatchData(g, sport) {
     awayML: od(m.awayML), homeML: od(m.homeML), drawML: od(m.drawML),
     awaySpread, awaySpreadOdds: od(m.awaySpreadOdds), homeSpreadOdds: od(m.homeSpreadOdds),
     total, overOdds: od(m.overOdds), underOdds: od(m.underOdds), sharp, rlm: m.rlm === true, steam: m.steam === true, pubAway, pubOver, pubAwayMoney, pubOverMoney, mlAwayBets, mlAwayMoney, splitSrc: S.src || null,
-    ...(m.fair ? { fair: m.fair, src: m.src || null } : {}),
+    ...(m.fair ? { fair: m.fair, src: m.src || null, sharpBooks: m.sharpBooks || [] } : {}),
   };
   md.priced = mkt; md.dq = sourced; md.used = used; md.missing = missing;          // the rundown reads these
   md.books = m.books ? { list: m.books, best: m.best || {}, n: m.nBooks, at: m.booksAt, stale: !!m.booksStale, fair: m.fairDisplay || null, sharp: m.sharpBooks || [], cons: m.cons || null } : null;
@@ -1886,7 +1886,11 @@ function pickBar(b, sport) {
 // graded log, see calP) not against it. A market turns official only once its v7 entries have proven themselves on the
 // closing line (V7.clvMin bets, mean CLV >= 0); until then the same bet is a PRACTICE pick: logged with its entry, graded
 // and scored on the close, but not an official pick. Every sport runs v7 (the v4/v5/v6 pricing stays as it was).
-const V7 = { mlFloor: 0.30, minGap: 0.02, minBooks: 6, modelTol: 0.02, clvMin: 50, stakeCap: 1 };
+const V7 = { mlFloor: 0.30, minGap: 0.02, minBooks: 6, minBooksSharp: 4, modelTol: 0.02, clvMin: 50, stakeCap: 1 };
+// a fair price stands on 6+ fresh books, or on 4+ when Pinnacle or Circa (a sharp book) is one of them (Dec 13: soccer's
+// other leagues have only BeSoccer's five US books, and Pinnacle is pulled for them right before a gap is bet)
+const V7_SHARP = new Set(["pinnacle", "circasports"]);
+const enoughBooks = (n, m) => n >= V7.minBooks || (n >= V7.minBooksSharp && (m?.sharpBooks || []).some(k => V7_SHARP.has(k)));
 const MK_NAME = { ML: "Moneylines", SPR: "Spreads", TOT: "Totals" };
 // recalibrated model chance (Platt scaling per sport and market, learned from graded plays; identity until 200 of them)
 const calP = (sport, market, p) => { const c = LEARNED[sport]?.cal?.[market]; if (!c || !(p > 0 && p < 1)) return p; const z = c.a + c.b * Math.log(p / (1 - p)); return 1 / (1 + Math.exp(-z)); };
@@ -1906,9 +1910,9 @@ function fitPlatt(xs, lam = 2) {                              // xs: [p, y]; rid
 // the fresh books' fair chance for this exact bet (same market and line), or null
 function v7Fair(b, m) {
   const F = m?.booksStale ? null : m?.fair; if (!F) return null;
-  if (b.market === "ML") return F.ml && F.ml.n >= V7.minBooks ? { p: b.fair, n: F.ml.n } : null;
+  if (b.market === "ML") return F.ml && enoughBooks(F.ml.n, m) ? { p: b.fair, n: F.ml.n } : null;
   const f = b.market === "SPR" ? F.sp : F.tot, L = b.market === "SPR" ? (b.side === "away" ? b.line : -b.line) : b.line;
-  return f && f.n >= V7.minBooks && Math.abs(f.line - L) < 0.01 ? { p: b.fair, n: f.n } : null;
+  return f && enoughBooks(f.n, m) && Math.abs(f.line - L) < 0.01 ? { p: b.fair, n: f.n } : null;
 }
 // price gap of one bet: EV at the books' fair chance (pushes refunded), and a quarter-Kelly stake on it
 function v7Gap(b, rec, sport) {
@@ -1924,7 +1928,7 @@ function v7Gap(b, rec, sport) {
 function pickBarV7(b, sport) {
   const hard = why => ({ why, practice: false });
   if (b.market === "ML" && b.fair < V7.mlFloor) return hard(`Longshot: the market gives this side ${(b.fair * 100).toFixed(0)}%, under the ${V7.mlFloor * 100}% floor`);
-  if (b.mev == null) return hard(`No fresh price from ${V7.minBooks}+ books on this line: a real price gap can't be told from model noise`);
+  if (b.mev == null) return hard(`No fresh price from ${V7.minBooks}+ books (or ${V7.minBooksSharp}+ with Pinnacle or Circa) on this line: a real price gap can't be told from model noise`);
   if (b.mev < V7.minGap) return hard(`Price gap ${(b.mev * 100).toFixed(1)}% vs the fair price of ${b.fairN} books, under the ${V7.minGap * 100}% bar`);
   if (b.modelP < b.fair - V7.modelTol) return hard(`The model (recalibrated) gives ${(b.modelP * 100).toFixed(0)}% against a ${(b.fair * 100).toFixed(0)}% fair price: it's against this side`);
   if (LEARNED[sport]?.bench?.includes(b.market)) return hard(`${MK_NAME[b.market]} are benched for this sport: the sim's side has been losing there`);

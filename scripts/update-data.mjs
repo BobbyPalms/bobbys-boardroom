@@ -24,6 +24,7 @@ import { MU_FAMILY, MU_SOCCER, statsUrl, seasonUrl, buildLeague, allowedFromGame
 import { NWS, WEATHER_SPORTS, GAME_HOURS, outdoorGames, geoQueries, nominatimUrl, parsePoint, hourlyFor, gridFor, alertsFor, obsOf, gameWeather, gameWindow } from "../src/weather.js";
 import { parseInjuries, diffInjuries, severity } from "../src/alerts.js";
 import { athleteSeasonUrl, playerRating } from "../src/routes.js";
+import { bsDayUrl, bsMatchUrl, bsMatchPaths, bsBlocked, parseBsMatch, BS_KEYS } from "../src/besoccer.js";
 import { ODDS_KEYS, CREDITS_PER_CALL, sportsUrl, eventsUrl, oddsUrl, oddsHeaders, parseEvent, matchEvents, storeEvent, pace, AN_LEAGUE, AN_KEYS, anBooksUrl, parseANBoard, keepOthers, oddsKeyFor, gapMarketsSoon } from "../src/odds.js";
 import { parseTennis, parseUFC, fitElo, tennisProfiles, h2hShard } from "../src/ratings.js";
 
@@ -531,7 +532,7 @@ async function oddsJob() {
 
 // match book events to ESPN's games (the boards for the coming week) and merge them into data/odds/<SPORT>.json. `mine` is
 // the set of book keys this source owns: its fresh prices replace its old ones, and the other source's books stay.
-async function storeOdds(sp, events, mine, label) {
+async function storeOdds(sp, events, mine, label, opts = {}) {
   const days = Array.from({ length: 8 }, (_, i) => ymd(new Date(Date.now() + (i - 1) * 864e5)));
   const jobs = [];
   for (const d of days) for (const league of await BOARDS.leaguesOn(sp, d).catch(() => [])) jobs.push([league, d]);
@@ -542,6 +543,7 @@ async function storeOdds(sp, events, mine, label) {
   const match = matchEvents(events, games), F = read(`data/odds/${sp}.json`, { games: {} }), keep = {}, at = new Date().toISOString();
   for (const [id, g] of Object.entries(F.games || {})) if (Date.parse(g.t) > Date.now() - 6 * 3600e3) keep[id] = g;
   for (const [id, m] of Object.entries(match)) {
+    if (opts.skip && keep[id] && opts.skip(keep[id])) continue;     // another source already prices this game well
     const fl = storeEvent(m.e, m.swapped).books;            // this source's books, flipped to ESPN's home/away
     const books = { ...keepOthers(keep[id]?.books, mine), ...Object.fromEntries(Object.entries(fl).map(([k, b]) => [k, { ...b, at: b.at || at }])) };
     const y = storeEvent({ oid: m.e.oid, t: m.e.t, books }, false), c = y.cons || {};
@@ -578,6 +580,52 @@ async function anJob() {
     T.sports[sp] = { at: stamp, events: events.length, matched: n, books: Math.round(events.reduce((t, e) => t + Object.keys(e.books).length, 0) / events.length * 10) / 10 };
   }
   write("data/odds/an.json", T);
+}
+
+// ---- 9c. soccer's other leagues (BeSoccer's public match pages: five US books' 1X2). Today's and tomorrow's match lists
+// every 2 hours; each match page once to learn its kickoff, then only within 4 hours of kickoff, at most every 30 minutes,
+// at most 30 pages a run. A game Action Network already prices (4+ fresh books) is left to it. A bot check stops the job
+// for 6 hours: it is never worked around.
+async function besoccerJob() {
+  if (!sports.includes("Soccer")) return;
+  const S = read("data/odds/besoccer.json", { list: {}, games: {}, blockedUntil: null, last: null }), nowMs = Date.now(), stamp = new Date().toISOString();
+  if (S.blockedUntil && nowMs < Date.parse(S.blockedUntil)) { console.log(`besoccer: waiting out a bot check until ${S.blockedUntil}`); return; }
+  const get = async url => { calls++; try { const r = await fetch(url, { headers: { ...UA, Accept: "text/html" }, signal: AbortSignal.timeout(25000) }); return { status: r.status, html: r.ok ? await r.text() : "" }; } catch (e) { fails++; return { status: 0, html: "" }; } };
+  const block = why => { S.blockedUntil = new Date(nowMs + 6 * 3600e3).toISOString(); S.blockedWhy = why; write("data/odds/besoccer.json", S); console.log(`besoccer: ${why}; paused 6 hours`); };
+  const etDash = t => new Date(t).toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+  for (const d of [etDash(nowMs), etDash(nowMs + 864e5)]) {
+    if (nowMs - Date.parse(S.list[d]?.at || 0) < 2 * 3600e3) continue;
+    await sleep(1500);
+    const r = await get(bsDayUrl(d));
+    if (bsBlocked(r.status, r.html)) return block(`match list answered ${r.status || "no response"}${/Client Challenge/i.test(r.html) ? " (bot check)" : ""}`);
+    S.list[d] = { at: stamp, paths: bsMatchPaths(r.html) };
+  }
+  for (const d of Object.keys(S.list)) if (d < etDash(nowMs - 864e5)) delete S.list[d];
+  for (const [k, g] of Object.entries(S.games)) if (Date.parse(g.t) < nowMs - 6 * 3600e3) delete S.games[k];
+  const AN = read("data/odds/Soccer.json", { games: {} }).games || {};
+  const anFresh = g => Object.values(g.books || {}).filter(b => b.src === "an" && nowMs - Date.parse(b.at || b.u || 0) < 45 * 60e3).length >= 4;
+  const paths = [...new Set(Object.values(S.list).flatMap(x => x.paths || []))];
+  const want = paths.filter(p => {
+    const g = S.games[p]; if (!g) return true;                                    // kickoff not known yet
+    const t = Date.parse(g.t); if (!(t > nowMs && t - nowMs <= 4 * 3600e3)) return false;
+    return nowMs - Date.parse(g.at || 0) >= 30 * 60e3;
+  }).slice(0, 30);
+  let got = 0;
+  for (const p of want) {
+    await sleep(1500);
+    const r = await get(bsMatchUrl(p));
+    if (r.status === 403 || r.status === 429 || /<title>\s*Client Challenge/i.test(r.html)) return block(`match page answered ${r.status}${/Client Challenge/i.test(r.html) ? " (bot check)" : ""}`);
+    const e = r.status === 200 ? parseBsMatch(r.html, p, stamp) : null;
+    if (!e) continue;
+    S.games[p] = { t: e.t, home: e.home, away: e.away, at: stamp, books: e.books, league: e.league, status: e.status }; got++;
+  }
+  S.last = stamp; S.blockedUntil = null; S.blockedWhy = null;
+  write("data/odds/besoccer.json", S);
+  // into the odds file: games starting in the next 4 hours with 3+ books, unless Action Network already has them
+  const events = Object.entries(S.games).filter(([, g]) => g.status === "scheduled" && Date.parse(g.t) > nowMs && Date.parse(g.t) - nowMs <= 4 * 3600e3 && Object.keys(g.books || {}).length >= 3)
+    .map(([p, g]) => ({ oid: `bs${(p.match(/(\d+)$/) || [])[1]}`, t: g.t, home: g.home, away: g.away, books: g.books }));
+  console.log(`besoccer: ${paths.length} matches listed, ${got} pages read, ${events.length} priced games starting within 4 hours`);
+  if (events.length) await storeOdds("Soccer", events, BS_KEYS, "BeSoccer", { skip: g => anFresh(g) });
 }
 
 
@@ -627,6 +675,7 @@ try { await matchupsDue(); } catch (e) { console.error("matchups", e); fails++; 
 for (const s of sports.filter(x => WEATHER_SPORTS.includes(x))) { try { await weatherJob(s); } catch (e) { console.error("weather", s, e); fails++; } }
 try { await newsJob(); } catch (e) { console.error("news", e); fails++; }
 try { await anJob(); } catch (e) { console.error("action network", String(e?.message || e)); fails++; }
+try { await besoccerJob(); } catch (e) { console.error("besoccer", String(e?.message || e)); fails++; }
 try { await oddsJob(); } catch (e) { console.error("odds", String(e?.message || e).replace(/[0-9a-f]{24,}/gi, "[key]")); fails++; }
 if (HOURLY) JOBS.hourly = new Date().toISOString();
 mkdirSync("data/meta", { recursive: true }); writeFileSync("data/meta/jobs.json", JSON.stringify(JOBS));
