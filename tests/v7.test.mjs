@@ -76,6 +76,29 @@ check("fresh books only: an hour-old Pinnacle is not in a 45-minute fair price",
   check("alerts: a longshot is never an alert", A.kalshiGaps({ ml: { home: [0.01, 0.05], away: [0.9, 0.95], tie: null } }, { fair: { ml: { home: 0.2, away: 0.8, n: 8 } }, sharp: [] }).length === 0);
   check("alerts: Kalshi spread ask read like the page (a minus line is YES on that team)", A.kalshiBetAsk({ spr: { home: [[3.5, 0.4, 0.45]], away: [] } }, { market: "SPR", side: "home", line: -3.5 }) === 0.45 && A.kalshiBetAsk({ spr: { home: [[3.5, 0.4, 0.45]], away: [] } }, { market: "SPR", side: "away", line: 3.5 }) === 0.6); }
 
+// ---- Dec 13: watch the books: price alerts at any book (or Kalshi), and graded news alerts ----
+{ const A = await import("../src/alerts.js"), now = Date.parse(at) + 60e3, c = consensus(e1.books, { now, maxAge: 45 * 60e3 });
+  const titles = Object.fromEntries(Object.entries(e1.books).map(([k, b]) => [k, b.title]));
+  const plain = A.bookGaps(c, null, titles);
+  check("book gaps: anything flagged really is 2%+ over fair", plain.every(x => x.ev >= 0.02));
+  const hot = { ...c, best: { ...c.best, homeML: { price: Math.round(100 * (1.06 / c.fair.ml.home - 1)), book: "draftkings" } } };
+  const g = A.bookGaps(hot, null, titles);
+  check("book gaps: the best book 2%+ over the fair price is an alert, named by its book", g.some(x => x.market === "ML" && x.side === "home" && x.venue === "DraftKings" && x.ev >= 0.05 && x.books >= 6), g);
+  const ks = { ml: { home: [0.3, Math.round((c.fair.ml.home - 0.06) * 100) / 100], away: [0.3, 0.99], tie: null } };
+  const gk = A.bookGaps(c, ks, titles);
+  check("book gaps: Kalshi is one more venue (fee in) when it has the best price", gk.some(x => x.venue === "Kalshi" && x.side === "home"), gk);
+  const t0 = Date.parse("2026-12-12T18:00:00Z"), iso = m => new Date(t0 + m * 60e3).toISOString();
+  const game = { hist: [[iso(-60), 0.55, 0.45, null], [iso(-5), 0.55, 0.45, null], [iso(30), 0.548, 0.452, null]] };
+  const fl = { at: iso(0), from: "Questionable", to: "Out" };
+  const nb = A.newsBooks(fl, game, "home", t0 + 40 * 60e3);
+  check("news: the books' fair before and after the change; under 1.5 points = not priced in", nb && nb.before === 0.55 && nb.now === 0.548 && nb.unmoved === true && nb.src === "books", nb);
+  check("news: a key player out favours the other side", A.newsSide(fl, "home") === "away" && A.newsSide({ from: "Out", to: "off the report (available)" }, "home") === "home");
+  const e = { sport: "NBA", bet: "away", price: 120, fairAt: 0.45, closeFair: 0.49, unmoved: true };
+  const gr = A.gradeNews(e, { as: 101, hs: 99 }, e.closeFair);
+  check("news graded: the favoured side won at +120, and the close moved its way (CLV +7.8%)", gr.res === "W" && gr.u === 1.2 && Math.abs(gr.clv - 0.078) < 1e-9, gr);
+  const st = A.newsStats({ a: { ...e, ...gr }, b: { ...e, unmoved: false, res: "L", u: -1, clv: -0.02, closeFair: 0.44 } });
+  check("news stats: record, CLV, how often the books moved the news' way, unmoved split; not proven at 2", st.n === 2 && st.units === 0.2 && st.movedWay === 50 && st.unmoved.n === 1 && st.proven === false, st); }
+
 // ---- recalibration (Platt) ----
 let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
 const xs = [];
@@ -108,14 +131,15 @@ T.setLearned("NBA", { clv7: { ML: { n: 60, mean: -0.004 } } });
 check("v7 CLV still negative after 60 bets: practice", bar({})?.practice === true);
 T.setLearned("NBA", { clv7: { ML: { n: 60, mean: 0.006 } } });
 check("v7 CLV proven, the gap at Kalshi: official", bar({ venue: "kalshi" }) === null);
-check("v7 CLV proven, the gap only at a book, Kalshi short: practice", /go through Kalshi/.test(bar({ book: "FanDuel", kOdds: -102 })?.why || "") && bar({ book: "FanDuel", kOdds: -102 }).practice);
-check("v7 CLV proven, Kalshi lists nothing: practice", /doesn't list/.test(bar({ book: "FanDuel" })?.why || ""));
+check("Dec 13: beating the books: a proven gap at a book is official, whatever Kalshi's price", bar({ book: "FanDuel", kOdds: -102 }) === null);
+check("Dec 13: ...and when Kalshi doesn't list the bet at all", bar({ book: "FanDuel" }) === null);
 check("v7 CLV proven, a book has the best price but Kalshi clears 2% too: official", bar({ book: "FanDuel", kOdds: 106 }) === null);
 { const g = E.v7Gap(mk({ kOdds: 106 }), recF(8), "NBA"); check("Kalshi's own gap and stake are worked out", Math.abs(g.kmev - 0.03) < 1e-9 && g.kStake > 0, g); }
 { const g = E.v7Gap(mk(), recF(8), "NBA"); check("the price it becomes a bet at: a 2% gap over 50% is +104", g.need7 === 104, g.need7); }
-{ const c = E.algoCallV7([mk({ odds: 112 })], recF(8).mkt, "NBA"); check("deep dive: the same v7 gate (no Kalshi quote there, so practice)", c.kind === "practice" && /Kalshi/.test(c.why), c); }
+{ const c = E.algoCallV7([mk({ odds: 112 })], recF(8).mkt, "NBA"); check("deep dive: the same v7 gate as the slate (a proven market's gap at a book is official)", c.kind === "official" && c.g === "B", c); }
+{ T.setLearned("NBA", {}); const c = E.algoCallV7([mk({ odds: 112 })], recF(8).mkt, "NBA"); check("deep dive: an unproven market's gap is practice", c.kind === "practice" && /Practice pick/.test(c.why), c); T.setLearned("NBA", { clv7: { ML: { n: 60, mean: 0.006 } } }); }
 { const c = E.algoCallV7([mk({ odds: -105 })], recF(8).mkt, "NBA"); check("deep dive: under the gap bar is a pass with the reason", c.kind === "pass" && /2% bar/.test(c.why), c); }
-{ const L = E.callLines([mk({ odds: 112 })], { priced: recF(8).mkt }, true, "NBA", recF(8).mkt); check("deep dive text: the model's view is labelled a check, the call is v7", /Model's view/.test(L[0]) && /Practice pick \(v7\)/.test(L[1]), L); }
+{ const L = E.callLines([mk({ odds: 112 })], { priced: recF(8).mkt }, true, "NBA", recF(8).mkt); check("deep dive text: the model's view is labelled a check, the call is v7", /Model's view/.test(L[0]) && /Best bet \(v7\)/.test(L[1]), L); }
 check("proof is per market (spreads still practice)", bar({ key: "sp-away", market: "SPR", side: "away", line: 3.5 })?.practice === true);
 T.setLearned("NBA", { clv7: { ML: { n: 60, mean: 0.006 } }, bench: ["ML"] });
 check("a benched market stays off", /benched/.test(bar({})?.why || "") && !bar({}).practice);
@@ -159,6 +183,7 @@ mem.clear();
 // the slate uses v7 everywhere (static check of the wiring)
 const app = readFileSync(join(root, "src/boardroom.jsx"), "utf8");
 check("rankSlate prices every bet with v7 and picks by the gap", /Object\.assign\(b, v7Gap\(b, r, sport\)\)/.test(app) && /r\.practice = prac\[0\]/.test(app));
+check("the bottom ticker shows official picks and price gaps at the books, and taps put them on the slip", /function BetTicker\(/.test(app) && /<BetTicker\/>/.test(app) && /cartToggle\(it\.leg\)/.test(app) && /prefers-reduced-motion: reduce/.test(app) && /PRICE GAP/.test(app));
 check("the board no longer lights a model edge up as a bet; live edges read as practice", /hot = false;/.test(app) && /LIVE PRACTICE/.test(app));
 check("Kalshi is shopped in every sport", /r\.bets = r\.bets\.map\(b => shopKalshi\(b, r\.kal\)\);/.test(app));
 check("the record keeps practice apart from the official pick", /\.\.\.\(r\.practice \? \{ practice: r\.practice\.key \} : \{\}\)/.test(app));

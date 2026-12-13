@@ -100,3 +100,67 @@ export function kalshiGaps(snap, c) {
   if (F.tot && enough(F.tot.n, c.sharp)) { push({ market: "TOT", side: "over", line: F.tot.line }, F.tot.over, F.tot.n); push({ market: "TOT", side: "under", line: F.tot.line }, 1 - F.tot.over, F.tot.n); }
   return out;
 }
+
+// ─── Dec 13: watch the books ─────────────────────────────────────────────────────────────────────────────────────
+// The goal is beating the sportsbooks; Kalshi is one more place to bet (and where friends watch and tail). So a price
+// alert is any bet whose best price, at any fresh book or on Kalshi (fee in), beats the books' fair price by 2%+: the
+// same price gap a v7 pick is made from. c = consensus() of the fresh books; snap = the game's Kalshi snapshot (or null).
+const amDec = a => (a > 0 ? 1 + a / 100 : 1 + 100 / -a);
+export function bookGaps(c, snap = null, titles = {}) {
+  const F = c?.fair, B = c?.best || {}; if (!F) return [];
+  const out = [];
+  const one = (b, p, n, best) => {
+    if (!(p > 0)) return;
+    const cands = [];
+    if (best?.price != null) cands.push({ venue: titles[best.book] || best.book, price: best.price, ev: p * amDec(best.price) - 1 });
+    const ask = snap ? kalshiBetAsk(snap, b) : null, cost = kalshiCost(ask);
+    if (cost != null && ask > 0.02 && ask < 0.98) { const d = 1 / cost; cands.push({ venue: "Kalshi", price: d >= 2 ? Math.round((d - 1) * 100) : Math.round(-100 / (d - 1)), ask, ev: p / cost - 1 }); }
+    const top = cands.sort((x, y) => y.ev - x.ev)[0];
+    if (top && top.ev >= V7_ALERT.minGap) out.push({ ...b, venue: top.venue, price: top.price, ...(top.ask != null ? { ask: top.ask } : {}), fair: Math.round(p * 1000) / 1000, ev: Math.round(top.ev * 1000) / 1000, books: n });
+  };
+  if (F.ml && enough(F.ml.n, c.sharp)) for (const [s, k] of [["home", "homeML"], ["away", "awayML"], ["draw", "drawML"]]) if (F.ml[s] >= V7_ALERT.floor) one({ market: "ML", side: s, line: null }, F.ml[s], F.ml.n, B[k]);
+  if (F.sp && enough(F.sp.n, c.sharp) && B.line === F.sp.line) { one({ market: "SPR", side: "away", line: F.sp.line }, 1 - F.sp.home, F.sp.n, B.awaySpread); one({ market: "SPR", side: "home", line: -F.sp.line }, F.sp.home, F.sp.n, B.homeSpread); }
+  if (F.tot && enough(F.tot.n, c.sharp) && B.total === F.tot.line) { one({ market: "TOT", side: "over", line: F.tot.line }, F.tot.over, F.tot.n, B.over); one({ market: "TOT", side: "under", line: F.tot.line }, 1 - F.tot.over, F.tot.n, B.under); }
+  return out;
+}
+
+// ─── news alerts, graded (Dec 13) ───────────────────────────────────────────────────────────────────────────────
+// Every run showed ~56 "key" injury changes, half "not priced in", with nothing to say whether that meant anything. So
+// each news alert is now logged once and graded like a practice pick: did the BOOKS' fair price move the way the news
+// points (a key player out makes his team less likely to win), and what did betting the side the news favours, at the
+// best book price when the alert showed, do on the closing line and on the result. Off the ticker until it has proven
+// itself (50 graded, closing-line value >= 0).
+// the books' fair chance for one side at a moment, from the odds file's history ([at, home, away, draw], oldest first)
+export function fairAt(hist, side, t) {
+  const i = side === "home" ? 1 : side === "away" ? 2 : 3;
+  let v = null;
+  for (const h of hist || []) { if (Date.parse(h[0]) <= t) v = h[i]; else break; }
+  return v;
+}
+// a flip against the books: the team's fair chance when we saw it and now; "unmoved" when it has moved under 1.5 points
+export function newsBooks(flip, game, side, now = Date.now(), min = 0.015) {
+  const t = Date.parse(flip.at), hist = game?.hist || [];
+  const before = fairAt(hist, side, t), last = hist.length ? hist[hist.length - 1][side === "home" ? 1 : 2] : null;
+  if (before == null || last == null) return null;
+  const move = Math.round((last - before) * 1000) / 1000;
+  return { before, now: last, move, unmoved: Math.abs(move) < min, mins: Math.round((now - t) / 60e3), src: "books" };
+}
+// worse news for the team -> the bet the news favours is the other side's moneyline
+export const newsSide = (flip, side) => (severity(flip.to) > severity(flip.from) ? (side === "home" ? "away" : "home") : side);
+// grade one logged news alert once its game is final: { res, u (1 unit at the logged price), clv (vs the books' closing fair) }
+export function gradeNews(e, result, closeFair) {
+  if (!result || e.price == null) return null;
+  const { as, hs } = result, d = e.bet === "home" ? hs - as : as - hs;
+  const res = d > 0 ? "W" : d < 0 ? "L" : e.sport === "Soccer" ? "L" : "P";
+  const u = res === "W" ? amDec(e.price) - 1 : res === "L" ? -1 : 0;
+  const clv = closeFair > 0 ? Math.round((closeFair * amDec(e.price) - 1) * 1000) / 1000 : null;
+  return { res, u: Math.round(u * 100) / 100, clv };
+}
+export function newsStats(log) {
+  const g = Object.values(log || {}).filter(e => e.res), w = g.filter(e => e.clv != null);
+  const mean = w.length ? w.reduce((t, e) => t + e.clv, 0) / w.length : null;
+  const moved = g.filter(e => e.closeFair != null && e.fairAt != null), way = moved.filter(e => (e.closeFair - e.fairAt) > 0.005);
+  const part = f => { const x = g.filter(f), xw = x.filter(e => e.clv != null); return { n: x.length, units: Math.round(x.reduce((t, e) => t + (e.u || 0), 0) * 100) / 100, clv: xw.length ? Math.round(xw.reduce((t, e) => t + e.clv, 0) / xw.length * 1000) / 1000 : null }; };
+  return { n: g.length, units: Math.round(g.reduce((t, e) => t + (e.u || 0), 0) * 100) / 100, clv: mean == null ? null : Math.round(mean * 1000) / 1000,
+    movedWay: moved.length ? Math.round(way.length / moved.length * 100) : null, unmoved: part(e => e.unmoved), moved: part(e => !e.unmoved), proven: g.length >= 50 && mean != null && mean >= 0 };
+}

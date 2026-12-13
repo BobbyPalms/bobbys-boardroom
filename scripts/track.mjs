@@ -11,7 +11,7 @@ import { parseFinal, finalRundown, algoReview, archiveGame, boardFinal } from ".
 import { ROUTES, SITE, summaryUrl, fieldBoard, liveBoard, leagueName, pool } from "../src/routes.js";
 import { LOG_SPORTS, logSeries, groupMarkets, logSnap, logFile } from "../src/kalshilog.js";
 import { consensus, freshBooks } from "../src/odds.js";
-import { staleSides, newsCheck, kalshiGaps } from "../src/alerts.js";
+import { newsCheck, bookGaps, newsBooks, newsSide, gradeNews, newsStats } from "../src/alerts.js";
 
 const ROOT = process.cwd(), LOCAL = "https://data.local/";
 const UA = { "User-Agent": "bobbys-boardroom-data-job/1.0", Accept: "application/json" };
@@ -207,28 +207,50 @@ writeFileSync(join(ROOT, "data", "kalshi", "now.json"), JSON.stringify({ updated
 {
   const readJ = p => { try { return JSON.parse(readFileSync(join(ROOT, p), "utf8")); } catch (_) { return null; } };
   const ODDS = {}, FRESH = 20 * 60e3, nowMs = Date.now(), stale = [], news = [];
-  // v7 price alerts: Kalshi's price (fee in) 2%+ under the fresh books' fair price, any market Kalshi lists at that line
+  // price alerts (Dec 13: watch the books): the best price at any fresh book, or on Kalshi (fee in), 2%+ over the books'
+  // fair price (6+ fresh books, or 4+ with Pinnacle or Circa), in every market; the v7 price gap, wherever it is
+  const CONS = {}, consOf = (sp, eid) => {
+    const k = `${sp}|${eid}`; if (k in CONS) return CONS[k];
+    const f = (ODDS[sp] = ODDS[sp] || readJ(`data/odds/${sp}.json`) || { games: {} }).games?.[eid];
+    if (!f || !(nowMs - Date.parse(f.at || 0) <= FRESH)) return (CONS[k] = null);   // the books' prices have to be fresh
+    const fb = freshBooks(f.books, 45 * 60e3, nowMs), c = Object.keys(fb).length ? consensus(fb, { now: nowMs, maxAge: 45 * 60e3 }) : null;
+    return (CONS[k] = c ? { c, f, titles: Object.fromEntries(Object.entries(fb).map(([bk, b]) => [bk, b.title || bk])) } : null);
+  };
   for (const [key, sp, day, time, snap, eid, aAbbr, hAbbr, league, date, aName, hName] of kalshiSeen) {
     if (T.startedET({ day, time }) || !eid) continue;
-    const f = (ODDS[sp] = ODDS[sp] || readJ(`data/odds/${sp}.json`) || { games: {} }).games?.[eid];
-    if (!f || !(nowMs - Date.parse(f.at || 0) <= FRESH)) continue;           // the books' prices have to be fresh too
-    const fb = freshBooks(f.books, 45 * 60e3, nowMs), c = Object.keys(fb).length ? consensus(fb, { now: nowMs, maxAge: 45 * 60e3 }) : null;
-    if (!c) continue;
+    const g = consOf(sp, eid); if (!g) continue;
     const proven = mk => { const x = learned?.[sp]?.clv7?.[mk]; return !!(x && x.n >= 50 && x.mean >= 0); };
-    for (const x of kalshiGaps(snap, c)) stale.push({ sport: sp, key, day, time, date, league, eventId: eid, away: aAbbr, home: hAbbr, awayName: aName, homeName: hName,
-      team: x.market === "TOT" ? (x.side === "over" ? "Over" : "Under") : x.side === "home" ? hAbbr : x.side === "away" ? aAbbr : "Draw", ...x, src: c.fair?.ml?.src || null, oddsAt: f.at, proven: proven(x.market) });
+    for (const x of bookGaps(g.c, snap, g.titles)) stale.push({ sport: sp, key, day, time, date, league, eventId: eid, away: aAbbr, home: hAbbr, awayName: aName, homeName: hName,
+      team: x.market === "TOT" ? (x.side === "over" ? "Over" : "Under") : x.side === "home" ? hAbbr : x.side === "away" ? aAbbr : "Draw", ...x, oddsAt: g.f.at, proven: proven(x.market) });
   }
-  const NEWS = readJ("data/news/injuries.json"), seenBy = {};
+  const NEWS = readJ("data/news/injuries.json"), seenBy = {}, NLOG = readJ("data/news/alerts-log.json") || {};
+  mkdirSync(join(ROOT, "data", "news"), { recursive: true });
   for (const x of kalshiSeen) for (const ab of [x[6], x[7]]) { const k = `${x[1]}|${ab}`; if (!seenBy[k] || x[2] < seenBy[k][2]) seenBy[k] = x; }   // each team's next game
   for (const fl of (NEWS?.flips || []).filter(f => f.key && nowMs - Date.parse(f.at) < 6 * 3600e3)) {
     const x = seenBy[`${fl.sport}|${fl.abbr}`];
     if (!x) continue;
     const [key, sp, day, time] = x, side = fl.abbr === x[7] ? "home" : "away";
     if (T.startedET({ day, time })) continue;
+    // priced in yet? the books' fair price since we saw the change (Kalshi's only when the books have no history)
+    const g = x[5] ? consOf(sp, x[5]) : null, gameOdds = (ODDS[sp] || {}).games?.[x[5]];
     const row = kfiles[logFile(sp, day)]?.games?.[key] || kload(logFile(sp, day))?.games?.[key];
-    const chk = newsCheck(fl, row, side, nowMs);
+    const chk = newsBooks(fl, gameOdds, side, nowMs) || newsCheck({ ...fl, reported: null }, row, side, nowMs);
     news.push({ sport: sp, key, day, time, team: fl.abbr, side, player: fl.name, pos: fl.pos, from: fl.from, to: fl.to, rating: fl.rating, reported: fl.reported || fl.at, note: fl.note, ...(chk || {}) });
+    // logged once, to be graded: the bet the news favours, at the best book price right now
+    const id = `${key}|${fl.pid}|${fl.to}`, bet = newsSide(fl, side), F = g?.c?.fair?.ml, B = g?.c?.best?.[bet === "home" ? "homeML" : "awayML"];
+    if (!NLOG[id] && F && B?.price != null) NLOG[id] = { sport: sp, key, day, time, team: fl.abbr, side, bet, player: fl.name, pos: fl.pos || "", from: fl.from, to: fl.to, rating: fl.rating ?? null, at: fl.at, seen: now,
+      price: B.price, venue: g.titles[B.book] || B.book, fairAt: +F[bet].toFixed(3), unmoved: chk ? !!chk.unmoved : null, move: chk?.move ?? null, src: chk?.src || (chk ? "kalshi" : null) };
   }
+  // every logged news alert: the books' fair for its bet until the start (the close), then graded on the final
+  const GAMES = T.trackLoad().games;
+  for (const [id, e] of Object.entries(NLOG)) {
+    if (e.res) continue;
+    if (!T.startedET({ day: e.day, time: e.time })) { const x = kalshiSeen.find(k => k[0] === e.key), g = x?.[5] ? consOf(e.sport, x[5]) : null, F = g?.c?.fair?.ml; if (F?.[e.bet] != null) { e.closeFair = +F[e.bet].toFixed(3); e.closeAt = now; } continue; }
+    const r = GAMES[e.key]?.result; if (!r) { if (nowMs - Date.parse(e.seen) > 10 * 864e5) delete NLOG[id]; continue; }
+    const gr = gradeNews(e, r, e.closeFair); if (gr) Object.assign(e, gr, { graded: now });
+  }
+  for (const [id, e] of Object.entries(NLOG)) if (nowMs - Date.parse(e.seen) > 60 * 864e5) delete NLOG[id];
+  writeFileSync(join(ROOT, "data", "news", "alerts-log.json"), JSON.stringify(NLOG));
   stale.sort((a, b) => b.ev - a.ev);
   // official v7 picks still to come (for the ticker): the tracker's records with an official pick
   const picks = [];
@@ -247,9 +269,11 @@ writeFileSync(join(ROOT, "data", "kalshi", "now.json"), JSON.stringify({ updated
     const last = AN?.last?.[`${sp}|${sp === "NFL" || sp === "CFB" ? "week" : etToday}`], mins = last ? Math.round((nowMs - Date.parse(last)) / 60e3) : null;
     if (mins == null || mins > (sp === "NFL" || sp === "CFB" ? 75 : 40)) feed.push({ sport: sp, mins, last: last || null });
   }
-  writeFileSync(join(ROOT, "data", "alerts.json"), JSON.stringify({ updated: now, stale, news, feed, picks }));
+  const newsGrade = newsStats(NLOG);
+  writeFileSync(join(ROOT, "data", "alerts.json"), JSON.stringify({ updated: now, stale, news, feed, picks, newsGrade }));
   if (feed.length) console.log(`books feed stale: ${feed.map(f => `${f.sport} ${f.mins ?? "never"} min`).join(", ")}`);
-  console.log(`alerts: ${picks.length} official picks, ${stale.length} Kalshi price gaps (${stale.filter(x => x.proven).length} in proven markets), ${news.length} key injury flips (${news.filter(n => n.unmoved).length} not priced in yet)`);
+  console.log(`news graded: ${JSON.stringify(newsGrade)}`);
+  console.log(`alerts: ${picks.length} official picks, ${stale.length} price gaps at the books or Kalshi (${stale.filter(x => x.proven).length} in proven markets), ${news.length} key injury flips (${news.filter(n => n.unmoved).length} not priced in yet)`);
 }
 
 // ---- 4. the archive: every finished game, every sport and league, call or no call ----

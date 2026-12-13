@@ -25,7 +25,7 @@ import { NWS, WEATHER_SPORTS, GAME_HOURS, outdoorGames, geoQueries, nominatimUrl
 import { parseInjuries, diffInjuries, severity } from "../src/alerts.js";
 import { athleteSeasonUrl, playerRating } from "../src/routes.js";
 import { bsDayUrl, bsMatchUrl, bsMatchPaths, bsBlocked, parseBsMatch, BS_KEYS } from "../src/besoccer.js";
-import { ODDS_KEYS, CREDITS_PER_CALL, sportsUrl, eventsUrl, oddsUrl, oddsHeaders, parseEvent, matchEvents, storeEvent, pace, AN_LEAGUE, AN_KEYS, anBooksUrl, parseANBoard, keepOthers, oddsKeyFor, gapMarketsSoon } from "../src/odds.js";
+import { ODDS_KEYS, CREDITS_PER_CALL, sportsUrl, eventsUrl, oddsUrl, oddsHeaders, parseEvent, matchEvents, storeEvent, pace, AN_LEAGUE, AN_KEYS, anBooksUrl, parseANBoard, keepOthers, oddsKeyFor, gapMarketsSoon, freshBooks, consensus } from "../src/odds.js";
 import { parseTennis, parseUFC, fitElo, tennisProfiles, h2hShard } from "../src/ratings.js";
 
 const FORCE_BACKFILL = process.argv.includes("--backfill");
@@ -549,7 +549,10 @@ async function storeOdds(sp, events, mine, label, opts = {}) {
     const y = storeEvent({ oid: m.e.oid, t: m.e.t, books }, false), c = y.cons || {};
     // the opening line: Action Network's "Open" book, else the books' consensus the first time we saw the game
     const op = m.e.open ? (m.swapped ? { awaySpread: m.e.open.awaySpread != null ? -m.e.open.awaySpread : null, total: m.e.open.total, homeML: m.e.open.awayML, awayML: m.e.open.homeML } : m.e.open) : null;
-    keep[id] = { ...y, league: lg[id] || keep[id]?.league || null, open: keep[id]?.open || op || { awaySpread: c.awaySpread ?? null, total: c.total ?? null, homeML: c.homeML ?? null, awayML: c.awayML ?? null }, at };
+    // the books' fair moneyline over time (for news alerts: did the books move after a key injury?), when it changes
+    const hist = (keep[id]?.hist || []).slice(-95), fc = consensus(freshBooks(books, 45 * 60e3), { maxAge: 45 * 60e3 })?.fair?.ml, last = hist[hist.length - 1];
+    if (fc) { const e = [at, +fc.home.toFixed(3), +fc.away.toFixed(3), fc.draw != null ? +fc.draw.toFixed(3) : null]; if (!last || Math.abs(last[1] - e[1]) >= 0.005 || Math.abs(last[2] - e[2]) >= 0.005 || Date.parse(at) - Date.parse(last[0]) >= 30 * 60e3) hist.push(e); }
+    keep[id] = { ...y, hist, league: lg[id] || keep[id]?.league || null, open: keep[id]?.open || op || { awaySpread: c.awaySpread ?? null, total: c.total ?? null, homeML: c.homeML ?? null, awayML: c.awayML ?? null }, at };
   }
   write(`data/odds/${sp}.json`, { games: keep });
   console.log(`odds ${sp} (${label}): ${Object.keys(match).length} of ${events.length} events matched to ESPN games (${Object.keys(keep).length} on file)`);

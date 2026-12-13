@@ -1133,8 +1133,7 @@ function algoCall(bets, md) {
 }
 const bestValue = bets => bets.filter(b => b.ev > 0).sort((a, b) => b.ev - a.ev)[0] || null;
 // v7 on a deep dive: the same gate as the slate (price gap vs fresh books, model as a filter, the closing-line proof,
-// Kalshi for official picks). The deep dive has no Kalshi quote, so a bet that clears everything else reads as practice
-// here; the slate is where it turns official.
+// the same official / practice outcome as the slate, at the best book price).
 function algoCallV7(bets, pm, sport) {
   const xs = bets.map(b => { const x = { ...b, ...v7Gap(b, { mkt: pm }, sport) }; const bar = pickBarV7(x, sport); return { b: x, bar }; });
   const by = (p, q) => (q.b.mev ?? -9) - (p.b.mev ?? -9);
@@ -1887,6 +1886,8 @@ function pickBar(b, sport) {
 // graded log, see calP) not against it. A market turns official only once its v7 entries have proven themselves on the
 // closing line (V7.clvMin bets, mean CLV >= 0); until then the same bet is a PRACTICE pick: logged with its entry, graded
 // and scored on the close, but not an official pick. Every sport runs v7 (the v4/v5/v6 pricing stays as it was).
+// The aim is beating the sportsbooks: the fair price is the books', and the pick is the best price at any book (or Kalshi,
+// one more place to bet and where friends watch and tail; it is never required).
 const V7 = { mlFloor: 0.30, minGap: 0.02, minBooks: 6, minBooksSharp: 4, modelTol: 0.02, clvMin: 50, stakeCap: 1 };
 // a fair price stands on 6+ fresh books, or on 4+ when Pinnacle or Circa (a sharp book) is one of them (Dec 13: soccer's
 // other leagues have only BeSoccer's five US books, and Pinnacle is pulled for them right before a gap is bet)
@@ -1935,8 +1936,8 @@ function pickBarV7(b, sport) {
   if (LEARNED[sport]?.bench?.includes(b.market)) return hard(`${MK_NAME[b.market]} are benched for this sport: the sim's side has been losing there`);
   const c = LEARNED[sport]?.clv7?.[b.market];
   if (!(c && c.n >= V7.clvMin && c.mean >= 0)) return { why: `Practice pick: ${MK_NAME[b.market].toLowerCase()} here turn official after ${V7.clvMin} v7 bets beat the closing line on average (${c?.n ? `${c.n} so far, ${(c.mean * 100).toFixed(1)}%` : "none yet"})`, practice: true };
-  // official picks go through Kalshi (where the site routes bets): Kalshi's own price has to clear the gap too
-  if (!(b.venue === "kalshi" || (b.kmev != null && b.kmev >= V7.minGap))) return { why: `Practice pick: the gap is at ${b.book || "a sportsbook"}; ${b.kOdds != null ? `Kalshi's ${fmtOdds(b.kOdds)} is only ${(b.kmev * 100).toFixed(1)}% over fair` : "Kalshi doesn't list this bet"}, and official picks go through Kalshi`, practice: true };
+  // Dec 13: the goal is to beat the books, so the pick is the best price at any book (Kalshi is one more place to bet,
+  // and where friends watch and tail): no Kalshi requirement. The pick names the book with the price.
   return null;
 }
 
@@ -2256,8 +2257,8 @@ function rankSlate(rawGames, sport) {
     r.gate = null; r.practice = null;
     if (!r.bets.length) { r.status = "model"; r.pick = null; r.score = 0; r.conv = Math.abs(Math.max(r.pricing.pH, r.pricing.pA) - 0.5); }
     else if (pos.length) {
-      const b0 = pos[0], atK = b0.venue === "kalshi" ? b0 : { ...b0, odds: b0.kOdds, bookOdds: b0.odds, venue: "kalshi", mev: b0.kmev, mStake: b0.kStake, label: `${b0.label.replace(/\s*\([^)]*\)\s*$/, "")} (Kalshi ${Math.round((b0.kAsk || 0) * 100)}¢)` };
-      r.status = "bet"; r.pick = { ...atK, stake: atK.mStake }; r.score = Math.max(0, atK.mev) * 100 * f;
+      const b0 = pos[0];
+      r.status = "bet"; r.pick = { ...b0, stake: b0.mStake }; r.score = Math.max(0, b0.mev) * 100 * f;
     }
     else if (prac.length) { r.status = "pass"; r.pick = prac[0]; r.practice = prac[0]; r.score = 0; r.gate = prac[0].bar; }
     else { r.status = "pass"; r.pick = [...r.bets].sort(byGap)[0]; r.score = 0; r.gate = r.pick ? r.pick.bar : null; }
@@ -4320,9 +4321,9 @@ function useAlerts(){
   return a;
 }
 // ---------- the ticker: what's worth betting right now, along the bottom of every screen ----------
-// Official v7 picks (green) and v7 price gaps at Kalshi (gold: Kalshi's price, fee in, 2%+ under the fresh books' fair
-// price; "practice" until that market has proven itself on the closing line). Tap one to put it on the slip. Injury news
-// isn't on it: news is a reason to look, not a bet. Hidden when there's nothing.
+// Official v7 picks (green) and price gaps (gold: the best price at any book, or on Kalshi with its fee, 2%+ over the
+// fresh books' fair price; teal "practice" until that market has proven itself on the closing line). Tap one to put it
+// on the slip. Injury news joins only after its graded record earns it. Hidden when there's nothing.
 const gapName = x => (x.market === "TOT" ? `${x.side === "over" ? "Over" : "Under"} ${x.line}` : x.market === "SPR" ? `${x.team} ${x.line > 0 ? "+" : ""}${x.line}` : x.side === "draw" ? "Draw" : `${x.team} ML`);
 const alertLeg = x => ({ sport: x.sport, league: x.league, eventId: String(x.eventId), date: x.date, state: "pre", market: x.market === "TOT" ? "total" : x.market === "SPR" ? "spread" : x.side === "draw" ? "draw" : "ml",
   side: x.side, line: x.market === "ML" ? null : x.line, away: { name: x.awayName || x.away, abbr: x.away || "" }, home: { name: x.homeName || x.home, abbr: x.home || "" }, title: "" });
@@ -4334,13 +4335,15 @@ function BetTicker() {
     const picks = (a.picks || []).filter(soon).map(x => ({ id: `p${x.key}${x.market}${x.side}`, kind: "pick", x, leg: x.eventId && x.league && x.date ? alertLeg({ ...x, team: x.side === "home" ? x.home : x.away }) : null,
       text: `${x.sport} · ${gapName({ ...x, team: x.side === "home" ? x.home : x.away, line: x.line })} ${x.odds != null ? fmtAm(x.odds) : ""}${x.mev != null ? ` · gap +${(x.mev * 100).toFixed(1)}%` : ""}` }));
     const gaps = (a.stale || []).filter(soon).slice(0, 24).map(x => ({ id: `g${x.key}${x.market}${x.side}${x.line}`, kind: x.proven ? "gap" : "practice", x, leg: x.league && x.date ? alertLeg(x) : null,
-      text: `${x.sport} · ${gapName(x)} · Kalshi ${Math.round(x.ask * 100)}¢ vs fair ${(x.fair * 100).toFixed(0)}% · +${(x.ev * 100).toFixed(1)}%` }));
-    return [...picks, ...gaps];
+      text: `${x.sport} · ${gapName(x)} · ${x.venue && x.venue !== "Kalshi" ? `${x.venue} ${fmtAm(x.price)}` : `Kalshi ${Math.round(x.ask * 100)}¢`} vs fair ${(x.fair * 100).toFixed(0)}% · +${(x.ev * 100).toFixed(1)}%` }));
+    // injury news joins only once its graded record has earned it (newsGrade.proven): the ones not priced in yet
+    const news = a.newsGrade?.proven ? (a.news || []).filter(x => x.unmoved).slice(0, 8).map(x => ({ id: `n${x.key}${x.player}`, kind: "news", x, leg: null, text: `${x.sport} · ${x.team}: ${x.player} ${x.to} · not priced in yet` })) : [];
+    return [...picks, ...gaps, ...news];
   }, [a]);
   useEffect(() => { try { document.documentElement.style.setProperty("--bb-tick", items.length ? "36px" : "0px"); } catch (_) { /* fine */ } }, [items.length]);
   if (!items.length) return null;
   const onSlip = new Set(cart.map(c => c.key));
-  const C = { pick: NEON.green, gap: NEON.gold, practice: NEON.teal }, tag = { pick: "OFFICIAL", gap: "KALSHI GAP", practice: "PRACTICE GAP" };
+  const C = { pick: NEON.green, gap: NEON.gold, practice: NEON.teal, news: NEON.red }, tag = { pick: "OFFICIAL", gap: "PRICE GAP", practice: "PRACTICE GAP", news: "NEWS" };
   const reduce = typeof window !== "undefined" && window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const run = items.map(it => <button key={it.id} onClick={() => it.leg && cartToggle(it.leg)} disabled={!it.leg} title={it.leg ? "tap to put it on (or take it off) the slip" : ""}
     style={{ flex: "none", display: "inline-flex", alignItems: "center", gap: 8, height: 36, padding: "0 16px", border: "none", borderRight: `1px solid ${T.line}`, background: onSlip.has(pickKey(it.leg)) ? "rgba(23,242,208,.14)" : "none", color: T.ink, fontFamily: F.m, fontSize: 12, whiteSpace: "nowrap", cursor: it.leg ? "pointer" : "default" }}>
@@ -4366,12 +4369,13 @@ function AlertsPanel({sport}){
     {fd&&<div style={{padding:"8px 10px",marginBottom:6,borderLeft:`3px solid ${NEON.gold}`,background:"rgba(255,194,38,.07)",fontSize:12.5,color:T.ink,lineHeight:1.5,overflowWrap:"anywhere"}}><b style={{color:NEON.gold}}>Sportsbook feed is behind</b>: {fd.mins==null?"no pull today yet":`last pulled ${fd.mins} min ago`}. Without 6+ fresh books every bet here reads as a pass until it catches up.</div>}
     {!st.length&&!nw.length&&!fd&&<div style={{fontSize:12,color:T.dim,lineHeight:1.6}}>Nothing right now: no Kalshi price is 2%+ under the books' fair price (6+ fresh books, or 4+ with Pinnacle or Circa), and no key injury news is waiting to be priced in.</div>}
     {st.map((x,i)=><div key={"s"+i} style={{padding:"8px 10px",marginBottom:6,borderLeft:`3px solid ${NEON.green}`,background:"rgba(43,255,136,.07)",minWidth:0}}>
-      <div style={{fontSize:12.5,color:T.ink}}><b style={{color:NEON.green}}>{gapName(x)}</b> on Kalshi at {c(x.ask)} ({pc1(x.cost)} with the fee) vs a fair {pc1(x.fair)}{x.books?` from ${x.books} books`:""}</div>
+      <div style={{fontSize:12.5,color:T.ink}}><b style={{color:NEON.green}}>{gapName(x)}</b> at {x.venue||"Kalshi"} {x.venue==="Kalshi"||!x.venue?`${c(x.ask)} (fee in)`:fmtAm(x.price)} vs a fair {pc1(x.fair)}{x.books?` from ${x.books} books`:""}</div>
       <div style={{fontSize:10.5,color:T.dim,marginTop:2}}>{x.away} @ {x.home} · {x.time||x.day} · EV +{(x.ev*100).toFixed(1)}%{x.proven===false?" · practice: this market hasn't proven itself on the closing line yet":""}</div>
     </div>)}
+    {nw.length>0&&a.newsGrade&&<div style={{fontSize:10.5,color:T.faint,margin:"2px 0 6px",lineHeight:1.5,overflowWrap:"anywhere"}}>News alerts, graded: {a.newsGrade.n?`${a.newsGrade.n} so far · books moved the way the news points ${a.newsGrade.movedWay??"–"}% of the time · betting the side it favours: ${a.newsGrade.clv!=null?`closing-line value ${a.newsGrade.clv>=0?"+":""}${(a.newsGrade.clv*100).toFixed(1)}%`:"no closing line yet"}, ${a.newsGrade.units>=0?"+":""}${a.newsGrade.units}u${a.newsGrade.unmoved.n?` (the "not priced in" ones: ${a.newsGrade.unmoved.n}, ${a.newsGrade.unmoved.units>=0?"+":""}${a.newsGrade.unmoved.units}u${a.newsGrade.unmoved.clv!=null?`, CLV ${(a.newsGrade.unmoved.clv*100).toFixed(1)}%`:""})`:""}`:"none graded yet"}. {a.newsGrade.proven?"They've earned a place on the ticker.":"Off the ticker until 50 are graded with closing-line value of 0 or better."}</div>}
     {nw.map((x,i)=><div key={"n"+i} style={{padding:"8px 10px",marginBottom:6,borderLeft:`3px solid ${x.unmoved?NEON.gold:T.faint}`,background:x.unmoved?"rgba(255,194,38,.07)":"rgba(14,4,26,.5)",minWidth:0}}>
       <div style={{fontSize:12.5,color:T.ink}}><b style={{color:x.unmoved?NEON.gold:T.ink}}>{x.team}</b> · {x.player}{x.pos?` (${x.pos})`:""}: {x.from} → {x.to}{x.rating?` · rated ${x.rating}`:""}</div>
-      <div style={{fontSize:10.5,color:T.dim,marginTop:2}}>{x.before!=null?`Kalshi ${x.team} ${c(x.before)} → ${c(x.now)} in ${x.mins} min: ${x.unmoved?"not priced in yet":`moved ${x.move>0?"+":""}${Math.round(x.move*100)}¢, priced in`}`:"no Kalshi price history for this game yet"} · {x.time||x.day}</div>
+      <div style={{fontSize:10.5,color:T.dim,marginTop:2}}>{x.before!=null?(x.src==="books"?`books' fair for ${x.team} ${pc1(x.before)} → ${pc1(x.now)} in ${x.mins} min: ${x.unmoved?"not priced in yet":`moved ${x.move>0?"+":""}${(x.move*100).toFixed(1)} pts, priced in`}`:`Kalshi ${x.team} ${c(x.before)} → ${c(x.now)} in ${x.mins} min: ${x.unmoved?"not priced in yet":`moved ${x.move>0?"+":""}${Math.round(x.move*100)}¢, priced in`}`):"no price history for this game yet"} · {x.time||x.day}</div>
       {x.note&&<div style={{fontSize:10.5,color:T.faint,marginTop:2,overflowWrap:"anywhere"}}>{x.note}</div>}
     </div>)}
     <div style={{fontSize:10,color:T.faint,marginTop:6,lineHeight:1.5}}>Alerts point at prices that are behind the information; they aren't picks. A key player's news usually moves the sharp books within minutes.</div>
