@@ -69,3 +69,34 @@ export function newsCheck(flip, row, side, now = Date.now(), min = 0.02) {
   const move = Math.round((last - before) * 100) / 100;
   return { before, now: last, move, unmoved: Math.abs(move) < min, mins: Math.round((now - t) / 60e3) };
 }
+
+// ─── v7 price alerts (2026-12-13) ──────────────────────────────────────────────────────────────────────────────
+// The old alert needed a sharp book (Pinnacle, Circa, CRIS) in the fair price, and the free books feed almost never has
+// one, so it never fired. Now it uses the engine's own v7 standard: a fair price from 6+ fresh books (or 4+ with Pinnacle
+// or Circa), and Kalshi's ask with its fee at least 2% under it in expected return, on a moneyline side the market gives
+// 30%+, or a spread or total at the fair line where Kalshi lists that exact line.
+export const V7_ALERT = { minGap: 0.02, floor: 0.30, minBooks: 6, minBooksSharp: 4, sharp: ["pinnacle", "circasports"] };
+const enough = (n, sharp) => n >= V7_ALERT.minBooks || (n >= V7_ALERT.minBooksSharp && (sharp || []).some(k => V7_ALERT.sharp.includes(k)));
+// Kalshi's ask for one bet ({market: ML|SPR|TOT, side, line}) from a game snapshot (same reading as the page's kalshiAsk)
+export function kalshiBetAsk(snap, b) {
+  if (!snap) return null;
+  if (b.market === "ML") { const q = snap.ml?.[b.side === "draw" ? "tie" : b.side]; return q ? q[1] : null; }
+  const at = (ladder, k) => (ladder || []).find(x => Math.abs(x[0] - k) < 1e-9);
+  if (b.market === "TOT") { const r = at(snap.tot, b.line); if (!r) return null; return b.side === "over" ? r[2] : r[1] != null ? +(1 - r[1]).toFixed(2) : null; }
+  if (b.market === "SPR") { const k = Math.abs(b.line), fav = b.line < 0 ? b.side : b.side === "home" ? "away" : "home", r = at(snap.spr?.[fav], k); if (!r) return null; return b.line < 0 ? r[2] : r[1] != null ? +(1 - r[1]).toFixed(2) : null; }
+  return null;
+}
+// every v7 price gap at Kalshi for one game: c = consensus() of the fresh books
+export function kalshiGaps(snap, c) {
+  const F = c?.fair; if (!snap || !F) return [];
+  const out = [], push = (b, p, n) => {
+    const ask = kalshiBetAsk(snap, b), cost = kalshiCost(ask);
+    if (cost == null || !(p > 0) || !(ask > 0.02 && ask < 0.98)) return;
+    const ev = p / cost - 1;
+    if (ev >= V7_ALERT.minGap) out.push({ ...b, ask, cost: Math.round(cost * 1000) / 1000, fair: Math.round(p * 1000) / 1000, edge: Math.round((p - cost) * 1000) / 1000, ev: Math.round(ev * 1000) / 1000, books: n });
+  };
+  if (F.ml && enough(F.ml.n, c.sharp)) for (const s of ["home", "away", "draw"]) if (F.ml[s] >= V7_ALERT.floor) push({ market: "ML", side: s, line: null }, F.ml[s], F.ml.n);
+  if (F.sp && enough(F.sp.n, c.sharp)) { const L = F.sp.line; push({ market: "SPR", side: "away", line: L }, 1 - F.sp.home, F.sp.n); push({ market: "SPR", side: "home", line: -L }, F.sp.home, F.sp.n); }
+  if (F.tot && enough(F.tot.n, c.sharp)) { push({ market: "TOT", side: "over", line: F.tot.line }, F.tot.over, F.tot.n); push({ market: "TOT", side: "under", line: F.tot.line }, 1 - F.tot.over, F.tot.n); }
+  return out;
+}

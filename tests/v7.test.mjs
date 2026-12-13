@@ -61,6 +61,21 @@ check("fresh books only: an hour-old Pinnacle is not in a 45-minute fair price",
   check("BeSoccer books give a three-way fair price", c3.fair.ml.n === 5 && c3.fair.ml.draw > 0.2 && Math.abs(c3.fair.ml.home + c3.fair.ml.away + c3.fair.ml.draw - 1) < 1e-6, c3.fair.ml);
   check("odds keys: more soccer leagues map to The Odds API (for Pinnacle)", oddsKeyFor("Soccer", "ned.1") === "soccer_netherlands_eredivisie" && oddsKeyFor("Soccer", "por.1") === "soccer_portugal_primeira_liga"); }
 
+// ---- price alerts on the v7 standard ----
+{ const A = await import("../src/alerts.js"), now = Date.parse(at) + 60e3, c = consensus(e1.books, { now, maxAge: 45 * 60e3 }), F = c.fair;
+  const kc = p => Math.max(0.01, Math.round((p - 0.05) * 100) / 100);        // an ask far enough under fair to clear 2% with the fee
+  const snap = { ml: { home: [0.3, kc(F.ml.home)], away: [0.3, 0.99], tie: null }, spr: { home: [], away: [] }, tot: [[F.tot.line, 0.4, kc(F.tot.over)]] };
+  const g = A.kalshiGaps(snap, c);
+  check("alerts: a Kalshi moneyline 2%+ under the books' fair price (fee in)", g.some(x => x.market === "ML" && x.side === "home" && x.ev >= 0.02 && x.books >= 6), g);
+  check("alerts: a total with only 4 books on its line is not an alert", !g.some(x => x.market === "TOT"), g);
+  const g2 = A.kalshiGaps(snap, { ...c, fair: { ...F, tot: { ...F.tot, n: 7 } } });
+  check("alerts: a total at the fair line with 7 books is", g2.some(x => x.market === "TOT" && x.side === "over" && x.line === F.tot.line), g2);
+  check("alerts: a fairly priced side is not an alert", !g.some(x => x.side === "away"));
+  check("alerts: too few books = no alerts (no sharp book)", A.kalshiGaps(snap, { ...c, fair: { ...F, ml: { ...F.ml, n: 4 }, tot: { ...F.tot, n: 4 } }, sharp: [] }).length === 0);
+  check("alerts: 4 books with Pinnacle = alerts", A.kalshiGaps(snap, { ...c, fair: { ...F, ml: { ...F.ml, n: 4 } }, sharp: ["pinnacle"] }).some(x => x.market === "ML"));
+  check("alerts: a longshot is never an alert", A.kalshiGaps({ ml: { home: [0.01, 0.05], away: [0.9, 0.95], tie: null } }, { fair: { ml: { home: 0.2, away: 0.8, n: 8 } }, sharp: [] }).length === 0);
+  check("alerts: Kalshi spread ask read like the page (a minus line is YES on that team)", A.kalshiBetAsk({ spr: { home: [[3.5, 0.4, 0.45]], away: [] } }, { market: "SPR", side: "home", line: -3.5 }) === 0.45 && A.kalshiBetAsk({ spr: { home: [[3.5, 0.4, 0.45]], away: [] } }, { market: "SPR", side: "away", line: 3.5 }) === 0.6); }
+
 // ---- recalibration (Platt) ----
 let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
 const xs = [];

@@ -10,8 +10,8 @@ import { join } from "path";
 import { parseFinal, finalRundown, algoReview, archiveGame, boardFinal } from "../src/postgame.js";
 import { ROUTES, SITE, summaryUrl, fieldBoard, liveBoard, leagueName, pool } from "../src/routes.js";
 import { LOG_SPORTS, logSeries, groupMarkets, logSnap, logFile } from "../src/kalshilog.js";
-import { consensus } from "../src/odds.js";
-import { staleSides, newsCheck } from "../src/alerts.js";
+import { consensus, freshBooks } from "../src/odds.js";
+import { staleSides, newsCheck, kalshiGaps } from "../src/alerts.js";
 
 const ROOT = process.cwd(), LOCAL = "https://data.local/";
 const UA = { "User-Agent": "bobbys-boardroom-data-job/1.0", Accept: "application/json" };
@@ -116,7 +116,7 @@ for (const sp of T.SPORT_KEYS) {
     logged[sp] = T.trackSlate(ranked, sp, data.slateDate);
     for (const r of ranked.rows) if (r.kal && r.md && r.date && Number.isFinite(Date.parse(r.date))) {
       const day = T.etISO(r.date);
-      kalshiSeen.push([T.trackKey(sp, day, r.md.away.abbr, r.md.home.abbr), sp, day, r.time || "", r.kal, r.eventId || null, r.md.away.abbr, r.md.home.abbr]);
+      kalshiSeen.push([T.trackKey(sp, day, r.md.away.abbr, r.md.home.abbr), sp, day, r.time || "", r.kal, r.eventId || null, r.md.away.abbr, r.md.home.abbr, r.league || null, r.date, r.md.away.name || r.md.away.abbr, r.md.home.name || r.md.home.abbr]);
     }
   } catch (e) { logged[sp] = `error: ${String(e.message || e).slice(0, 80)}`; }
 }
@@ -207,13 +207,16 @@ writeFileSync(join(ROOT, "data", "kalshi", "now.json"), JSON.stringify({ updated
 {
   const readJ = p => { try { return JSON.parse(readFileSync(join(ROOT, p), "utf8")); } catch (_) { return null; } };
   const ODDS = {}, FRESH = 20 * 60e3, nowMs = Date.now(), stale = [], news = [];
-  for (const [key, sp, day, time, snap, eid, aAbbr, hAbbr] of kalshiSeen) {
+  // v7 price alerts: Kalshi's price (fee in) 2%+ under the fresh books' fair price, any market Kalshi lists at that line
+  for (const [key, sp, day, time, snap, eid, aAbbr, hAbbr, league, date, aName, hName] of kalshiSeen) {
     if (T.startedET({ day, time }) || !eid) continue;
     const f = (ODDS[sp] = ODDS[sp] || readJ(`data/odds/${sp}.json`) || { games: {} }).games?.[eid];
-    if (!f || !(nowMs - Date.parse(f.at || 0) <= FRESH)) continue;           // the sharp price has to be fresh too
-    const c = consensus(f.books, { maxAge: FRESH }), F = c?.fair?.ml;
-    if (!F || !c.sharp?.length) continue;                                      // no sharp book in it: no alert
-    for (const x of staleSides(snap, F)) stale.push({ sport: sp, key, day, time, away: aAbbr, home: hAbbr, team: x.side === "home" ? hAbbr : x.side === "away" ? aAbbr : "Draw", ...x, src: F.src, oddsAt: f.at });
+    if (!f || !(nowMs - Date.parse(f.at || 0) <= FRESH)) continue;           // the books' prices have to be fresh too
+    const fb = freshBooks(f.books, 45 * 60e3, nowMs), c = Object.keys(fb).length ? consensus(fb, { now: nowMs, maxAge: 45 * 60e3 }) : null;
+    if (!c) continue;
+    const proven = mk => { const x = learned?.[sp]?.clv7?.[mk]; return !!(x && x.n >= 50 && x.mean >= 0); };
+    for (const x of kalshiGaps(snap, c)) stale.push({ sport: sp, key, day, time, date, league, eventId: eid, away: aAbbr, home: hAbbr, awayName: aName, homeName: hName,
+      team: x.market === "TOT" ? (x.side === "over" ? "Over" : "Under") : x.side === "home" ? hAbbr : x.side === "away" ? aAbbr : "Draw", ...x, src: c.fair?.ml?.src || null, oddsAt: f.at, proven: proven(x.market) });
   }
   const NEWS = readJ("data/news/injuries.json"), seenBy = {};
   for (const x of kalshiSeen) for (const ab of [x[6], x[7]]) { const k = `${x[1]}|${ab}`; if (!seenBy[k] || x[2] < seenBy[k][2]) seenBy[k] = x; }   // each team's next game
@@ -226,7 +229,16 @@ writeFileSync(join(ROOT, "data", "kalshi", "now.json"), JSON.stringify({ updated
     const chk = newsCheck(fl, row, side, nowMs);
     news.push({ sport: sp, key, day, time, team: fl.abbr, side, player: fl.name, pos: fl.pos, from: fl.from, to: fl.to, rating: fl.rating, reported: fl.reported || fl.at, note: fl.note, ...(chk || {}) });
   }
-  stale.sort((a, b) => b.edge - a.edge);
+  stale.sort((a, b) => b.ev - a.ev);
+  // official v7 picks still to come (for the ticker): the tracker's records with an official pick
+  const picks = [];
+  for (const g of Object.values(T.trackLoad().games)) {
+    if (g.result || !g.pick || g.v !== 7 || T.startedET(g)) continue;
+    const pl = (g.plays || []).find(p => p.key === g.pick); if (!pl) continue;
+    const ks = kalshiSeen.find(x => x[0] === g.key);
+    picks.push({ sport: g.sport, key: g.key, day: g.day, time: g.time || "", away: g.away?.abbr, home: g.home?.abbr, awayName: g.away?.name, homeName: g.home?.name, market: pl.market, side: pl.side, line: pl.line ?? null, odds: pl.odds, mev: pl.mev ?? null, grade: g.grade || null,
+      eventId: ks?.[5] || null, league: ks?.[8] || g.league || null, date: ks?.[9] || null });
+  }
   // the free books feed (Action Network) is unofficial: flag any sport with games still to come whose pull has gone stale
   const AN = readJ("data/odds/an.json"), etToday = new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" }).replace(/-/g, ""), feed = [];
   const upcoming = new Set(kalshiSeen.filter(x => !T.startedET({ day: x[2], time: x[3] })).map(x => x[1]));
@@ -235,9 +247,9 @@ writeFileSync(join(ROOT, "data", "kalshi", "now.json"), JSON.stringify({ updated
     const last = AN?.last?.[`${sp}|${sp === "NFL" || sp === "CFB" ? "week" : etToday}`], mins = last ? Math.round((nowMs - Date.parse(last)) / 60e3) : null;
     if (mins == null || mins > (sp === "NFL" || sp === "CFB" ? 75 : 40)) feed.push({ sport: sp, mins, last: last || null });
   }
-  writeFileSync(join(ROOT, "data", "alerts.json"), JSON.stringify({ updated: now, stale, news, feed }));
+  writeFileSync(join(ROOT, "data", "alerts.json"), JSON.stringify({ updated: now, stale, news, feed, picks }));
   if (feed.length) console.log(`books feed stale: ${feed.map(f => `${f.sport} ${f.mins ?? "never"} min`).join(", ")}`);
-  console.log(`alerts: ${stale.length} stale Kalshi prices, ${news.length} key injury flips (${news.filter(n => n.unmoved).length} not priced in yet)`);
+  console.log(`alerts: ${picks.length} official picks, ${stale.length} Kalshi price gaps (${stale.filter(x => x.proven).length} in proven markets), ${news.length} key injury flips (${news.filter(n => n.unmoved).length} not priced in yet)`);
 }
 
 // ---- 4. the archive: every finished game, every sport and league, call or no call ----

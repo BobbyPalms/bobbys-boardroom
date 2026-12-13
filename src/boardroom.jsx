@@ -4013,7 +4013,7 @@ function SlipDock({ onOpen }) {
   const when = c => (c?.date ? whenTxt(c.date) : c?.title || "");
   return <>
     <div aria-hidden style={{ height: open ? Math.min(360, 120 + cart.length * 44) : 70 }}/>
-    <div role="region" aria-label="your slip" style={{ position: "fixed", right: 16, bottom: 16, zIndex: 50, width: "min(340px, calc(100vw - 32px))", boxSizing: "border-box", border: `1px solid ${NEON.teal}`, background: "rgba(10,3,20,.96)", boxShadow: "0 0 24px rgba(23,242,208,.25), 0 10px 30px rgba(0,0,0,.6)", fontFamily: F.m }}>
+    <div role="region" aria-label="your slip" style={{ position: "fixed", right: 16, bottom: "calc(16px + var(--bb-tick, 0px))", zIndex: 50, width: "min(340px, calc(100vw - 32px))", boxSizing: "border-box", border: `1px solid ${NEON.teal}`, background: "rgba(10,3,20,.96)", boxShadow: "0 0 24px rgba(23,242,208,.25), 0 10px 30px rgba(0,0,0,.6)", fontFamily: F.m }}>
       <button onClick={() => setOpen(!open)} aria-expanded={open} style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", gap: 8, alignItems: "center", width: "100%", padding: "10px 12px", border: "none", background: "rgba(23,242,208,.10)", color: "#fff", cursor: "pointer", textAlign: "left" }}>
         <span style={{ ...oneLine, fontFamily: F.d, fontSize: 11, letterSpacing: 2 }}>SLIP · {cart.length} {cart.length === 1 ? "PICK" : "PICKS"}{cart.length > 1 ? " · PARLAY" : ""}</span>
         <span style={{ fontFamily: F.d, color: NEON.teal }}>{open ? "▾" : "▴"}</span>
@@ -4319,16 +4319,55 @@ function useAlerts(){
   useEffect(()=>{let on=true;const pull=()=>getJSON(`${DATA_BASE}/alerts.json?t=${Math.floor(Date.now()/60e3)}`).then(j=>on&&setA(j)).catch(()=>on&&setA(x=>x||{stale:[],news:[]}));pull();const t=setInterval(pull,120e3);return()=>{on=false;clearInterval(t);};},[]);
   return a;
 }
+// ---------- the ticker: what's worth betting right now, along the bottom of every screen ----------
+// Official v7 picks (green) and v7 price gaps at Kalshi (gold: Kalshi's price, fee in, 2%+ under the fresh books' fair
+// price; "practice" until that market has proven itself on the closing line). Tap one to put it on the slip. Injury news
+// isn't on it: news is a reason to look, not a bet. Hidden when there's nothing.
+const gapName = x => (x.market === "TOT" ? `${x.side === "over" ? "Over" : "Under"} ${x.line}` : x.market === "SPR" ? `${x.team} ${x.line > 0 ? "+" : ""}${x.line}` : x.side === "draw" ? "Draw" : `${x.team} ML`);
+const alertLeg = x => ({ sport: x.sport, league: x.league, eventId: String(x.eventId), date: x.date, state: "pre", market: x.market === "TOT" ? "total" : x.market === "SPR" ? "spread" : x.side === "draw" ? "draw" : "ml",
+  side: x.side, line: x.market === "ML" ? null : x.line, away: { name: x.awayName || x.away, abbr: x.away || "" }, home: { name: x.homeName || x.home, abbr: x.home || "" }, title: "" });
+function BetTicker() {
+  const a = useAlerts(), cart = useCart(), [hold, setHold] = useState(false);
+  const items = useMemo(() => {
+    if (!a) return [];
+    const soon = x => { const t = Date.parse(x.date || ""); return !Number.isFinite(t) || t > Date.now(); };
+    const picks = (a.picks || []).filter(soon).map(x => ({ id: `p${x.key}${x.market}${x.side}`, kind: "pick", x, leg: x.eventId && x.league && x.date ? alertLeg({ ...x, team: x.side === "home" ? x.home : x.away }) : null,
+      text: `${x.sport} · ${gapName({ ...x, team: x.side === "home" ? x.home : x.away, line: x.line })} ${x.odds != null ? fmtAm(x.odds) : ""}${x.mev != null ? ` · gap +${(x.mev * 100).toFixed(1)}%` : ""}` }));
+    const gaps = (a.stale || []).filter(soon).slice(0, 24).map(x => ({ id: `g${x.key}${x.market}${x.side}${x.line}`, kind: x.proven ? "gap" : "practice", x, leg: x.league && x.date ? alertLeg(x) : null,
+      text: `${x.sport} · ${gapName(x)} · Kalshi ${Math.round(x.ask * 100)}¢ vs fair ${(x.fair * 100).toFixed(0)}% · +${(x.ev * 100).toFixed(1)}%` }));
+    return [...picks, ...gaps];
+  }, [a]);
+  useEffect(() => { try { document.documentElement.style.setProperty("--bb-tick", items.length ? "36px" : "0px"); } catch (_) { /* fine */ } }, [items.length]);
+  if (!items.length) return null;
+  const onSlip = new Set(cart.map(c => c.key));
+  const C = { pick: NEON.green, gap: NEON.gold, practice: NEON.teal }, tag = { pick: "OFFICIAL", gap: "KALSHI GAP", practice: "PRACTICE GAP" };
+  const reduce = typeof window !== "undefined" && window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const run = items.map(it => <button key={it.id} onClick={() => it.leg && cartToggle(it.leg)} disabled={!it.leg} title={it.leg ? "tap to put it on (or take it off) the slip" : ""}
+    style={{ flex: "none", display: "inline-flex", alignItems: "center", gap: 8, height: 36, padding: "0 16px", border: "none", borderRight: `1px solid ${T.line}`, background: onSlip.has(pickKey(it.leg)) ? "rgba(23,242,208,.14)" : "none", color: T.ink, fontFamily: F.m, fontSize: 12, whiteSpace: "nowrap", cursor: it.leg ? "pointer" : "default" }}>
+    <b style={{ fontFamily: F.d, fontSize: 9.5, letterSpacing: 1.5, color: C[it.kind] }}>{tag[it.kind]}</b><span>{it.text}</span>{onSlip.has(pickKey(it.leg)) && <span style={{ color: NEON.teal }}>✓</span>}
+  </button>);
+  const dur = Math.max(30, items.length * 7);
+  return <>
+    <div aria-hidden style={{ height: 36 }}/>
+    <style>{`@keyframes bbTick{from{transform:translateX(0)}to{transform:translateX(-50%)}}`}</style>
+    <div role="region" aria-label="worth betting now" onMouseEnter={() => setHold(true)} onMouseLeave={() => setHold(false)} onFocus={() => setHold(true)} onBlur={() => setHold(false)} onTouchStart={() => setHold(true)} onTouchEnd={() => setTimeout(() => setHold(false), 2500)}
+      style={{ position: "fixed", left: 0, right: 0, bottom: 0, zIndex: 45, height: 36, overflowX: reduce ? "auto" : "hidden", overflowY: "hidden", background: "rgba(10,3,20,.97)", borderTop: `1px solid ${NEON.gold}66`, boxShadow: "0 -6px 18px rgba(0,0,0,.45)" }}>
+      <div style={{ display: "inline-flex", animation: reduce ? "none" : `bbTick ${dur}s linear infinite`, animationPlayState: hold ? "paused" : "running" }}>
+        <span style={{ display: "inline-flex", minWidth: "100vw" }}>{run}</span>{!reduce && <span aria-hidden style={{ display: "inline-flex", minWidth: "100vw" }}>{run}</span>}
+      </div>
+    </div>
+  </>;
+}
 function AlertsPanel({sport}){
   const a=useAlerts();if(!a)return null;
   const st=(a.stale||[]).filter(x=>x.sport===sport),nw=(a.news||[]).filter(x=>x.sport===sport),fd=(a.feed||[]).find(x=>x.sport===sport);
   const age=a.updated?Math.round((Date.now()-Date.parse(a.updated))/60e3):null,c=x=>`${Math.round(x*100)}¢`,pc1=x=>`${(x*100).toFixed(1)}%`;
   return <Panel title="PRICE ALERTS" right={age!=null?`updated ${age} min ago`:""}>
     {fd&&<div style={{padding:"8px 10px",marginBottom:6,borderLeft:`3px solid ${NEON.gold}`,background:"rgba(255,194,38,.07)",fontSize:12.5,color:T.ink,lineHeight:1.5,overflowWrap:"anywhere"}}><b style={{color:NEON.gold}}>Sportsbook feed is behind</b>: {fd.mins==null?"no pull today yet":`last pulled ${fd.mins} min ago`}. Without 6+ fresh books every bet here reads as a pass until it catches up.</div>}
-    {!st.length&&!nw.length&&!fd&&<div style={{fontSize:12,color:T.dim,lineHeight:1.6}}>Nothing right now: no Kalshi price is below the sharp books' fair chance by 1.5+ points, and no key injury news is waiting to be priced in. Stale-price alerts need a fresh sharp book in the price (Circa or CRIS from the free books feed, or Pinnacle when it's pulled before a game).</div>}
+    {!st.length&&!nw.length&&!fd&&<div style={{fontSize:12,color:T.dim,lineHeight:1.6}}>Nothing right now: no Kalshi price is 2%+ under the books' fair price (6+ fresh books, or 4+ with Pinnacle or Circa), and no key injury news is waiting to be priced in.</div>}
     {st.map((x,i)=><div key={"s"+i} style={{padding:"8px 10px",marginBottom:6,borderLeft:`3px solid ${NEON.green}`,background:"rgba(43,255,136,.07)",minWidth:0}}>
-      <div style={{fontSize:12.5,color:T.ink}}><b style={{color:NEON.green}}>{x.team} {x.side==="draw"?"":"ML"}</b> on Kalshi at {c(x.ask)} ({pc1(x.cost)} with the fee) vs a fair {pc1(x.fair)} at the sharp books</div>
-      <div style={{fontSize:10.5,color:T.dim,marginTop:2}}>{x.away} @ {x.home} · {x.time||x.day} · +{(x.edge*100).toFixed(1)} pts, EV +{(x.ev*100).toFixed(1)}% · fair from {x.src}</div>
+      <div style={{fontSize:12.5,color:T.ink}}><b style={{color:NEON.green}}>{gapName(x)}</b> on Kalshi at {c(x.ask)} ({pc1(x.cost)} with the fee) vs a fair {pc1(x.fair)}{x.books?` from ${x.books} books`:""}</div>
+      <div style={{fontSize:10.5,color:T.dim,marginTop:2}}>{x.away} @ {x.home} · {x.time||x.day} · EV +{(x.ev*100).toFixed(1)}%{x.proven===false?" · practice: this market hasn't proven itself on the closing line yet":""}</div>
     </div>)}
     {nw.map((x,i)=><div key={"n"+i} style={{padding:"8px 10px",marginBottom:6,borderLeft:`3px solid ${x.unmoved?NEON.gold:T.faint}`,background:x.unmoved?"rgba(255,194,38,.07)":"rgba(14,4,26,.5)",minWidth:0}}>
       <div style={{fontSize:12.5,color:T.ink}}><b style={{color:x.unmoved?NEON.gold:T.ink}}>{x.team}</b> · {x.player}{x.pos?` (${x.pos})`:""}: {x.from} → {x.to}{x.rating?` · rated ${x.rating}`:""}</div>
@@ -6907,5 +6946,5 @@ export default function App() {
       onPick={r=>handleFetch({away:r.away.full||r.away.name,home:r.home.full||r.home.name,neutral:false,sport,row:r})}/>;
   };
   const pageSlip=phase==="setup"&&PAGE_SLIP.has(layout)&&wideNow;
-  return <>{screen()}{phase!=="bets"&&!pageSlip&&<SlipDock onOpen={()=>openBets("slip")}/>}</>;
+  return <>{screen()}<BetTicker/>{phase!=="bets"&&!pageSlip&&<SlipDock onOpen={()=>openBets("slip")}/>}</>;
 }
