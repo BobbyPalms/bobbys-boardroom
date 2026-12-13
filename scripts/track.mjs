@@ -282,4 +282,7 @@ for (const D of Object.values(day0)) {
   const sorted = Object.fromEntries(Object.entries(D.games).sort(([a], [b]) => (a < b ? -1 : 1)));
   writeFileSync(join(GDIR, D.sp, `${D.day}.json`), JSON.stringify({ updated: new Date().toISOString(), games: sorted }));
 }
-console.log(JSON.stringify({ records: { before, after: Object.keys(all).length }, kalshi: { markets: kalshiMarkets, logged: kLogged }, logged, graded, rebuilt, archived: archiveCounts, summaries: nSummaries, filesWritten: wrote, requests: calls, failed: fails }));
+// v7: games still to come, how many are priced off fresh books, and the practice / official picks among them
+const v7 = { upcoming: 0, books: 0, practice: 0, official: 0 };
+for (const g of Object.values(all)) { if (g.result || g.v !== 7) continue; v7.upcoming++; if (g.mkt?.fair) v7.books++; if (g.practice) v7.practice++; if (g.pick) v7.official++; }
+console.log(JSON.stringify({ v7, records: { before, after: Object.keys(all).length }, kalshi: { markets: kalshiMarkets, logged: kLogged }, logged, graded, rebuilt, archived: archiveCounts, summaries: nSummaries, filesWritten: wrote, requests: calls, failed: fails }));
