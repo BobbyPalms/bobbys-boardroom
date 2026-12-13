@@ -584,14 +584,14 @@ async function anJob() {
 
 // ---- 9c. soccer's other leagues (BeSoccer's public match pages: five US books' 1X2). Today's and tomorrow's match lists
 // every 2 hours; each match page once to learn its kickoff, then only within 4 hours of kickoff, at most every 30 minutes,
-// at most 30 pages a run. A game Action Network already prices (4+ fresh books) is left to it. A bot check stops the job
-// for 6 hours: it is never worked around.
+// at most 30 pages a run. A game Action Network already prices (4+ fresh books) is left to it. A refusal or bot check stops the job
+// for 24 hours: it is never worked around.
 async function besoccerJob() {
   if (!sports.includes("Soccer")) return;
   const S = read("data/odds/besoccer.json", { list: {}, games: {}, blockedUntil: null, last: null }), nowMs = Date.now(), stamp = new Date().toISOString();
   if (S.blockedUntil && nowMs < Date.parse(S.blockedUntil)) { console.log(`besoccer: waiting out a bot check until ${S.blockedUntil}`); return; }
   const get = async url => { calls++; try { const r = await fetch(url, { headers: { ...UA, Accept: "text/html" }, signal: AbortSignal.timeout(25000) }); return { status: r.status, html: r.ok ? await r.text() : "" }; } catch (e) { fails++; return { status: 0, html: "" }; } };
-  const block = why => { S.blockedUntil = new Date(nowMs + 6 * 3600e3).toISOString(); S.blockedWhy = why; write("data/odds/besoccer.json", S); console.log(`besoccer: ${why}; paused 6 hours`); };
+  const block = why => { S.blockedUntil = new Date(nowMs + 24 * 3600e3).toISOString(); S.blockedWhy = why; write("data/odds/besoccer.json", S); console.log(`besoccer: ${why}; paused 24 hours`); };
   const etDash = t => new Date(t).toLocaleDateString("en-CA", { timeZone: "America/New_York" });
   for (const d of [etDash(nowMs), etDash(nowMs + 864e5)]) {
     if (nowMs - Date.parse(S.list[d]?.at || 0) < 2 * 3600e3) continue;

@@ -11,12 +11,18 @@
 //                                so their Kalshi bets sync even when they don't have the site open
 //   POST /api/slips/sync {env, positions} -> your open Kalshi positions (read on your device with your key, including ones
 //                                bought in the Kalshi app), kept as tickets here; returns the synced tickets no longer open
+//   POST /api/slips {outside: {book, dec, payout, sgp}, stake, legs} -> an outside ticket (a sportsbook slip read from a
+//                                screenshot on the person's device): tracked, graded, tailed and counted like any ticket;
+//                                its legs can be player props (graded from the box score) and its price is the book's own
+//   POST /api/slips/:id/legs/:i {res} -> settle one prop leg of your outside ticket by hand (one the box score can't grade)
 //   GET  /api/board              -> both leaderboards
 //   GET  /api/user/:username     -> anyone's numbers and slips (by username; emails are never shown)
 //   GET  /api/tickets/live       -> everyone's tickets still riding (upcoming or live), with who placed them and who's tailing
 //   GET  /api/tickets/past       -> everyone's settled tickets, newest first (?status=won|lost|push, ?before=<settled> for more)
 // Grading: every call first settles any leg whose game is over, from ESPN's final score.
-import { ROUTES, scoreboardUrl, liveBoard, ymd } from "../../src/routes.js";
+import { ROUTES, scoreboardUrl, summaryUrl, liveBoard, ymd } from "../../src/routes.js";
+import { parseFinal } from "../../src/postgame.js";
+import { OUT_BOOKS, PROP_STATS, gradeProp } from "../../src/ticket.js";
 import { gradeLeg, settleSlip, bettorStats, leaderboards, boardFun, readOdds, amToDec, decToAm, USERNAME_RE } from "../../src/bets.js";
 import { sportOfSeries, priceToAm, importKey, signHeaders, syncPayload, API_ROOT } from "../../src/kalshi.js";
 
@@ -70,6 +76,7 @@ async function init(env) {
   ]);
   try { await env.DB.prepare("ALTER TABLE slips ADD COLUMN kalshi TEXT").run(); } catch (_) { /* already there */ }
   try { await env.DB.prepare("ALTER TABLE slips ADD COLUMN tail TEXT").run(); } catch (_) { /* already there */ }
+  try { await env.DB.prepare("ALTER TABLE slips ADD COLUMN outside TEXT").run(); } catch (_) { /* already there */ }
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS sync_keys (email TEXT PRIMARY KEY, env TEXT NOT NULL, key_id TEXT NOT NULL, secret TEXT NOT NULL, created TEXT NOT NULL, synced TEXT, fails INTEGER NOT NULL DEFAULT 0, last_error TEXT)").run();
   await dedupeOnce(env);
   ready = true;
@@ -104,7 +111,7 @@ async function dedupeOnce(env) {
 }
 const setting = async (env, k) => (await env.DB.prepare("SELECT v FROM settings WHERE k=?").bind(k).first())?.v ?? null;
 const setSetting = (env, k, v) => env.DB.prepare("INSERT INTO settings (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v").bind(k, v).run();
-const rowToSlip = r => ({ id: r.id, created: r.created, stake: r.stake, odds: r.odds, status: r.status, profit: r.profit, settled: r.settled, legs: JSON.parse(r.legs), kalshi: r.kalshi ? JSON.parse(r.kalshi) : null, tail: r.tail || null });
+const rowToSlip = r => ({ id: r.id, created: r.created, stake: r.stake, odds: r.odds, status: r.status, profit: r.profit, settled: r.settled, legs: JSON.parse(r.legs), kalshi: r.kalshi ? JSON.parse(r.kalshi) : null, tail: r.tail || null, outside: r.outside ? JSON.parse(r.outside) : null });
 // someone else's slip: that it went through Kalshi, never their order or quote ids
 // (plus the market, side and size, so anyone can see what it would cash out for right now)
 function publicKalshi(k) {
@@ -135,6 +142,13 @@ async function gradePending(env, force = false) {
   await Promise.all([...kx.keys()].map(async k => { const [e, t] = k.split("|"); kx.set(k, await kalshiMarket(env, e, t)); }));
   const keys = [...want.keys()].slice(0, 40);
   await Promise.all(keys.map(async k => { const [sp, lg, d] = k.split("|"); try { want.set(k, new Map((await board(env, sp, lg, d)).map(r => [r.id, r]))); } catch (_) { /* next time */ } }));
+  // player props: the game's box score (summary route), once per game, when the game is over
+  const box = new Map();
+  for (const s of slips) for (const l of s.legs) if (!l.res && l.market === "prop" && Date.parse(l.date) < now && box.size < 20) {
+    const row = want.get(`${l.sport}|${l.league}|${ymd(new Date(l.date))}`)?.get(l.eventId);
+    if (row?.state === "post") box.set(`${l.sport}|${l.league}|${l.eventId}`, null);
+  }
+  await Promise.all([...box.keys()].map(async k => { const [sp, lg, id] = k.split("|"); try { const r = await fetch(espn(env, summaryUrl(sp, lg, id)), { headers: { "User-Agent": "bobbys-boardroom/1.0" } }); if (r.ok) box.set(k, parseFinal(await r.json(), sp)?.players || null); } catch (_) { /* next time */ } }));
   const writes = [];
   for (const s of slips) {
     let changed = false;
@@ -144,7 +158,7 @@ async function gradePending(env, force = false) {
       const rows = want.get(`${l.sport}|${l.league}|${ymd(new Date(l.date))}`);
       if (!rows) continue;
       const row = rows.get(l.eventId);
-      let res = row ? gradeLeg(l, row) : null;
+      let res = row ? (l.market === "prop" ? (row.state === "post" && box.get(`${l.sport}|${l.league}|${l.eventId}`) ? gradeProp(l, box.get(`${l.sport}|${l.league}|${l.eventId}`)) : null) : gradeLeg(l, row)) : null;
       if (!row && now - Date.parse(l.date) > 4 * 864e5) res = "P";                  // never played (moved or cancelled): void
       if (res) { l.res = res; if (row) l.final = { a: row.away.score, h: row.home.score, aw: !!row.away.win, hw: !!row.home.win }; changed = true; }
     }
@@ -166,8 +180,23 @@ function cleanKalshi(k) {
     combo: k.combo ? { market_ticker: str(k.combo.market_ticker), collection: str(k.combo.collection), rfq_id: str(k.combo.rfq_id), quote_id: str(k.combo.quote_id), price: numv(k.combo.price), contracts: numv(k.combo.contracts) } : null,
   };
 }
+// an outside ticket: which book, and its own price (payout / stake) when the screenshot shows it
+function cleanOutside(o) {
+  if (!o || typeof o !== "object") return null;
+  const book = OUT_BOOKS.includes(o.book) ? o.book : "Other", dec = Number(o.dec), payout = Number(o.payout);
+  return { book, dec: dec > 1.001 && dec < 100000 ? Math.round(dec * 10000) / 10000 : null, payout: payout > 0 && payout < 1e8 ? Math.round(payout * 100) / 100 : null, sgp: o.sgp === true, uploaded: new Date().toISOString() };
+}
+function cleanProp(p) {
+  if (!p || typeof p !== "object") return null;
+  const player = String(p.player || "").replace(/\s+/g, " ").trim().slice(0, 60), stat = PROP_STATS[p.stat] ? p.stat : null, side = ["over", "under", "yes", "no"].includes(p.side) ? p.side : null;
+  const line = p.line == null || p.line === "" ? null : Number(p.line);
+  if (player.length < 2 || !stat || !side || (line != null && !Number.isFinite(line))) return null;
+  if ((side === "over" || side === "under") && line == null && stat !== "other") return null;
+  return { player, stat, side, line };
+}
 async function placeSlip(env, email, body) {
   const stake = Math.round(Number(body?.stake) * 100) / 100;
+  const outside = cleanOutside(body?.outside);
   if (!(stake >= 0.01 && stake <= 1e6)) return bad("Enter a bet amount.");
   const legsIn = Array.isArray(body?.legs) ? body.legs.slice(0, 20) : [];
   if (!legsIn.length) return bad("Add at least one pick.");
@@ -175,8 +204,9 @@ async function placeSlip(env, email, body) {
   // a game already underway is only accepted when the slip was actually bought on Kalshi (filled orders, live prices)
   const kalshi = cleanKalshi(body?.kalshi), boughtOnKalshi = !!kalshi && (kalshi.orders.some(o => o.filled > 0) || !!kalshi.combo?.contracts);
   for (const x of legsIn) {
-    const odds = readOdds(x.odds);
-    if (odds == null) return bad(`Odds for "${x.pick || "a pick"}" should look like -110 or +150.`);
+    const odds = x.odds == null || x.odds === "" ? null : readOdds(x.odds);
+    // an outside ticket's legs can leave their odds blank (a same-game parlay is priced as one): the ticket's price is used
+    if (odds == null && !(outside?.dec && (x.odds == null || x.odds === ""))) return bad(`Odds for "${x.pick || "a pick"}" should look like -110 or +150.`);
     // a market picked straight from Kalshi (no scoreboard game behind it): only as a Kalshi purchase of that market
     if (x.market === "kalshi") {
       const ticker = String(x.ticker || "").slice(0, 120);
@@ -194,9 +224,11 @@ async function placeSlip(env, email, body) {
       continue;
     }
     if (!ROUTES[x.sport] || !ROUTES[x.sport].leagues.includes(x.league)) return bad(`Couldn't place "${x.pick}".`);
-    if (!["ml", "spread", "total", "draw"].includes(x.market)) return bad(`Couldn't read "${x.pick}".`);
-    const side = x.market === "total" ? (x.side === "over" || x.side === "under" ? x.side : null) : x.market === "draw" ? "draw" : (x.side === "away" || x.side === "home" ? x.side : null);
-    const line = x.market === "spread" || x.market === "total" ? Number(x.line) : null;
+    if (!["ml", "spread", "total", "draw"].includes(x.market) && !(outside && x.market === "prop")) return bad(`Couldn't read "${x.pick}".`);
+    const prop = x.market === "prop" ? cleanProp(x.prop) : null;
+    if (x.market === "prop" && !prop) return bad(`"${x.pick}": the player prop needs a player, a stat, over/under or yes/no, and a line.`);
+    const side = x.market === "prop" ? prop.side : x.market === "total" ? (x.side === "over" || x.side === "under" ? x.side : null) : x.market === "draw" ? "draw" : (x.side === "away" || x.side === "home" ? x.side : null);
+    const line = x.market === "spread" || x.market === "total" ? Number(x.line) : x.market === "prop" ? prop.line : null;
     if (!side || (line != null && !Number.isFinite(line))) return bad(`Couldn't read "${x.pick}".`);
     let rows;
     try { rows = await board(env, x.sport, x.league, ymd(new Date(x.date))); } catch (_) { return bad("Couldn't reach the scores routes to check the game. Try again.", 503); }
@@ -204,15 +236,17 @@ async function placeSlip(env, email, body) {
     if (!row) return bad(`Couldn't find the game for "${x.pick}".`);
     const pre = row.state === "pre" && Date.parse(row.date) > Date.now(), live = row.state === "in" || (row.state === "pre" && Date.parse(row.date) <= Date.now());
     if (row.state === "post") return bad(`"${x.pick}": that game is over.`);
-    if (!pre && !(live && boughtOnKalshi)) return bad(`"${x.pick}": that game has already started. Live games can be bet by sending the slip to Kalshi.`);
-    const k = `${row.id}|${x.market}|${side}`;
+    // an outside ticket was already placed at its book: one uploaded after its game started still counts (the group's rule)
+    if (!pre && !(live && (boughtOnKalshi || outside))) return bad(`"${x.pick}": that game has already started. Live games can be bet by sending the slip to Kalshi.`);
+    const k = `${row.id}|${x.market}|${side}${prop ? `|${prop.player}|${prop.stat}|${prop.line}` : ""}`;
     if (seen.has(k)) return bad(`"${x.pick}" is on the slip twice.`);
     seen.add(k);
     legs.push({ pick: String(x.pick || "").slice(0, 80), sport: x.sport, league: x.league, eventId: row.id, date: row.date, market: x.market, side, line,
-      odds, away: { name: row.away.name, abbr: row.away.abbr || "" }, home: { name: row.home.name, abbr: row.home.abbr || "" }, title: x.sport === "Tennis" || x.sport === "MMA" ? row.league : "", res: null, ...(pre ? {} : { live: true }) });
+      odds, away: { name: row.away.name, abbr: row.away.abbr || "" }, home: { name: row.home.name, abbr: row.home.abbr || "" }, title: x.sport === "Tennis" || x.sport === "MMA" ? row.league : "", res: null, ...(pre ? {} : { live: true, ...(outside ? { late: true } : {}) }), ...(prop ? { prop } : {}) });
   }
+  if (outside && !outside.dec && legs.some(l => l.odds == null)) return bad("Enter the ticket's payout (or each pick's odds) so it can be priced.");
   // a Kalshi combo is priced as one contract: its price is the slip's odds, not the legs multiplied
-  const dec = kalshi?.dec > 1 ? kalshi.dec : legs.reduce((a, l) => a * amToDec(l.odds), 1), odds = decToAm(dec);
+  const dec = kalshi?.dec > 1 ? kalshi.dec : outside?.dec ? outside.dec : legs.reduce((a, l) => a * amToDec(l.odds), 1), odds = decToAm(dec);
   // tailing someone: kept only if it's a real ticket that isn't yours (a tail of a tail credits the original)
   let tail = null;
   if (typeof body?.tail === "string" && body.tail.length <= 64) {
@@ -220,13 +254,13 @@ async function placeSlip(env, email, body) {
     if (t && t.email !== email) tail = t.tail || t.id;
   }
   const id = crypto.randomUUID(), created = new Date().toISOString();
-  await env.DB.prepare("INSERT INTO slips (id, email, created, stake, odds, status, profit, settled, legs, kalshi, tail) VALUES (?, ?, ?, ?, ?, 'pending', NULL, NULL, ?, ?, ?)").bind(id, email, created, stake, odds, JSON.stringify(legs), kalshi ? JSON.stringify(kalshi) : null, tail).run();
+  await env.DB.prepare("INSERT INTO slips (id, email, created, stake, odds, status, profit, settled, legs, kalshi, tail, outside) VALUES (?, ?, ?, ?, ?, 'pending', NULL, NULL, ?, ?, ?, ?)").bind(id, email, created, stake, odds, JSON.stringify(legs), kalshi ? JSON.stringify(kalshi) : null, tail, outside ? JSON.stringify(outside) : null).run();
   if (kalshi) {                                              // the sync imported this same bet a moment before it was saved here
     const mine = kKey(email, kalshi);
     const imp = (await env.DB.prepare("SELECT * FROM slips WHERE email=? AND status='pending' AND kalshi IS NOT NULL").bind(email).all()).results.map(rowToSlip).filter(r => r.kalshi.imported && kKey(email, r.kalshi) === mine);
     if (imp.length) await env.DB.batch(imp.map(r => env.DB.prepare("UPDATE slips SET status='dup' WHERE id=?").bind(r.id)));
   }
-  return json({ slip: { id, created, stake, odds, status: "pending", profit: null, settled: null, legs, kalshi, tail } });
+  return json({ slip: { id, created, stake, odds, status: "pending", profit: null, settled: null, legs, kalshi, tail, outside } });
 }
 
 // ---------- everyone's tickets: riding now, and settled ----------
@@ -508,11 +542,25 @@ export async function onRequest({ request, env, params, waitUntil }) {
     if (!r) return bad("Slip not found.", 404);
     const s = rowToSlip(r);
     if (s.kalshi) return bad("That slip was bought on Kalshi: cash it out instead.", 409);
-    if (s.status !== "pending" || s.legs.some(l => Date.parse(l.date) <= Date.now() || l.res || l.live || l.market === "kalshi")) return bad("A game on that slip has started (or it was bought live on Kalshi), so it stays.", 409);
+    // an outside ticket can be taken back within 15 minutes of uploading it (a misread screenshot), while nothing is settled
+    const fresh = s.outside && s.status === "pending" && !s.legs.some(l => l.res) && Date.now() - Date.parse(s.created) < 15 * 60e3;
+    if (!fresh && (s.status !== "pending" || s.legs.some(l => Date.parse(l.date) <= Date.now() || l.res || l.live || l.market === "kalshi"))) return bad("A game on that slip has started (or it was bought live on Kalshi), so it stays.", 409);
     await env.DB.prepare("DELETE FROM slips WHERE id=?").bind(s.id).run();
     return json({ ok: true });
   }
   if (what === "slips" && m === "POST" && path[1] && path[2] === "cashout") return cashOut(env, email, path[1], body);
+  if (what === "slips" && m === "POST" && path[1] && path[2] === "legs" && path[3] != null) {      // settle a prop by hand
+    const r = await env.DB.prepare("SELECT * FROM slips WHERE id=? AND email=?").bind(path[1], email).first();
+    if (!r) return bad("Slip not found.", 404);
+    const s = rowToSlip(r), i = Number(path[3]), l = s.legs[i], res = body?.res;
+    if (!s.outside || !l || l.market !== "prop" || !["W", "L", "P"].includes(res)) return bad("Only a player prop on your own outside ticket can be settled by hand.");
+    if (l.res) return bad("That pick is already settled.", 409);
+    if (Date.parse(l.date) > Date.now()) return bad("That game hasn't started.", 409);
+    l.res = res; l.manual = true;
+    const st = settleSlip(s);
+    await env.DB.prepare("UPDATE slips SET legs=?, status=?, profit=?, settled=? WHERE id=?").bind(JSON.stringify(s.legs), st.status, st.profit, st.status === "pending" ? null : new Date().toISOString(), s.id).run();
+    return json({ ok: true, status: st.status });
+  }
 
   if (m === "GET" && (what === "tickets" || what === "slips")) {
     const run = serverSyncAll(env).catch(() => {});

@@ -129,6 +129,18 @@ mem.clear();
   const lp = T.trackLoad().games[k].livePrac;
   check("live practice graded on the final at Kalshi's price", lp[0].res === "W" && Math.abs(lp[0].u - 1.5) < 1e-9 && lp[1].res === "L" && lp[1].u === -1, lp); }
 
+// outside tickets: a draft leg read off a screenshot finds its game on the board
+{ const soon = new Date(Date.now() + 3600e3).toISOString(), tm = (abbr, full, nick, loc) => ({ name: nick, full, abbr, nick, loc });
+  const rows = [{ sport: "NBA", league: "nba", id: "9", date: soon, state: "pre", away: tm("NYK", "New York Knicks", "Knicks", "New York"), home: tm("MIA", "Miami Heat", "Heat", "Miami") },
+    { sport: "NFL", league: "nfl", id: "7", date: soon, state: "pre", away: tm("BUF", "Buffalo Bills", "Bills", "Buffalo"), home: tm("KC", "Kansas City Chiefs", "Chiefs", "Kansas City") }];
+  const a = E.matchOutsideLeg({ kind: "prop", matchup: "New York Knicks @ Miami Heat", prop: { player: "Jalen Brunson", stat: "points", side: "over", line: 27.5 } }, rows);
+  check("outside: a prop finds its game from the ticket's game line", a && a.eventId === "9" && a.market === "prop" && a.prop.line === 27.5, a);
+  const b = E.matchOutsideLeg({ kind: "team", text: "Kansas City Chiefs -3.5", matchup: "Buffalo Bills @ Kansas City Chiefs" }, rows);
+  check("outside: a spread finds its game and side", b && b.eventId === "7" && b.market === "spread" && b.side === "home" && b.line === -3.5, b);
+  const c = E.matchOutsideLeg({ kind: "team", text: "Buffalo Bills / Kansas City Chiefs Over 47.5", matchup: "Buffalo Bills @ Kansas City Chiefs" }, rows);
+  check("outside: a game total", c && c.eventId === "7" && c.market === "total" && c.side === "over" && c.line === 47.5, c);
+  check("outside: nothing on the board = no match", E.matchOutsideLeg({ kind: "team", text: "Dallas Cowboys ML" }, rows) === null); }
+
 // the slate uses v7 everywhere (static check of the wiring)
 const app = readFileSync(join(root, "src/boardroom.jsx"), "utf8");
 check("rankSlate prices every bet with v7 and picks by the gap", /Object\.assign\(b, v7Gap\(b, r, sport\)\)/.test(app) && /r\.practice = prac\[0\]/.test(app));

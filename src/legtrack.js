@@ -1,6 +1,7 @@
 // Live progress for each leg on a ticket: player props from the game's box score (Dalton Kincaid 14 of 20 receiving
 // yards), totals from the score, spreads and moneylines as covering / not. Pure functions: the page feeds in the
 // scoreboard rows and box scores it already pulls.
+import { statValue, PROP_STATS } from "./ticket.js";
 
 const norm = s => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9 ]/g, " ").replace(/\b(jr|sr|ii|iii|iv)\b/g, "").replace(/\s+/g, " ").trim();
 const num = v => { const x = parseFloat(String(v ?? "").replace(/[^\d.-]/g, "")); return Number.isFinite(x) ? x : 0; };
@@ -106,6 +107,15 @@ export function statFrom(F, cols, player) {
 // win: true = winning right now, false = losing, null = still building (a prop or an over on its way)
 export function legProgress(leg, row, F) {
   if (!row || (row.state !== "in" && row.state !== "post")) return null;
+  if (leg?.market === "prop") {                                 // an outside ticket's player prop: its stat from the box score
+    const pp = leg.prop || {}; if (!F || !pp.stat || PROP_STATS[pp.stat]?.manual) return null;
+    const sv = statValue(leg.sport, pp.stat, F.players, pp.player); if (!sv.found || sv.value == null) return null;
+    const yes = PROP_STATS[pp.stat].yes && pp.line == null, target = yes ? 1 : Number(pp.line);
+    if (!Number.isFinite(target)) return null;
+    if (pp.side === "under" || pp.side === "no") { const ok = yes ? sv.value < 1 : sv.value < target; return { kind: "count", value: sv.value, target, unit: "", under: true, ok, done: false, win: ok, text: ok ? `${sv.value} so far, under ${target}` : `${sv.value}, over ${target}` }; }
+    const done = yes ? sv.value >= 1 : sv.value > target;
+    return { kind: "count", value: sv.value, target: yes ? 1 : target, unit: "", done, win: done ? true : null };
+  }
   const p = propOf(leg);
   if (p) {
     if (!F) return null;

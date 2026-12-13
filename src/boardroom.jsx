@@ -3,6 +3,7 @@ import { liveFeed, situationOf, drivePoints, liveExtras } from "./livetrack.js";
 import { parseFinal, finalRundown, algoReview, teamStatRows, colOrder, groupTitle } from "./postgame.js";
 import { UP, HARD, SOFT, PAIRS, SURRENDER, KEY, bookCall } from "./book.js";
 import { propOf, gameFor, legProgress, kalshiGameLeg } from "./legtrack.js";
+import { parseTicket, OUT_BOOKS, statsFor, STAT_NAME, PROP_STATS } from "./ticket.js";
 import { fitPower, marketScores, dcTau, applyKeyNumbers, logitPool, devigPower } from "./power.js";
 import { parseTennis, parseUFC, eloP, tennisOutlook, rateFor, servePoints, tennisLive, readSets, tourOf, h2hShard, parseSetScores, fitServe, tennisSim, overProb, coverProb, TOUR_GAMES } from "./ratings.js";
 import { athleteCareerUrl, withCareer } from "./routes.js";
@@ -2812,7 +2813,7 @@ async function fetchFinals(sport, games) {
   return n;
 }
 // The background tracker (scripts/track.mjs, run by the GitHub data job) drives these. The page never logs or grades.
-export const engine = { algoCallV7, callLines, V7, pickBarV7, v7Gap, v7Fair, calP, fitPlatt, gradeV7, runSimulations, priceGame, liveState, LEAGUE, learnFrom, buildPlan, fetchMatchup, driverLine, poolSide, powerLeague, RESULTS, _powerFits, startBlend, makeBet, reportCard, candidates, pickBar, fairPrices, V5, V4_KEEP, techAnswers, voteBet, shopKalshi, kalshiAsk, kalshiOdds, blendPrior, blendWeights, setKalshiBook, eloFor, RESULTS_: () => RESULTS, livePrice, liveBase, LIVE_EDGE, kalshi401 };   // for the tests
+export const engine = { matchOutsideLeg, algoCallV7, callLines, V7, pickBarV7, v7Gap, v7Fair, calP, fitPlatt, gradeV7, runSimulations, priceGame, liveState, LEAGUE, learnFrom, buildPlan, fetchMatchup, driverLine, poolSide, powerLeague, RESULTS, _powerFits, startBlend, makeBet, reportCard, candidates, pickBar, fairPrices, V5, V4_KEEP, techAnswers, voteBet, shopKalshi, kalshiAsk, kalshiOdds, blendPrior, blendWeights, setKalshiBook, eloFor, RESULTS_: () => RESULTS, livePrice, liveBase, LIVE_EDGE, kalshi401 };   // for the tests
 export const tracker = { trackLive, regradeDraws, clvOf, closeChance, clvStats, kellyUnits, entryOf, snapRecord, booksMarket, KELLY, CLV_MIN, pickBar, candidates, makeBet, setLearned: (sp, x) => { LEARNED[sp] = x; }, BOOKS_SET: (sp, g) => { BOOKS[sp] = g; }, fetchSlate, rankSlate, trackSlate, fetchIndiv, trackIndiv, fetchFinals, trackLoad, trackSave, refreshLearned, trackStats, startedET, isIndiv, isField, SPORT_KEYS, TRACK_LS,
   reconstructCall, trackKey, trackUpsert, trackGrade, board, leaguesOn, indivFinal, etISO, LEAGUE, setKalshiBook };
 // <<< SLATE ENGINE
@@ -5430,7 +5431,7 @@ function NewSlip({ onPlaced, kal, onTools, seed = null, onUnseed }) {
   const Box = seed ? TailBox : Panel;
   return <Box title={seed ? `TAIL ${seed.from.toUpperCase()}` : "NEW SLIP"} right={seed ? null : board ? `${rows.filter(r => r.state === "pre").length} games open` : "loading games…"} onClose={onUnseed}>
     {seed && <div style={{ fontSize: 12, color: T.ink, lineHeight: 1.55, marginBottom: 12 }}>
-        {seed.legs.length ? <>The picks are loaded{toK ? " at Kalshi's prices." : " at their odds. Change the odds to the price you're getting."}{seed.left ? ` ${seed.left} pick${seed.left > 1 ? "s are" : " is"} already decided, so ${seed.left > 1 ? "they were" : "it was"} left off.` : ""}{liveSeeded && !toK ? (kal ? " Some of these games are live: switch Send to Kalshi on to bet them live." : " Some of these games are live: connect Kalshi in Tools → Kalshi to bet them live.") : ""}</> : "Every pick on that ticket is already decided, so there's nothing left to tail."}
+        {seed.legs.length ? <>The picks are loaded{toK ? " at Kalshi's prices." : " at their odds. Change the odds to the price you're getting."}{seed.left ? ` ${seed.left} pick${seed.left > 1 ? "s are" : " is"} already decided, so ${seed.left > 1 ? "they were" : "it was"} left off.` : ""}{seed.props ? ` ${seed.props} player prop${seed.props > 1 ? "s" : ""} from their book can't be placed here, so ${seed.props > 1 ? "they were" : "it was"} left off.` : ""}{liveSeeded && !toK ? (kal ? " Some of these games are live: switch Send to Kalshi on to bet them live." : " Some of these games are live: connect Kalshi in Tools → Kalshi to bet them live.") : ""}</> : "Every pick on that ticket is already decided, so there's nothing left to tail."}
     </div>}
     {!seed && <div style={{ fontSize: 11, color: T.dim, lineHeight: 1.6, marginBottom: 12 }}>One pick per line: <span style={{ color: T.ink }}>Real Madrid ML</span>, <span style={{ color: T.ink }}>Lakers -3.5</span>, <span style={{ color: T.ink }}>Chiefs/Bills over 47.5</span>, <span style={{ color: T.ink }}>Arsenal draw</span>. Odds on the right. Two or more lines make a parlay. Games already underway can be bet live when the slip goes to Kalshi.</div>}
     {!kal && onTools && <button onClick={onTools} style={{ display: "block", width: "100%", marginBottom: 12, padding: "9px 12px", border: `1px dashed ${T.line}`, background: "none", color: T.dim, fontFamily: F.m, fontSize: 11, textAlign: "left", cursor: "pointer", lineHeight: 1.5 }}>Want slips sent to your Kalshi account? Connect it in <span style={{ color: T.chrome, textDecoration: "underline" }}>Tools → Kalshi</span>.</button>}
@@ -5971,6 +5972,115 @@ function PickMatch({ x, onChoose, fmt = "am", toK = false }) {
 }
 
 // ---------- a bettor's page: numbers, then every slip ----------
+// ---------- an outside ticket: a sportsbook slip (FanDuel, DraftKings...) from a screenshot ----------
+// The screenshot is read on this device (Tesseract text recognition, loaded on first use; the picture never leaves the
+// phone), turned into a draft (src/ticket.js), and every leg is checked against the board before it's saved. It then
+// tracks, grades and can be tailed like any ticket; player props grade from the box score.
+let _tess = null;
+const loadTesseract = () => _tess || (_tess = new Promise((ok, no) => {
+  if (window.Tesseract) return ok(window.Tesseract);
+  const sc = document.createElement("script"); sc.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"; sc.async = true;
+  sc.onload = () => (window.Tesseract ? ok(window.Tesseract) : no(new Error("The text reader didn't load.")));
+  sc.onerror = () => { _tess = null; no(new Error("Couldn't load the text reader. Check the connection and try again.")); };
+  document.head.appendChild(sc);
+}));
+// dark-mode screenshots read far better inverted, and small ones upscaled: black text on white, about 1400px wide
+async function prepShot(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error("That file isn't a picture this browser can read.")); i.src = url; });
+    const k = Math.min(3, Math.max(1, 1400 / img.naturalWidth)), w = Math.round(img.naturalWidth * k), h = Math.round(img.naturalHeight * k);
+    const c = document.createElement("canvas"); c.width = w; c.height = h; const x = c.getContext("2d"); x.drawImage(img, 0, 0, w, h);
+    const d = x.getImageData(0, 0, w, h), px = d.data; let sum = 0;
+    for (let i = 0; i < px.length; i += 4) { const g = 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2]; px[i] = px[i + 1] = px[i + 2] = g; sum += g; }
+    if (sum / (px.length / 4) < 128) for (let i = 0; i < px.length; i += 4) px[i] = px[i + 1] = px[i + 2] = 255 - px[i];
+    x.putImageData(d, 0, 0);
+    return c;
+  } finally { URL.revokeObjectURL(url); }
+}
+// a draft leg -> the board's game and bet (null until it matches)
+function matchOutsideLeg(L, rows) {
+  if (!rows?.length) return null;
+  const gameOf = q => { const r = q ? resolvePick({ market: "total", side: "over", line: 1, q: String(q).toLowerCase().replace(/\s(@|vs\.?|v\.?|at)\s/, " / ") }, rows) : null; return r?.leg || null; };
+  if (L.kind === "prop") { const g = gameOf(L.game || L.matchup); return g ? { ...g, market: "prop", side: L.prop.side, line: L.prop.line == null || L.prop.line === "" ? null : Number(L.prop.line), prop: { ...L.prop, line: L.prop.line == null || L.prop.line === "" ? null : Number(L.prop.line) } } : null; }
+  const r = resolvePick(parsePick(L.text), rows); if (!r.leg) return null;
+  const all = [r.leg, ...(r.others || [])].filter(x => !x.kalshi), g = L.matchup ? gameOf(L.matchup) : null;
+  return (g && all.find(x => String(x.eventId) === String(g.eventId) && x.sport === g.sport)) || all[0];
+}
+function OutsideTicket({ onSaved }) {
+  const [open, setOpen] = useState(false), [stage, setStage] = useState(null), [err, setErr] = useState(null), [busy, setBusy] = useState(false);
+  const [t, setT] = useState(null), [rows, setRows] = useState(null), [rawText, setRawText] = useState("");
+  useEffect(() => { if (open && !rows) loadBetRows().then(b => setRows(b.rows || [])).catch(() => setRows([])); }, [open]);
+  const read = async file => {
+    setErr(null); setT(null); setStage("Getting the text reader…");
+    try {
+      const [T0, cv] = await Promise.all([loadTesseract(), prepShot(file)]);
+      setStage("Reading the ticket…");
+      const res = await T0.recognize(cv, "eng", { logger: m => m.status === "recognizing text" && setStage(`Reading the ticket… ${Math.round((m.progress || 0) * 100)}%`) });
+      const text = res?.data?.text || ""; setRawText(text);
+      const d = parseTicket(text);
+      setT({ book: d.book, stake: d.stake != null ? String(d.stake) : "", payout: d.payout != null ? String(d.payout) : "", sgp: d.sgp, legs: d.legs.length ? d.legs.map((l, i) => ({ id: i + 1, ...l, game: l.matchup || "", odds: l.odds != null ? fmtAm(l.odds) : "" })) : [{ id: 1, kind: "team", text: "", odds: "" }] });
+      setStage(d.legs.length ? null : "Couldn't find the picks on it: type them in below.");
+    } catch (e) { setErr(e.message || String(e)); setStage(null); }
+  };
+  const legs = t ? t.legs.map(L => ({ L, m: matchOutsideLeg(L, rows) })) : [];
+  const setLeg = (id, f) => setT(x => ({ ...x, legs: x.legs.map(l => (l.id === id ? { ...l, ...f } : l)) }));
+  const stakeN = Number(t?.stake), payN = Number(t?.payout);
+  const dec = stakeN > 0 && payN > stakeN ? payN / stakeN : null;
+  const ready = t && stakeN > 0 && legs.length && legs.every(x => x.m && (dec || readOdds(x.L.odds) != null) && (x.L.kind !== "prop" || (x.L.prop.player && x.L.prop.stat && (x.L.prop.line !== "" && x.L.prop.line != null || PROP_STATS[x.L.prop.stat]?.yes || x.L.prop.stat === "other"))));
+  const save = async () => {
+    setBusy(true); setErr(null);
+    try {
+      const body = { stake: stakeN, outside: { book: t.book, dec, payout: payN || null, sgp: !!t.sgp }, legs: legs.map(({ L, m }) => ({ pick: L.kind === "prop" ? `${L.prop.player} ${L.prop.stat}` : L.text, sport: m.sport, league: m.league, eventId: m.eventId, date: m.date, market: m.market, side: m.side, line: m.line, odds: L.odds ? readOdds(L.odds) : "", ...(m.prop ? { prop: m.prop } : {}) })) };
+      await api("POST", "slips", body);
+      setT(null); setOpen(false); setRawText(""); onSaved && onSaved(`${t.book} ticket added: it's tracked, graded and tailable like any other.`);
+    } catch (e) { setErr(e.message); } finally { setBusy(false); }
+  };
+  const small = { ...fieldStyle(), padding: "8px 9px", fontSize: 13 };
+  if (!open) return <button onClick={() => setOpen(true)} style={{ ...btnStyle(), marginTop: 14, width: "100%", borderColor: NEON.gold, color: NEON.gold, background: "rgba(255,194,38,.08)" }}>＋ ADD AN OUTSIDE TICKET (SCREENSHOT)</button>;
+  return <Panel title="OUTSIDE TICKET" right={<button onClick={() => { setOpen(false); setT(null); setErr(null); setStage(null); }} style={{ background: "none", border: `1px solid ${T.line}`, color: T.dim, fontFamily: F.m, fontSize: 11, padding: "4px 9px", cursor: "pointer" }}>close</button>} color={NEON.gold}>
+    <div style={{ fontSize: 12, color: T.dim, lineHeight: 1.6 }}>A ticket from FanDuel, DraftKings or any book: upload the screenshot, check each pick, save. It's read on this phone (the picture isn't uploaded), and then it tracks, grades and can be tailed like a Kalshi ticket.</div>
+    <label style={{ display: "block", marginTop: 10, padding: "12px", border: `1px dashed ${NEON.gold}88`, textAlign: "center", cursor: "pointer", fontFamily: F.d, fontSize: 11, letterSpacing: 1.5, color: NEON.gold }}>
+      {t ? "READ ANOTHER SCREENSHOT" : "CHOOSE THE SCREENSHOT"}
+      <input type="file" accept="image/*" onChange={e => { const f = e.target.files?.[0]; if (f) read(f); e.target.value = ""; }} style={{ display: "none" }}/>
+    </label>
+    {!t && <button onClick={() => setT({ book: "FanDuel", stake: "", payout: "", sgp: false, legs: [{ id: 1, kind: "team", text: "", odds: "" }] })} style={{ ...btnStyle(), marginTop: 8, width: "100%" }}>OR TYPE IT IN</button>}
+    {stage && <div style={{ marginTop: 10, fontSize: 12, color: T.chrome }}>{stage}</div>}
+    {err && <div style={{ marginTop: 10, fontSize: 12, color: "#FF8095", overflowWrap: "anywhere" }}>{err}</div>}
+    {t && <div style={{ marginTop: 12 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,130px),1fr))", gap: 8 }}>
+        <label style={{ fontSize: 10, color: T.faint, letterSpacing: 1 }}>BOOK<select value={t.book} onChange={e => setT({ ...t, book: e.target.value })} style={{ ...small, marginTop: 3 }}>{OUT_BOOKS.map(b => <option key={b}>{b}</option>)}</select></label>
+        <label style={{ fontSize: 10, color: T.faint, letterSpacing: 1 }}>BET ($)<input inputMode="decimal" value={t.stake} onChange={e => setT({ ...t, stake: e.target.value })} placeholder="10.00" style={{ ...small, marginTop: 3 }}/></label>
+        <label style={{ fontSize: 10, color: T.faint, letterSpacing: 1 }}>TOTAL PAYOUT ($)<input inputMode="decimal" value={t.payout} onChange={e => setT({ ...t, payout: e.target.value })} placeholder="stake + winnings" style={{ ...small, marginTop: 3 }}/></label>
+      </div>
+      <label style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 8, fontSize: 12, color: T.dim }}><input type="checkbox" checked={!!t.sgp} onChange={e => setT({ ...t, sgp: e.target.checked })}/> Same-game parlay (priced by the payout, not the legs)</label>
+      {dec && <div style={{ fontSize: 11, color: T.faint, marginTop: 4 }}>Ticket price {fmtAm(dec >= 2 ? Math.round((dec - 1) * 100) : Math.round(-100 / (dec - 1)))} from the payout.</div>}
+      {legs.map(({ L, m }, i) => <div key={L.id} style={{ marginTop: 10, padding: "10px", border: `1px solid ${m ? T.line : NEON.red + "88"}`, background: "rgba(9,2,17,.45)" }}>
+        <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto auto", gap: 6, alignItems: "center" }}>
+          <span style={{ fontSize: 10, color: T.faint, letterSpacing: 1 }}>PICK {i + 1}</span>
+          <select aria-label="kind of pick" value={L.kind} onChange={e => setLeg(L.id, e.target.value === "prop" ? { kind: "prop", prop: L.prop || { player: "", stat: "points", side: "over", line: "" }, game: L.game || L.matchup || "" } : { kind: "team" })} style={{ ...small, width: "auto", padding: "4px 6px", fontSize: 11 }}><option value="team">Game line</option><option value="prop">Player prop</option></select>
+          <button aria-label="remove pick" onClick={() => setT({ ...t, legs: t.legs.filter(x => x.id !== L.id) })} style={{ background: "none", border: `1px solid ${T.line}`, color: T.dim, fontSize: 11, padding: "4px 8px", cursor: "pointer" }}>✕</button>
+        </div>
+        {L.kind === "team" ? <input aria-label="the pick" value={L.text} onChange={e => setLeg(L.id, { text: e.target.value })} placeholder="Chiefs -3.5 · Lakers ML · Bills/Chiefs over 47.5" style={{ ...small, marginTop: 6 }}/>
+          : <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,120px),1fr))", gap: 6, marginTop: 6 }}>
+            <input aria-label="the game" value={L.game || ""} onChange={e => setLeg(L.id, { game: e.target.value })} placeholder="the game: Knicks @ Heat" style={{ ...small, gridColumn: "1 / -1" }}/>
+            <input aria-label="player" value={L.prop.player} onChange={e => setLeg(L.id, { prop: { ...L.prop, player: e.target.value } })} placeholder="player" style={small}/>
+            <select aria-label="stat" value={L.prop.stat} onChange={e => setLeg(L.id, { prop: { ...L.prop, stat: e.target.value, side: PROP_STATS[e.target.value]?.yes ? "yes" : (L.prop.side === "yes" || L.prop.side === "no" ? "over" : L.prop.side) } })} style={small}>{(m ? statsFor(m.sport) : Object.keys(STAT_NAME)).map(k => <option key={k} value={k}>{STAT_NAME[k]}</option>)}</select>
+            <select aria-label="over or under" value={L.prop.side} onChange={e => setLeg(L.id, { prop: { ...L.prop, side: e.target.value } })} style={small}>{(PROP_STATS[L.prop.stat]?.yes || L.prop.stat === "other" ? ["yes", "no", "over", "under"] : ["over", "under"]).map(x => <option key={x} value={x}>{x}</option>)}</select>
+            <input aria-label="line" inputMode="decimal" value={L.prop.line ?? ""} onChange={e => setLeg(L.id, { prop: { ...L.prop, line: e.target.value } })} placeholder={PROP_STATS[L.prop.stat]?.yes ? "line (none = 1+)" : "line"} style={small}/>
+          </div>}
+        <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) 92px", gap: 6, marginTop: 6, alignItems: "center" }}>
+          <span style={{ fontSize: 11, color: m ? NEON.green : "#FF8095", overflowWrap: "anywhere" }}>{m ? `✓ ${legLabel(m)} · ${m.away?.name || ""} @ ${m.home?.name || ""}${m.state && m.state !== "pre" ? " · started" : ""}` : rows ? (L.kind === "prop" ? "Type the game (teams) so it can be found on the board." : "Not found on today's board: check the team and the line.") : "Loading the board…"}</span>
+          <input aria-label="odds" value={L.odds} onChange={e => setLeg(L.id, { odds: e.target.value })} placeholder={dec ? "odds (opt.)" : "odds"} style={{ ...small, textAlign: "right" }}/>
+        </div>
+      </div>)}
+      <button onClick={() => setT({ ...t, legs: [...t.legs, { id: Math.max(0, ...t.legs.map(l => l.id)) + 1, kind: "team", text: "", odds: "" }] })} style={{ ...btnStyle(), marginTop: 10, width: "100%" }}>＋ ANOTHER PICK</button>
+      <button onClick={save} disabled={!ready || busy} style={{ ...btnStyle(!!ready && !busy), marginTop: 10, width: "100%", padding: "12px" }}>{busy ? "SAVING…" : ready ? "SAVE THE TICKET" : "CHECK EACH PICK ABOVE"}</button>
+      <div style={{ fontSize: 10.5, color: T.faint, marginTop: 6, lineHeight: 1.5 }}>A ticket saved after its game started still counts. Player props grade from the box score; one it can't read (a double-double, a first scorer) you settle yourself on the ticket. You can take a ticket back for 15 minutes after saving it.</div>
+      {rawText && <details style={{ marginTop: 8 }}><summary style={{ fontSize: 11, color: T.dim, cursor: "pointer" }}>What the reader saw</summary><pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontSize: 11, color: T.faint, margin: "6px 0 0" }}>{rawText}</pre></details>}
+    </div>}
+  </Panel>;
+}
 function Bettor({ path, mine = false, onChange, onBackBoard, backLabel = "LEADERBOARD", username, onRenamed, kal = null, onCashed }) {
   const [d, setD] = useState(null), [err, setErr] = useState(null), [rename, setRename] = useState(false);
   const load = () => api("GET", path).then(setD).catch(e => setErr(e.message));
@@ -5988,9 +6098,10 @@ function Bettor({ path, mine = false, onChange, onBackBoard, backLabel = "LEADER
         {Object.entries(s.bySport).map(([sp, b]) => <span key={sp} style={{ padding: "4px 8px", border: `1px solid ${T.line}`, fontSize: 11, color: T.dim, whiteSpace: "nowrap" }}>{SPORT_CFG[sp]?.label || sp} <b style={{ color: T.ink }}>{b.W}-{b.L}</b> <span style={{ color: b.net >= 0 ? NEON.green : NEON.red }}>{sCash(b.net)}</span></span>)}
       </div>}
     </Panel>
+    {mine && <OutsideTicket onSaved={m => { load(); onChange && onChange(); onCashed && onCashed(m); }}/>}
     <Panel title={mine ? "MY SLIPS" : "SLIPS"} right={`${d.slips.length} total`}>
       {!d.slips.length && <div style={{ fontSize: 12, color: T.dim }}>{mine ? "No slips yet. Add one on NEW SLIP." : "No slips yet."}</div>}
-      {d.slips.map(sl => <SlipCard key={sl.id} sl={sl} canTakeBack={mine} track={mine && isLiveNow(sl) ? track : null} gameOfLeg={mine ? gameOf : null} foot={mine && sl.status === "pending" && sl.kalshi ? <CashOut sl={sl} kal={kal} onCashed={m => { onCashed && onCashed(m); load(); onChange && onChange(); }}/> : null} onTakeBack={async () => { try { await api("DELETE", `slips/${sl.id}`); load(); onChange && onChange(); } catch (e) { setErr(e.message); } }}/>)}
+      {d.slips.map(sl => <SlipCard key={sl.id} sl={sl} canTakeBack={mine} track={mine && isLiveNow(sl) ? track : null} gameOfLeg={mine ? gameOf : null} onSettle={mine && sl.outside ? async (i, res) => { try { await api("POST", `slips/${sl.id}/legs/${i}`, { res }); load(); onChange && onChange(); } catch (e) { setErr(e.message); } } : null} foot={mine && sl.status === "pending" && sl.kalshi ? <CashOut sl={sl} kal={kal} onCashed={m => { onCashed && onCashed(m); load(); onChange && onChange(); }}/> : null} onTakeBack={async () => { try { await api("DELETE", `slips/${sl.id}`); load(); onChange && onChange(); } catch (e) { setErr(e.message); } }}/>)}
     </Panel>
   </>;
 }
@@ -6005,8 +6116,9 @@ function StatGrid({ s }) {
     </div>)}
   </div>;
 }
-function SlipCard({ sl, canTakeBack, onTakeBack, top = null, liveRows = null, foot = null, track = null, gameOfLeg = null }) {
-  const c = STATUS_C[sl.status], open = sl.status === "pending" && sl.legs.every(l => !l.res && Date.parse(l.date) > Date.now());
+function SlipCard({ sl, canTakeBack, onTakeBack, top = null, liveRows = null, foot = null, track = null, gameOfLeg = null, onSettle = null }) {
+  const c = STATUS_C[sl.status], open = sl.status === "pending" && (sl.legs.every(l => !l.res && Date.parse(l.date) > Date.now()) || (sl.outside && !sl.legs.some(l => l.res) && Date.now() - Date.parse(sl.created) < 15 * 60e3));
+  const handSettle = l => onSettle && sl.status === "pending" && l.market === "prop" && !l.res && Date.parse(l.date) < Date.now() && (PROP_STATS[l.prop?.stat]?.manual || Date.now() - Date.parse(l.date) > 5 * 3600e3);
   const mark = r => (r === "W" ? ["✓", NEON.green] : r === "L" ? ["✗", NEON.red] : r === "P" ? ["P", T.dim] : ["•", T.faint]);
   const liveLeg = l => { const r = l.res ? null : gameOfLeg ? gameOfLeg(l) : liveRows ? liveRows.get(`${l.sport}|${l.eventId}`) : null; return r && r.state === "in" ? r : null; };
   const isLive = sl.status === "pending" && sl.legs.some(l => liveLeg(l) || l.res || Date.parse(l.date) <= Date.now());
@@ -6014,7 +6126,7 @@ function SlipCard({ sl, canTakeBack, onTakeBack, top = null, liveRows = null, fo
     {top}
     <div style={{ display: "grid", gridTemplateColumns: "auto minmax(0,1fr) auto", gap: 10, alignItems: "baseline" }}>
       <span style={{ fontFamily: F.d, fontSize: 11, letterSpacing: 1.5, color: isLive ? NEON.red : c, whiteSpace: "nowrap" }}>{isLive ? <><span style={{ animation: "blink 1.6s infinite" }}>●</span> LIVE</> : sl.status === "cashed" ? "CASHED OUT" : sl.status.toUpperCase()}</span>
-      <span style={{ minWidth: 0, overflowWrap: "anywhere", fontSize: 11, color: T.dim }}>{sl.legs.length > 1 ? `${sl.legs.length}-leg parlay` : "straight"} · {new Date(sl.created).toLocaleDateString("en-US", { timeZone: "America/New_York", month: "short", day: "numeric" })}{sl.kalshi ? <span style={{ color: NEON.teal }}> · KALSHI{sl.kalshi.env === "demo" ? " DEMO" : ""}{sl.kalshi.imported ? " APP" : ""}</span> : null}</span>
+      <span style={{ minWidth: 0, overflowWrap: "anywhere", fontSize: 11, color: T.dim }}>{sl.legs.length > 1 ? `${sl.legs.length}-leg parlay` : "straight"} · {new Date(sl.created).toLocaleDateString("en-US", { timeZone: "America/New_York", month: "short", day: "numeric" })}{sl.kalshi ? <span style={{ color: NEON.teal }}> · KALSHI{sl.kalshi.env === "demo" ? " DEMO" : ""}{sl.kalshi.imported ? " APP" : ""}</span> : null}{sl.outside ? <span style={{ color: NEON.gold }}> · {String(sl.outside.book || "OUTSIDE").toUpperCase()}{sl.outside.sgp ? " SGP" : ""}{sl.legs.some(l => l.late) ? " · added after start" : ""}</span> : null}</span>
       <span style={{ fontFamily: F.d, fontSize: 13, color: "#fff", whiteSpace: "nowrap" }}>{oddsAs(sl.odds, oddsPref())}</span>
     </div>
     <div style={{ marginTop: 8 }}>
@@ -6022,6 +6134,7 @@ function SlipCard({ sl, canTakeBack, onTakeBack, top = null, liveRows = null, fo
         <span style={{ color: mc, fontWeight: 700 }}>{m}</span>
         <div style={{ minWidth: 0 }}>
           <div style={{ fontSize: 12, color: T.ink, overflowWrap: "anywhere" }}>{legLabel(l)}</div>
+          {handSettle(l) && <div style={{ display: "flex", gap: 6, marginTop: 4, flexWrap: "wrap", alignItems: "center" }}><span style={{ fontSize: 10, color: T.faint }}>settle it:</span>{[["W", "won", NEON.green], ["L", "lost", NEON.red], ["P", "void", T.dim]].map(([r, t2, cc]) => <button key={r} onClick={() => onSettle(i, r)} style={{ background: "none", border: `1px solid ${cc}88`, color: cc, fontFamily: F.m, fontSize: 10, padding: "3px 8px", cursor: "pointer" }}>{t2}</button>)}</div>}
           {pg && <LegBar p={pg} res={l.res}/>}
           {(r => r ? <div style={{ fontSize: 10, color: liveC, overflowWrap: "anywhere", marginTop: 1 }}>LIVE · {r.sport === "Tennis" || r.sport === "MMA" ? `${r.away.name} ${r.away.score || ""} · ${r.home.name} ${r.home.score || ""}` : `${r.away.abbr || r.away.name} ${r.away.score}-${r.home.score} ${r.home.abbr || r.home.name}`}{r.detail ? ` · ${r.detail}` : ""}</div>
             : <div style={{ fontSize: 10, color: T.faint, overflowWrap: "anywhere", marginTop: 1 }}>{shortGame(l)}{l.final && l.sport !== "Tennis" && l.sport !== "MMA" ? ` · final ${l.final.a}-${l.final.h}` : l.res ? "" : ` · ${whenTxt(l.date)}`}</div>)(liveLeg(l))}
@@ -6245,7 +6358,7 @@ function useLegTrack(slips, on) {
         if (!alive) return;
         setScores(new Map(b.rows.map(r => [`${r.sport}|${r.id}`, r])));
         const games = new Map();
-        for (const t of ref.current || []) for (const l of t.legs || []) { const p = !l.res && propOf(l), r = p && gameFor(b.rows, p.sport, p.teams); if (r && (r.state === "in" || r.state === "post")) games.set(`${r.sport}|${r.id}`, r); }
+        for (const t of ref.current || []) for (const l of t.legs || []) { const p = !l.res && propOf(l), r = p ? gameFor(b.rows, p.sport, p.teams) : !l.res && l.market === "prop" ? b.rows.find(x => x.sport === l.sport && String(x.id) === String(l.eventId)) : null; if (r && (r.state === "in" || r.state === "post")) games.set(`${r.sport}|${r.id}`, r); }
         const got = await Promise.all([...games.values()].map(r => getJSON(summaryUrl(r.sport, r.league, r.id)).then(j => [`${r.sport}|${r.id}`, parseFinal(j, r.sport)]).catch(() => null)));
         if (alive && got.some(Boolean)) setBoxes(m => { const n = new Map(m); for (const x of got) if (x) n.set(x[0], x[1]); return n; });
       } catch (_) { /* next pass */ }
@@ -6257,7 +6370,7 @@ function useLegTrack(slips, on) {
   const rowsArr = useMemo(() => (scores ? [...scores.values()] : []), [scores]);
   const gameOf = l => { const p = propOf(l) || kalshiGameLeg(l); return p ? gameFor(rowsArr, p.sport, p.teams) : scores?.get(`${l.sport}|${l.eventId}`) || null; };
   const isLiveNow = t => t.status === "pending" && (t.live || t.legs.some(l => !l.res && (Date.parse(l.date) <= Date.now() || gameOf(l)?.state === "in")));
-  const track = l => { const r = gameOf(l); return r ? legProgress(l, r, propOf(l) ? boxes.get(`${r.sport}|${r.id}`) : null) : null; };
+  const track = l => { const r = gameOf(l); return r ? legProgress(l, r, propOf(l) || l.market === "prop" ? boxes.get(`${r.sport}|${r.id}`) : null) : null; };
   return { scores, gameOf, isLiveNow, track };
 }
 
@@ -6287,7 +6400,7 @@ function Tickets({ kind, onOpen, kal = null, onTools, onTailed, onCashed }) {
         <button onClick={() => onOpen(t.username)} style={{ maxWidth: "100%", padding: 0, border: "none", background: "none", color: t.you ? T.chrome : "#fff", fontFamily: F.d, fontSize: 13, fontWeight: 700, letterSpacing: 0.5, cursor: "pointer", textAlign: "left", overflowWrap: "anywhere" }}>{t.username}{t.you ? <span style={{ fontFamily: F.m, fontSize: 11, fontWeight: 400, color: T.dim }}> · you</span> : null}</button>
         {(t.tails > 0 || t.tailOf) && <div style={{ fontSize: 10, color: T.faint, marginTop: 2, lineHeight: 1.5, overflowWrap: "anywhere" }}>{t.tails > 0 ? <span style={{ color: NEON.gold }}>{t.tails} tailing</span> : null}{t.tails > 0 && t.tailOf ? " · " : ""}{t.tailOf ? `tailed ${t.tailOf}` : ""}</div>}
       </div>
-      {open ? <button onClick={() => setTailing(tailing?.id === t.id ? null : { id: t.id, from: t.you ? "your own ticket" : t.username, legs: t.legs.filter(l => !l.res), left: t.legs.filter(l => l.res).length })} aria-pressed={tailing?.id === t.id} aria-label={`tail ${t.you ? "your ticket" : t.username}`} style={{ ...btnStyle(), borderColor: NEON.gold, background: tailing?.id === t.id ? "rgba(255,194,38,.3)" : "rgba(255,194,38,.12)", color: tailing?.id === t.id ? "#fff" : NEON.gold, whiteSpace: "nowrap" }}>{tailing?.id === t.id ? "TAIL ▾" : "TAIL ▸"}</button> : <span/>}
+      {open ? <button onClick={() => setTailing(tailing?.id === t.id ? null : { id: t.id, from: t.you ? "your own ticket" : t.username, legs: t.legs.filter(l => !l.res && l.market !== "prop"), left: t.legs.filter(l => l.res).length, props: t.legs.filter(l => !l.res && l.market === "prop").length })} aria-pressed={tailing?.id === t.id} aria-label={`tail ${t.you ? "your ticket" : t.username}`} style={{ ...btnStyle(), borderColor: NEON.gold, background: tailing?.id === t.id ? "rgba(255,194,38,.3)" : "rgba(255,194,38,.12)", color: tailing?.id === t.id ? "#fff" : NEON.gold, whiteSpace: "nowrap" }}>{tailing?.id === t.id ? "TAIL ▾" : "TAIL ▸"}</button> : <span/>}
     </div>;
   };
   const card = t => <Fragment key={t.id}>

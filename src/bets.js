@@ -1,6 +1,7 @@
 // Bet slips: reading a typed pick, odds math, grading from the final score, and each bettor's record.
 // Shared by the page (src/boardroom.jsx), the server (functions/api) and the tests, so all three agree.
 import { teamQueryScore, amOdds } from "./routes.js";
+import { propLabel } from "./ticket.js";
 
 // ---------- odds ----------
 export const amToDec = a => (a > 0 ? 1 + a / 100 : 1 + 100 / -a);
@@ -52,6 +53,7 @@ export function parsePick(text) {
 }
 const MARKET_WORD = { ml: "ML", spread: "spread", total: "total", draw: "draw" };
 export const legLabel = leg => {
+  if (leg.market === "prop") return propLabel(leg.prop);          // an outside ticket's player prop
   if (leg.market === "kalshi") return `${leg.name || leg.ticker}${leg.side === "no" ? " (NO)" : ""}`;          // a Kalshi market: YES on its name
   const who = leg.side === "away" ? leg.away?.name : leg.side === "home" ? leg.home?.name : null;
   if (leg.market === "total") return `${leg.away?.name} / ${leg.home?.name} ${leg.side === "over" ? "over" : "under"} ${leg.line}`;
@@ -128,8 +130,10 @@ export function settleSlip(slip) {
   if (legs.some(l => l.res !== "W" && l.res !== "P")) return { status: "pending", profit: null, dec: null };
   const live = legs.filter(l => l.res === "W");
   if (!live.length) return { status: "push", profit: 0, dec: 1 };
-  // a Kalshi combo pays at its own price when every leg wins
-  const dec = slip.kalshi?.dec > 1 && live.length === legs.length ? slip.kalshi.dec : live.reduce((a, l) => a * amToDec(l.odds), 1);
+  // a Kalshi combo (or an outside ticket's own price, e.g. a same-game parlay) pays at its own price when every leg wins;
+  // with a pushed leg, an outside ticket pays on the legs that still have their own odds, else at its price less nothing
+  const own = slip.kalshi?.dec > 1 ? slip.kalshi.dec : slip.outside?.dec > 1 ? slip.outside.dec : null;
+  const dec = own && live.length === legs.length ? own : live.every(l => l.odds != null) ? live.reduce((a, l) => a * amToDec(l.odds), 1) : own || 1;
   return { status: "won", profit: Math.round(slip.stake * (dec - 1) * 100) / 100, dec };
 }
 
