@@ -24,7 +24,7 @@ import { MU_FAMILY, MU_SOCCER, statsUrl, seasonUrl, buildLeague, allowedFromGame
 import { NWS, WEATHER_SPORTS, GAME_HOURS, outdoorGames, geoQueries, nominatimUrl, parsePoint, hourlyFor, gridFor, alertsFor, obsOf, gameWeather, gameWindow } from "../src/weather.js";
 import { parseInjuries, diffInjuries, severity } from "../src/alerts.js";
 import { athleteSeasonUrl, playerRating } from "../src/routes.js";
-import { ODDS_KEYS, CREDITS_PER_CALL, sportsUrl, eventsUrl, oddsUrl, oddsHeaders, parseEvent, matchEvents, storeEvent, pace, AN_LEAGUE, AN_KEYS, anBooksUrl, parseANBoard, keepOthers, oddsKeyFor, mlGapSoon } from "../src/odds.js";
+import { ODDS_KEYS, CREDITS_PER_CALL, sportsUrl, eventsUrl, oddsUrl, oddsHeaders, parseEvent, matchEvents, storeEvent, pace, AN_LEAGUE, AN_KEYS, anBooksUrl, parseANBoard, keepOthers, oddsKeyFor, gapMarketsSoon } from "../src/odds.js";
 import { parseTennis, parseUFC, fitElo, tennisProfiles, h2hShard } from "../src/ratings.js";
 
 const FORCE_BACKFILL = process.argv.includes("--backfill");
@@ -501,9 +501,12 @@ async function oddsJob() {
   // v7: Pinnacle is pulled only for sports with a moneyline price gap on a game starting within 75 minutes (mlGapSoon),
   // at most every 40 minutes a sport, inside a daily budget of the credits left spread over the days left in the month
   const isActive = k => !M.active.length || M.active.includes(k);
-  const want = new Set();
-  for (const sp of sports.filter(x => ODDS_KEYS[x])) for (const g of Object.values(read(`data/odds/${sp}.json`, { games: {} }).games || {})) { const k = oddsKeyFor(sp, g.league); if (k && isActive(k) && mlGapSoon(g)) want.add(`${sp}|${k}`); }
-  const keys = [...want].map(x => x.split("|"));
+  const want = new Map();                                // "sport|key" -> markets with a gap (h2h, spreads, totals)
+  for (const sp of sports.filter(x => ODDS_KEYS[x])) for (const g of Object.values(read(`data/odds/${sp}.json`, { games: {} }).games || {})) {
+    const k = oddsKeyFor(sp, g.league), mk = k && isActive(k) ? gapMarketsSoon(g) : [];
+    if (mk.length) { const id = `${sp}|${k}`; want.set(id, new Set([...(want.get(id) || []), ...mk])); }
+  }
+  const keys = [...want].map(([x, mk]) => [...x.split("|"), ["h2h", "spreads", "totals"].filter(m => mk.has(m))]);
   const { callsPerDay } = pace({ remaining: M.remaining ?? 500, nKeys: 1 }), today = now().slice(0, 10);
   if (M.day?.d !== today) M.day = { d: today, n: 0 };
   const cap = Math.max(4, Math.floor((callsPerDay || 0) * 1.5));
@@ -511,12 +514,12 @@ async function oddsJob() {
   const minutes = 40;
   const got = {};                                         // sport -> parsed events pulled this run
   let pulled = 0;
-  for (const [sp, k] of keys) {
+  for (const [sp, k, mk] of keys) {
     if (Date.now() - Date.parse(M.last[k] || 0) < minutes * 60e3) continue;
-    if (M.remaining != null && M.remaining < 30 + CREDITS_PER_CALL) break;
-    if (M.day.n >= cap) break;
-    M.last[k] = now(); M.day.n++;
-    const odds = await oget(oddsUrl(k));
+    if (M.remaining != null && M.remaining < 30 + mk.length) break;
+    if (M.day.n + mk.length > cap) continue;
+    M.last[k] = now(); M.day.n += mk.length;                // credits: one per market pulled
+    const odds = await oget(oddsUrl(k, mk));
     if (!Array.isArray(odds)) { if (M.error) break; continue; }
     pulled++;
     (got[sp] = got[sp] || []).push(...odds.map(parseEvent).filter(e => Object.keys(e.books).length));

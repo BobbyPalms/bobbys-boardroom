@@ -97,12 +97,20 @@ try {
 const kalshiSeen = [];                                      // [key, sport, day, time, snapshot] for every game priced this run
 
 // ---- 1. log today's board ----
-const logged = {};
+const logged = {}, livePrac = {};
 for (const sp of T.SPORT_KEYS) {
   if (T.isField(sp)) continue;                              // golf / racing: leaderboards only, nothing priced
   try {
     if (T.isIndiv(sp)) { const r = await T.fetchIndiv(sp); T.trackIndiv(r); logged[sp] = r.list.filter(m => m.known).length; continue; }
-    const data = await T.fetchSlate(sp, { all: true });          // every game on the board, not the slate screen's top 40
+    const data = await T.fetchSlate(sp, { all: true, live: true });   // every game on the board, plus games in progress
+    // v7 live practice: games in progress re-priced from the score and clock against Kalshi's live ask (trackLive)
+    if (data.live?.length) {
+      const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" }).replace(/-/g, "");
+      let lgs = []; try { lgs = await T.leaguesOn(sp, today); } catch (_) { lgs = []; }
+      const bs = await pool(lgs, 4, lg => T.board(sp, lg, today).catch(() => null));
+      const rows = bs.flatMap(j => (j ? liveBoard(j, sp) : []));
+      try { livePrac[sp] = T.trackLive(data, sp, rows); } catch (e) { livePrac[sp] = `error: ${String(e.message || e).slice(0, 60)}`; }
+    }
     if (!data.games.length) { logged[sp] = 0; continue; }
     const ranked = T.rankSlate(data.games, sp);
     logged[sp] = T.trackSlate(ranked, sp, data.slateDate);
@@ -219,7 +227,16 @@ writeFileSync(join(ROOT, "data", "kalshi", "now.json"), JSON.stringify({ updated
     news.push({ sport: sp, key, day, time, team: fl.abbr, side, player: fl.name, pos: fl.pos, from: fl.from, to: fl.to, rating: fl.rating, reported: fl.reported || fl.at, note: fl.note, ...(chk || {}) });
   }
   stale.sort((a, b) => b.edge - a.edge);
-  writeFileSync(join(ROOT, "data", "alerts.json"), JSON.stringify({ updated: now, stale, news }));
+  // the free books feed (Action Network) is unofficial: flag any sport with games still to come whose pull has gone stale
+  const AN = readJ("data/odds/an.json"), etToday = new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" }).replace(/-/g, ""), feed = [];
+  const upcoming = new Set(kalshiSeen.filter(x => !T.startedET({ day: x[2], time: x[3] })).map(x => x[1]));
+  for (const sp of upcoming) {
+    if (!["NFL", "CFB", "NBA", "WNBA", "CBB", "CBBW", "NHL", "MLB", "Soccer"].includes(sp)) continue;
+    const last = AN?.last?.[`${sp}|${sp === "NFL" || sp === "CFB" ? "week" : etToday}`], mins = last ? Math.round((nowMs - Date.parse(last)) / 60e3) : null;
+    if (mins == null || mins > (sp === "NFL" || sp === "CFB" ? 75 : 40)) feed.push({ sport: sp, mins, last: last || null });
+  }
+  writeFileSync(join(ROOT, "data", "alerts.json"), JSON.stringify({ updated: now, stale, news, feed }));
+  if (feed.length) console.log(`books feed stale: ${feed.map(f => `${f.sport} ${f.mins ?? "never"} min`).join(", ")}`);
   console.log(`alerts: ${stale.length} stale Kalshi prices, ${news.length} key injury flips (${news.filter(n => n.unmoved).length} not priced in yet)`);
 }
 
@@ -285,4 +302,4 @@ for (const D of Object.values(day0)) {
 // v7: games still to come, how many are priced off fresh books, and the practice / official picks among them
 const v7 = { upcoming: 0, books: 0, practice: 0, official: 0 };
 for (const g of Object.values(all)) { if (g.result || g.v !== 7) continue; v7.upcoming++; if (g.mkt?.fair) v7.books++; if (g.practice) v7.practice++; if (g.pick) v7.official++; }
-console.log(JSON.stringify({ v7, records: { before, after: Object.keys(all).length }, kalshi: { markets: kalshiMarkets, logged: kLogged }, logged, graded, rebuilt, archived: archiveCounts, summaries: nSummaries, filesWritten: wrote, requests: calls, failed: fails }));
+console.log(JSON.stringify({ v7, livePrac, records: { before, after: Object.keys(all).length }, kalshi: { markets: kalshiMarkets, logged: kLogged }, logged, graded, rebuilt, archived: archiveCounts, summaries: nSummaries, filesWritten: wrote, requests: calls, failed: fails }));

@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync } from "fs";
 import { tmpdir } from "os";
 import { join, dirname } from "path";
 import { fileURLToPath } from "url";
-import { parseAN, parseANBoard, anBooksUrl, consensus, keepOthers, freshBooks, AN_KEYS, mlGapSoon, oddsKeyFor } from "../src/odds.js";
+import { parseAN, parseANBoard, anBooksUrl, consensus, keepOthers, freshBooks, AN_KEYS, mlGapSoon, gapMarketsSoon, oddsKeyFor, oddsUrl } from "../src/odds.js";
 let pass = 0, fail = 0;
 const check = (n, c, d) => { if (c) pass++; else { fail++; console.log("  FAIL:", n, d === undefined ? "" : JSON.stringify(d).slice(0, 300)); } };
 const root = join(dirname(fileURLToPath(import.meta.url)), ".."), out = join(mkdtempSync(join(tmpdir(), "bbv7-")), "engine.mjs");
@@ -42,6 +42,9 @@ check("fresh books only: an hour-old Pinnacle is not in a 45-minute fair price",
   check("Pinnacle target: no gap = no pull", mlGapSoon(g, { now }) === false);
   check("Pinnacle target: a 5% moneyline gap starting in 30 min = pull", mlGapSoon({ ...g, books: out }, { now }) === true);
   check("Pinnacle target: the same gap 3 hours out = wait", mlGapSoon({ ...g, books: out, t: new Date(now + 3 * 3600e3).toISOString() }, { now }) === false);
+  const sp0 = c.fair.sp, spOut = sp0 ? { ...e1.books, zz: { title: "Outlier", sp: { home: [-sp0.line, Math.round(100 * (1.06 / sp0.home - 1))], away: [sp0.line, -160] }, at, u: at } } : null;
+  check("Pinnacle target: a spread gap asks for spreads (and only what has a gap)", spOut && JSON.stringify(gapMarketsSoon({ ...g, books: spOut }, { now })) === '["spreads"]', spOut && gapMarketsSoon({ ...g, books: spOut }, { now }));
+  check("Pinnacle URL names the markets (1 credit each)", /markets=h2h,spreads&/.test(oddsUrl("basketball_nba", ["h2h", "spreads"])) && /markets=h2h&/.test(oddsUrl("basketball_nba")));
   check("odds keys: soccer by league, others by sport", oddsKeyFor("Soccer", "eng.1") === "soccer_epl" && oddsKeyFor("Soccer", "bra.1") === null && oddsKeyFor("NBA") === "basketball_nba"); }
 
 // ---- recalibration (Platt) ----
@@ -98,6 +101,16 @@ const games = {};
 for (let i = 0; i < 70; i++) games[`NBA|2026-12-0${(i % 9) + 1}|A${i}@B${i}`] = { sport: "NBA", away: { abbr: `A${i}`, name: `A${i}` }, home: { abbr: `B${i}`, name: `B${i}` }, day: `2026-12-0${(i % 9) + 1}`, result: { as: 100, hs: 101 }, p: { h: 0.5, a: 0.5 }, proj: { total: 220, margin: 1, rawTotal: 220, rawMargin: 1 }, mkt: { homeML: -110, awayML: -110, total: 220, awaySpread: 1 }, plays: [], entries: [{ v: i < 55 ? 7 : undefined, market: "ML", clv: i < 55 ? 0.01 : -0.2, u: 1, res: "W" }] };
 const L = E.learnFrom(games, "NBA");
 check("learnFrom: v7 CLV from v7 entries only", L.clv7 && L.clv7.ML.n === 55 && L.clv7.ML.mean > 0, L.clv7);
+
+// live practice: logged on the record, graded on the final, summed by learnFrom; nothing in progress = nothing logged
+check("live practice: no games in progress, nothing logged", T.trackLive({ live: [] }, "NBA", []) === 0);
+mem.clear();
+{ const k = "NBA|2099-02-01|AAA@BBB";
+  T.trackUpsert({ key: k, sport: "NBA", day: "2099-02-01", time: "7:00 PM", source: "slate", at: Date.now(), away: { abbr: "AAA" }, home: { abbr: "BBB" }, p: { h: 0.5, a: 0.5 }, mkt: {}, plays: [], pick: null });
+  Object.assign(T.trackLoad().games[k], { livePrac: [{ key: "ml-home", market: "ML", side: "home", line: null, odds: 150, wc: 0.5, ask: 0.38, edge: 12 }, { key: "tot-over", market: "TOT", side: "over", line: 210.5, odds: -120, wc: 0.6, ask: 0.53, edge: 7 }] });
+  T.trackGrade(k, 100, 104);
+  const lp = T.trackLoad().games[k].livePrac;
+  check("live practice graded on the final at Kalshi's price", lp[0].res === "W" && Math.abs(lp[0].u - 1.5) < 1e-9 && lp[1].res === "L" && lp[1].u === -1, lp); }
 
 // the slate uses v7 everywhere (static check of the wiring)
 const app = readFileSync(join(root, "src/boardroom.jsx"), "utf8");

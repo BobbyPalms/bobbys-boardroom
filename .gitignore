@@ -6,3 +6,4 @@ wrangler.toml
 .wrangler
 scripts/backtest/techrows.json
 __pycache__/
+dist-dashboard/

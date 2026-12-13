@@ -2570,7 +2570,37 @@ function trackGrade(key, as, hs) {
   const d3 = !!SPORT_CFG[g.sport]?.hasDraw;
   g.plays.forEach(pl => Object.assign(pl, gradePlay(pl, as, hs, d3)));
   (g.entries || []).forEach(e => Object.assign(e, gradePlay(e, as, hs, d3), clvOf(e, g, g.sport) || {}));
+  (g.livePrac || []).forEach(e => Object.assign(e, gradePlay(e, as, hs, d3)));
   trackSave(st); return true;
+}
+// v7: live practice. Each run, every game in progress is re-priced from the score and clock (livePrice) and compared with
+// Kalshi's live ask. The first time a side shows a live model edge of LIVE_EDGE+ points it is logged on the game's record
+// (livePrac) at Kalshi's price, fee included, and graded on the final with the rest. Practice only: never a pick.
+function trackLive(data, sport, rows) {
+  const base = liveBase(data?.live || [], sport); if (!base.length) return 0;
+  const st = trackLoad(); let n = 0;
+  for (const row of (rows || []).filter(r => r.state === "in")) {
+    const lb = base.find(x => (x.eventId && x.eventId === String(row.id)) || (x.away === row.away?.abbr && x.home === row.home?.abbr));
+    const g0 = (data.live || []).find(x => String(x.id) === String(row.id)) || (data.live || []).find(x => x.away?.abbr === row.away?.abbr && x.home?.abbr === row.home?.abbr);
+    if (!lb || !g0) continue;
+    const day = etISO(g0.date), key = trackKey(sport, day, g0.away.abbr, g0.home.abbr), g = st.games[key];
+    if (!g || g.result) continue;
+    let md; try { md = slateGameToMatchData(g0, sport).md; } catch (_) { continue; }
+    const kal = kalshiFor({ league: g0.league, date: g0.date, md }, sport, day); if (!kal) continue;
+    let lp; try { lp = livePrice(lb, row, sport, { snap: kal }); } catch (_) { lp = null; }
+    if (!lp) continue;
+    const have = new Set((g.livePrac || []).map(e => e.key));
+    for (const b of lp.bets) {
+      if (have.has(b.key)) continue;
+      const ask = kalshiAsk(kal, b); if (ask == null || !(ask > 0.02 && ask < 0.98)) continue;
+      const edge = (b.wc - ask) * 100;
+      if (edge < LIVE_EDGE) continue;
+      (g.livePrac = g.livePrac || []).push({ at: Date.now(), key: b.key, market: b.market, side: b.side, line: b.line ?? null, wc: r3(b.wc), ask, odds: kalshiOdds(ask), edge: +edge.toFixed(1), clock: row.display || "", period: row.period ?? null, score: [Number(row.away?.score), Number(row.home?.score)] });
+      n++;
+    }
+  }
+  if (n) trackSave(st);
+  return n;
 }
 // Soccer moneylines were once graded with a draw as a push: re-grade every graded three-way game (idempotent)
 function regradeDraws() {
@@ -2605,6 +2635,9 @@ function trackStats(games, sport) {
   const B = [[0.5, 0.55], [0.55, 0.6], [0.6, 0.65], [0.65, 1.01]];
   out.clv = clvStats(done);
   out.kelly = kellyUnits(done);
+  // v7: live practice bets (a live model edge of LIVE_EDGE+ over Kalshi's ask), graded at Kalshi's price with the fee
+  const lp = done.flatMap(g => (g.livePrac || []).filter(e => e.res));
+  out.livePrac = { n: lp.length, w: lp.filter(e => e.res === "W").length, l: lp.filter(e => e.res === "L").length, units: +lp.reduce((t, e) => t + (e.u || 0), 0).toFixed(2), pending: gs.filter(g => !g.result).reduce((t, g) => t + (g.livePrac || []).length, 0) };
   out.calib = B.map(([lo, hi]) => { const ps = ev.filter(p => p.wc >= lo && p.wc < hi && p.res !== "P"); return { lo, hi, n: ps.length, pred: ps.length ? ps.reduce((a, p) => a + p.wc, 0) / ps.length : null, act: ps.length ? ps.filter(p => p.res === "W").length / ps.length : null }; });
   return out;
 }
@@ -2701,7 +2734,10 @@ function learnFrom(games, sport) {
   for (const mk of ["ML", "SPR", "TOT"]) { const xs = doneG.flatMap(g => (g.plays || []).filter(p => p.market === mk && p.odds != null && p.wc > 0 && p.wc < 1 && (p.res === "W" || p.res === "L")).map(p => [p.wc, p.res === "W" ? 1 : 0])); const c = fitPlatt(xs); if (c) cal[mk] = c; }
   const c7 = clvStats(doneG.map(g => ({ ...g, entries: (g.entries || []).filter(e => e.v === 7) })));
   const clv7 = Object.fromEntries(["all", "ML", "SPR", "TOT"].map(k => [k, c7[k].n ? { n: c7[k].n, mean: +c7[k].mean.toFixed(4), se: +c7[k].se.toFixed(4), beat: +c7[k].beat.toFixed(3) } : { n: 0 }]));
-  return { s, h, n, bw, nMl: ml.length, teams, card, blend, clv, cal, clv7, ...(v5On(sport) ? { bench, lines, clvOff } : {}) };
+  const lpAll = Object.values(games).filter(g => g.sport === sport).flatMap(g => (g.livePrac || []).map(e => ({ e, done: !!g.result })));
+  const lpDone = lpAll.filter(x => x.done && x.e.res).map(x => x.e);
+  const livePrac = { n: lpDone.length, w: lpDone.filter(e => e.res === "W").length, l: lpDone.filter(e => e.res === "L").length, units: +lpDone.reduce((t, e) => t + (e.u || 0), 0).toFixed(2), pending: lpAll.filter(x => !x.done).length };
+  return { s, h, n, bw, nMl: ml.length, teams, card, blend, clv, cal, clv7, livePrac, ...(v5On(sport) ? { bench, lines, clvOff } : {}) };
 }
 // The engine's report card against the market, from every graded game (shown as is, good or bad):
 // how far the projected margin and total landed from the final next to the closing line's miss, the log loss of the
@@ -2773,7 +2809,7 @@ async function fetchFinals(sport, games) {
 }
 // The background tracker (scripts/track.mjs, run by the GitHub data job) drives these. The page never logs or grades.
 export const engine = { algoCallV7, callLines, V7, pickBarV7, v7Gap, v7Fair, calP, fitPlatt, gradeV7, runSimulations, priceGame, liveState, LEAGUE, learnFrom, buildPlan, fetchMatchup, driverLine, poolSide, powerLeague, RESULTS, _powerFits, startBlend, makeBet, reportCard, candidates, pickBar, fairPrices, V5, V4_KEEP, techAnswers, voteBet, shopKalshi, kalshiAsk, kalshiOdds, blendPrior, blendWeights, setKalshiBook, eloFor, RESULTS_: () => RESULTS, livePrice, liveBase, LIVE_EDGE, kalshi401 };   // for the tests
-export const tracker = { regradeDraws, clvOf, closeChance, clvStats, kellyUnits, entryOf, snapRecord, booksMarket, KELLY, CLV_MIN, pickBar, candidates, makeBet, setLearned: (sp, x) => { LEARNED[sp] = x; }, BOOKS_SET: (sp, g) => { BOOKS[sp] = g; }, fetchSlate, rankSlate, trackSlate, fetchIndiv, trackIndiv, fetchFinals, trackLoad, trackSave, refreshLearned, trackStats, startedET, isIndiv, isField, SPORT_KEYS, TRACK_LS,
+export const tracker = { trackLive, regradeDraws, clvOf, closeChance, clvStats, kellyUnits, entryOf, snapRecord, booksMarket, KELLY, CLV_MIN, pickBar, candidates, makeBet, setLearned: (sp, x) => { LEARNED[sp] = x; }, BOOKS_SET: (sp, g) => { BOOKS[sp] = g; }, fetchSlate, rankSlate, trackSlate, fetchIndiv, trackIndiv, fetchFinals, trackLoad, trackSave, refreshLearned, trackStats, startedET, isIndiv, isField, SPORT_KEYS, TRACK_LS,
   reconstructCall, trackKey, trackUpsert, trackGrade, board, leaguesOn, indivFinal, etISO, LEAGUE, setKalshiBook };
 // <<< SLATE ENGINE
 
@@ -4232,6 +4268,7 @@ function ReportCard({ sport }) {
   // closing line value first: the measure that tells an edge from luck the fastest
   if (cv?.all?.n > 0) cells.push(["CLOSING LINE VALUE", `${cv.all.mean >= 0 ? "+" : ""}${(cv.all.mean * 100).toFixed(1)}%`, cv.all.n >= 30 ? (cv.all.mean > 0 ? NEON.green : NEON.red) : T.ink, `beat the close on ${Math.round(cv.all.beat * 100)}% of ${cv.all.n} bets${cv.all.n < CLV_MIN ? ` · ${CLV_MIN - cv.all.n} more before it can switch a market off` : ""}`]);
   for (const mk of ["ML", "SPR", "TOT"]) if (cv?.[mk]?.n >= 10) cells.push([`CLV · ${mk === "ML" ? "MONEYLINES" : mk === "SPR" ? "SPREADS" : "TOTALS"}`, `${cv[mk].mean >= 0 ? "+" : ""}${(cv[mk].mean * 100).toFixed(1)}%`, cv[mk].mean > 0 ? NEON.green : NEON.red, `±${(1.645 * cv[mk].se * 100).toFixed(1)}% (90%) · ${cv[mk].n} bets${LEARNED[sport]?.clvOff?.includes(mk) ? " · switched off" : ""}`]);
+  { const lp = LEARNED[sport]?.livePrac; if (lp && (lp.n || lp.pending)) cells.push(["LIVE PRACTICE", lp.n ? `${lp.units >= 0 ? "+" : ""}${lp.units.toFixed(1)}u` : "0 graded", lp.n >= 30 ? (lp.units >= 0 ? NEON.green : NEON.red) : T.ink, `${lp.w}-${lp.l} on ${lp.n} graded live edges at Kalshi's price${lp.pending ? `, ${lp.pending} waiting on a final` : ""} · not bets`]); }
   // v7: the closing-line proof each market needs before its picks turn official
   { const c7 = LEARNED[sport]?.clv7;
     cells.push(["V7 PROOF", c7?.all?.n ? `${c7.all.mean >= 0 ? "+" : ""}${(c7.all.mean * 100).toFixed(1)}%` : "0 bets", c7?.all?.n >= 30 ? (c7.all.mean >= 0 ? NEON.green : NEON.red) : T.ink,
@@ -4279,10 +4316,11 @@ function useAlerts(){
 }
 function AlertsPanel({sport}){
   const a=useAlerts();if(!a)return null;
-  const st=(a.stale||[]).filter(x=>x.sport===sport),nw=(a.news||[]).filter(x=>x.sport===sport);
+  const st=(a.stale||[]).filter(x=>x.sport===sport),nw=(a.news||[]).filter(x=>x.sport===sport),fd=(a.feed||[]).find(x=>x.sport===sport);
   const age=a.updated?Math.round((Date.now()-Date.parse(a.updated))/60e3):null,c=x=>`${Math.round(x*100)}¢`,pc1=x=>`${(x*100).toFixed(1)}%`;
   return <Panel title="PRICE ALERTS" right={age!=null?`updated ${age} min ago`:""}>
-    {!st.length&&!nw.length&&<div style={{fontSize:12,color:T.dim,lineHeight:1.6}}>Nothing right now: no Kalshi price is below the sharp books' fair chance by 1.5+ points, and no key injury news is waiting to be priced in. Stale-price alerts need fresh sharp prices (the Odds API key and a plan that refreshes often).</div>}
+    {fd&&<div style={{padding:"8px 10px",marginBottom:6,borderLeft:`3px solid ${NEON.gold}`,background:"rgba(255,194,38,.07)",fontSize:12.5,color:T.ink,lineHeight:1.5,overflowWrap:"anywhere"}}><b style={{color:NEON.gold}}>Sportsbook feed is behind</b>: {fd.mins==null?"no pull today yet":`last pulled ${fd.mins} min ago`}. Without 6+ fresh books every bet here reads as a pass until it catches up.</div>}
+    {!st.length&&!nw.length&&!fd&&<div style={{fontSize:12,color:T.dim,lineHeight:1.6}}>Nothing right now: no Kalshi price is below the sharp books' fair chance by 1.5+ points, and no key injury news is waiting to be priced in. Stale-price alerts need a fresh sharp book in the price (Circa or CRIS from the free books feed, or Pinnacle when it's pulled before a game).</div>}
     {st.map((x,i)=><div key={"s"+i} style={{padding:"8px 10px",marginBottom:6,borderLeft:`3px solid ${NEON.green}`,background:"rgba(43,255,136,.07)",minWidth:0}}>
       <div style={{fontSize:12.5,color:T.ink}}><b style={{color:NEON.green}}>{x.team} {x.side==="draw"?"":"ML"}</b> on Kalshi at {c(x.ask)} ({pc1(x.cost)} with the fee) vs a fair {pc1(x.fair)} at the sharp books</div>
       <div style={{fontSize:10.5,color:T.dim,marginTop:2}}>{x.away} @ {x.home} · {x.time||x.day} · +{(x.edge*100).toFixed(1)} pts, EV +{(x.ev*100).toFixed(1)}% · fair from {x.src}</div>
@@ -4298,7 +4336,7 @@ function AlertsPanel({sport}){
 function SlateScreen({ ranked, sport, meta, onBack, onBest, onRunFull, onRefresh, refreshing, err }) {
   const cfg = SPORT_CFG[sport], [open, setOpen] = useState({});
   const rows = ranked.rows, c = ranked.counts;
-  const heads = { bet: "VALUE PLAYS", model: "MODEL LEAN · NO ODDS", pass: "NO EDGE AT THESE PRICES", nodata: "NOT ENOUGH DATA" };
+  const heads = { bet: "OFFICIAL PICKS", model: "MODEL LEAN · NO ODDS", pass: "PRACTICE PICKS AND PASSES", nodata: "NOT ENOUGH DATA" };
   const when = meta.t ? new Date(meta.t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "";
   const btn = { padding: "6px 12px", border: `1px solid ${T.chrome}66`, background: "none", color: T.chrome, fontSize: 11, cursor: "pointer" };
   let last = null;

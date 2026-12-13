@@ -28,7 +28,7 @@ export const eventsUrl = key => `${ODDS_API}/sports/${key}/events?dateFormat=iso
 export const BOOKS = ["pinnacle", "circasports", "betonlineag", "draftkings", "fanduel", "betmgm", "williamhill_us", "espnbet", "betrivers", "fanatics"];
 export const SHARP = { pinnacle: 5, circasports: 3, betonlineag: 2, cris: 2 };   // weight of each sharp book; every other book counts 1
 export const bookWeight = k => SHARP[k] || 1;
-export const oddsUrl = key => `${ODDS_API}/sports/${key}/odds?bookmakers=pinnacle&markets=h2h&oddsFormat=american&dateFormat=iso`;
+export const oddsUrl = (key, markets = ["h2h"]) => `${ODDS_API}/sports/${key}/odds?bookmakers=pinnacle&markets=${markets.join(",")}&oddsFormat=american&dateFormat=iso`;
 export const oddsUrlAll = key => `${ODDS_API}/sports/${key}/odds?bookmakers=${BOOKS.join(",")}&markets=h2h,spreads,totals&oddsFormat=american&dateFormat=iso`;
 // the key goes in a header, never in a URL (so it can't end up in a log line)
 export const oddsHeaders = apiKey => ({ "x-api-key": apiKey, Accept: "application/json", "Accept-Encoding": "gzip" });
@@ -230,10 +230,17 @@ export const keepOthers = (books, mine, now = Date.now()) => Object.fromEntries(
 // next 75 minutes. Pinnacle then counts 5x in the fair price, right before the bet would be made.
 export const SOCCER_ODDS_KEY = { "eng.1": "soccer_epl", "esp.1": "soccer_spain_la_liga", "ger.1": "soccer_germany_bundesliga", "ita.1": "soccer_italy_serie_a", "fra.1": "soccer_france_ligue_one", "usa.1": "soccer_usa_mls", "mex.1": "soccer_mexico_ligamx", "uefa.champions": "soccer_uefa_champs_league", "uefa.europa": "soccer_uefa_europa_league" };
 export const oddsKeyFor = (sport, league) => (sport === "Soccer" ? SOCCER_ODDS_KEY[league] || null : (ODDS_KEYS[sport] || [])[0] || null);
-export function mlGapSoon(g, { now = Date.now(), within = 75 * 60e3, maxAge = 45 * 60e3, minGap = 0.02, floor = 0.30 } = {}) {
-  const t = Date.parse(g?.t || ""); if (!(t > now && t - now <= within)) return false;
-  const fb = freshBooks(g.books, maxAge, now); if (Object.keys(fb).length < 6) return false;
-  const c = consensus(fb, { now, maxAge }), f = c?.fair?.ml, B = c?.best || {};
-  if (!f) return false;
-  return [["home", B.homeML], ["away", B.awayML], ["draw", B.drawML]].some(([s, b]) => b && f[s] >= floor && f[s] * amToDec(b.price) - 1 >= minGap);
+// which markets of a game have a v7-size price gap and start soon: "h2h" (moneyline), "spreads", "totals". Pinnacle's
+// spreads and totals cost a credit each, so they're only pulled when that market has a gap too (pushes ignored here).
+export function gapMarketsSoon(g, { now = Date.now(), within = 75 * 60e3, maxAge = 45 * 60e3, minGap = 0.02, floor = 0.30, minBooks = 6 } = {}) {
+  const t = Date.parse(g?.t || ""); if (!(t > now && t - now <= within)) return [];
+  const fb = freshBooks(g.books, maxAge, now); if (Object.keys(fb).length < minBooks) return [];
+  const c = consensus(fb, { now, maxAge }), F = c?.fair || {}, B = c?.best || {}, out = [];
+  const gap = (p, b) => b && p > 0 && p * amToDec(b.price) - 1 >= minGap;
+  const f = F.ml;
+  if (f && f.n >= minBooks && [["home", B.homeML], ["away", B.awayML], ["draw", B.drawML]].some(([s, b]) => f[s] >= floor && gap(f[s], b))) out.push("h2h");
+  if (F.sp && F.sp.n >= minBooks && B.line === F.sp.line && (gap(F.sp.home, B.homeSpread) || gap(1 - F.sp.home, B.awaySpread))) out.push("spreads");
+  if (F.tot && F.tot.n >= minBooks && B.total === F.tot.line && (gap(F.tot.over, B.over) || gap(1 - F.tot.over, B.under))) out.push("totals");
+  return out;
 }
+export const mlGapSoon = (g, o) => gapMarketsSoon(g, o).includes("h2h");
