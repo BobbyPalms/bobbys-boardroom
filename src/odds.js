@@ -223,3 +223,17 @@ export function parseAN(g, at = new Date().toISOString()) {
 export const parseANBoard = (j, at) => (j?.games || []).map(g => parseAN(g, at)).filter(e => e && Object.keys(e.books).length);
 // books from another source that are still worth keeping beside a new pull (stale ones drop after 6 hours)
 export const keepOthers = (books, mine, now = Date.now()) => Object.fromEntries(Object.entries(books || {}).filter(([k, b]) => !mine.has(k) && (b.at || b.u) && now - Date.parse(b.at || b.u) < 6 * 3600e3));
+
+// ─── v7: Pinnacle where it counts ────────────────────────────────────────────────────────────────────────────
+// The free credits buy about 16 Pinnacle pulls a day, so they go to the games that need the sharpest book: a moneyline
+// side whose best price beats the fresh books' fair price by the v7 gap (2%+, market chance 30%+), starting within the
+// next 75 minutes. Pinnacle then counts 5x in the fair price, right before the bet would be made.
+export const SOCCER_ODDS_KEY = { "eng.1": "soccer_epl", "esp.1": "soccer_spain_la_liga", "ger.1": "soccer_germany_bundesliga", "ita.1": "soccer_italy_serie_a", "fra.1": "soccer_france_ligue_one", "usa.1": "soccer_usa_mls", "mex.1": "soccer_mexico_ligamx", "uefa.champions": "soccer_uefa_champs_league", "uefa.europa": "soccer_uefa_europa_league" };
+export const oddsKeyFor = (sport, league) => (sport === "Soccer" ? SOCCER_ODDS_KEY[league] || null : (ODDS_KEYS[sport] || [])[0] || null);
+export function mlGapSoon(g, { now = Date.now(), within = 75 * 60e3, maxAge = 45 * 60e3, minGap = 0.02, floor = 0.30 } = {}) {
+  const t = Date.parse(g?.t || ""); if (!(t > now && t - now <= within)) return false;
+  const fb = freshBooks(g.books, maxAge, now); if (Object.keys(fb).length < 6) return false;
+  const c = consensus(fb, { now, maxAge }), f = c?.fair?.ml, B = c?.best || {};
+  if (!f) return false;
+  return [["home", B.homeML], ["away", B.awayML], ["draw", B.drawML]].some(([s, b]) => b && f[s] >= floor && f[s] * amToDec(b.price) - 1 >= minGap);
+}

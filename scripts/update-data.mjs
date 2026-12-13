@@ -24,7 +24,7 @@ import { MU_FAMILY, MU_SOCCER, statsUrl, seasonUrl, buildLeague, allowedFromGame
 import { NWS, WEATHER_SPORTS, GAME_HOURS, outdoorGames, geoQueries, nominatimUrl, parsePoint, hourlyFor, gridFor, alertsFor, obsOf, gameWeather, gameWindow } from "../src/weather.js";
 import { parseInjuries, diffInjuries, severity } from "../src/alerts.js";
 import { athleteSeasonUrl, playerRating } from "../src/routes.js";
-import { ODDS_KEYS, CREDITS_PER_CALL, sportsUrl, eventsUrl, oddsUrl, oddsHeaders, parseEvent, matchEvents, storeEvent, pace, AN_LEAGUE, AN_KEYS, anBooksUrl, parseANBoard, keepOthers } from "../src/odds.js";
+import { ODDS_KEYS, CREDITS_PER_CALL, sportsUrl, eventsUrl, oddsUrl, oddsHeaders, parseEvent, matchEvents, storeEvent, pace, AN_LEAGUE, AN_KEYS, anBooksUrl, parseANBoard, keepOthers, oddsKeyFor, mlGapSoon } from "../src/odds.js";
 import { parseTennis, parseUFC, fitElo, tennisProfiles, h2hShard } from "../src/ratings.js";
 
 const FORCE_BACKFILL = process.argv.includes("--backfill");
@@ -498,19 +498,24 @@ async function oddsJob() {
     if (Array.isArray(list)) { M.active = list.filter(x => x.active).map(x => x.key); M.activeAt = now(); }
     else if (M.error) { write("data/odds/meta.json", M); console.log(`odds: ${M.error}`); return; }
   }
-  const keys = sports.flatMap(sp => (ODDS_KEYS[sp] || []).map(k => [sp, k])).filter(([, k]) => !M.active.length || M.active.includes(k));
-  const { minutes, callsPerDay } = pace({ remaining: M.remaining ?? 500, nKeys: keys.length });
-  M.pace = { minutes, callsPerDay, keys: keys.length };
+  // v7: Pinnacle is pulled only for sports with a moneyline price gap on a game starting within 75 minutes (mlGapSoon),
+  // at most every 40 minutes a sport, inside a daily budget of the credits left spread over the days left in the month
+  const isActive = k => !M.active.length || M.active.includes(k);
+  const want = new Set();
+  for (const sp of sports.filter(x => ODDS_KEYS[x])) for (const g of Object.values(read(`data/odds/${sp}.json`, { games: {} }).games || {})) { const k = oddsKeyFor(sp, g.league); if (k && isActive(k) && mlGapSoon(g)) want.add(`${sp}|${k}`); }
+  const keys = [...want].map(x => x.split("|"));
+  const { callsPerDay } = pace({ remaining: M.remaining ?? 500, nKeys: 1 }), today = now().slice(0, 10);
+  if (M.day?.d !== today) M.day = { d: today, n: 0 };
+  const cap = Math.max(4, Math.floor((callsPerDay || 0) * 1.5));
+  M.pace = { mode: "targeted", wanted: keys.length, todayCalls: M.day.n, dailyCap: cap };
+  const minutes = 40;
   const got = {};                                         // sport -> parsed events pulled this run
   let pulled = 0;
   for (const [sp, k] of keys) {
     if (Date.now() - Date.parse(M.last[k] || 0) < minutes * 60e3) continue;
     if (M.remaining != null && M.remaining < 30 + CREDITS_PER_CALL) break;
-    const ev = await oget(eventsUrl(k));
-    if (!Array.isArray(ev)) { if (M.error) break; continue; }
-    M.last[k] = now();
-    const ahead = (sp === "NFL" || sp === "CFB" ? 7 : 3) * 864e5;
-    if (!ev.some(e => { const t = Date.parse(e.commence_time); return t > Date.now() - 4 * 3600e3 && t < Date.now() + ahead; })) continue;
+    if (M.day.n >= cap) break;
+    M.last[k] = now(); M.day.n++;
     const odds = await oget(oddsUrl(k));
     if (!Array.isArray(odds)) { if (M.error) break; continue; }
     pulled++;
@@ -518,7 +523,7 @@ async function oddsJob() {
   }
   for (const [sp, events] of Object.entries(got)) await storeOdds(sp, events, new Set(["pinnacle"]), "Pinnacle (The Odds API)");
   write("data/odds/meta.json", M);
-  console.log(`odds: ${pulled} sport pulls, ${M.remaining ?? "?"} credits left, each sport every ${minutes} min${M.error ? ` (${M.error})` : ""}`);
+  console.log(`odds: Pinnacle for ${pulled} of ${keys.length} sports with a price gap starting soon, ${M.day.n}/${cap} calls today, ${M.remaining ?? "?"} credits left${M.error ? ` (${M.error})` : ""}`);
 }
 
 // match book events to ESPN's games (the boards for the coming week) and merge them into data/odds/<SPORT>.json. `mine` is
@@ -529,7 +534,8 @@ async function storeOdds(sp, events, mine, label) {
   for (const d of days) for (const league of await BOARDS.leaguesOn(sp, d).catch(() => [])) jobs.push([league, d]);
   const boards = await pool(jobs, 6, ([league, d]) => BOARDS.board(sp, league, d).catch(() => null));
   const games = [];
-  boards.forEach((j, i) => { if (j) for (const g of parseScoreboard(j, sp, { league: jobs[i][0] })) games.push({ id: g.id, date: g.date, home: { name: g.home.name }, away: { name: g.away.name } }); });
+  const lg = {};
+  boards.forEach((j, i) => { if (j) for (const g of parseScoreboard(j, sp, { league: jobs[i][0] })) { games.push({ id: g.id, date: g.date, home: { name: g.home.name }, away: { name: g.away.name } }); lg[g.id] = jobs[i][0]; } });
   const match = matchEvents(events, games), F = read(`data/odds/${sp}.json`, { games: {} }), keep = {}, at = new Date().toISOString();
   for (const [id, g] of Object.entries(F.games || {})) if (Date.parse(g.t) > Date.now() - 6 * 3600e3) keep[id] = g;
   for (const [id, m] of Object.entries(match)) {
@@ -538,7 +544,7 @@ async function storeOdds(sp, events, mine, label) {
     const y = storeEvent({ oid: m.e.oid, t: m.e.t, books }, false), c = y.cons || {};
     // the opening line: Action Network's "Open" book, else the books' consensus the first time we saw the game
     const op = m.e.open ? (m.swapped ? { awaySpread: m.e.open.awaySpread != null ? -m.e.open.awaySpread : null, total: m.e.open.total, homeML: m.e.open.awayML, awayML: m.e.open.homeML } : m.e.open) : null;
-    keep[id] = { ...y, open: keep[id]?.open || op || { awaySpread: c.awaySpread ?? null, total: c.total ?? null, homeML: c.homeML ?? null, awayML: c.awayML ?? null }, at };
+    keep[id] = { ...y, league: lg[id] || keep[id]?.league || null, open: keep[id]?.open || op || { awaySpread: c.awaySpread ?? null, total: c.total ?? null, homeML: c.homeML ?? null, awayML: c.awayML ?? null }, at };
   }
   write(`data/odds/${sp}.json`, { games: keep });
   console.log(`odds ${sp} (${label}): ${Object.keys(match).length} of ${events.length} events matched to ESPN games (${Object.keys(keep).length} on file)`);

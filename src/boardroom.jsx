@@ -1131,10 +1131,33 @@ function algoCall(bets, md) {
   return pos[0] || null;
 }
 const bestValue = bets => bets.filter(b => b.ev > 0).sort((a, b) => b.ev - a.ev)[0] || null;
-function callLines(bets, md, liveNote = true) {
+// v7 on a deep dive: the same gate as the slate (price gap vs fresh books, model as a filter, the closing-line proof,
+// Kalshi for official picks). The deep dive has no Kalshi quote, so a bet that clears everything else reads as practice
+// here; the slate is where it turns official.
+function algoCallV7(bets, pm, sport) {
+  const xs = bets.map(b => { const x = { ...b, ...v7Gap(b, { mkt: pm }, sport) }; const bar = pickBarV7(x, sport); return { b: x, bar }; });
+  const by = (p, q) => (q.b.mev ?? -9) - (p.b.mev ?? -9);
+  const off = xs.filter(x => x.b.mev > 0 && !x.bar).sort(by)[0], prac = xs.filter(x => x.b.mev > 0 && x.bar?.practice).sort(by)[0];
+  if (off) return { kind: "official", b: off.b, g: gradeV7(off.b) };
+  if (prac) return { kind: "practice", b: prac.b, why: prac.bar.why };
+  const near = xs.sort(by)[0];
+  return near ? { kind: "pass", b: near.b, why: near.bar?.why || "nothing clears the price-gap bar" } : null;
+}
+const gapWords = b => (b.mev != null ? `${b.mev >= 0 ? "+" : ""}${(b.mev * 100).toFixed(1)}% vs the fair price of ${b.fairN} books` : "no fresh price from 6+ books");
+function callLines(bets, md, liveNote = true, sport = null, pm = null) {
   const f1 = x => Number(x).toFixed(1), sg = x => (x > 0 ? "+" : "") + x, out = [];
   if (!bets.length) return [md.live ? "No lines are posted for the rest of this game." : "No odds are posted yet, so this is a lean, not a priced bet."];
   const v = bestValue(bets), c = algoCall(bets, md);
+  if (sport) {                                                 // v7: the model's view is a filter; the call is the price gap
+    out.push(v ? `Model's view: ${v.label}, the algo's ${(v.wc * 100).toFixed(1)}% against ${(v.fair * 100).toFixed(1)}% priced (${sg(f1(v.edge))} pts). Under v7 the model only checks a bet; it doesn't make one.` : "Model's view: no side beats its price after the vig.");
+    const c7 = md.live ? null : algoCallV7(bets, pm || md.priced || {}, sport);
+    if (md.live && liveNote) out.push("Best bet: no in-game call. These are the lines posted for the game, not live prices, and the algo only makes its call before the start.");
+    else if (!c7) out.push("Best bet (v7): pass. Nothing is priced.");
+    else if (c7.kind === "official") out.push(`Best bet (v7): ${c7.b.label}. Grade ${c7.g}: ${gapWords(c7.b)}, model ${(c7.b.modelP * 100).toFixed(1)}%, stake ${c7.b.mStake}u.`);
+    else if (c7.kind === "practice") out.push(`Practice pick (v7): ${c7.b.label}, ${gapWords(c7.b)}. ${c7.why}.`);
+    else out.push(`Best bet (v7): pass. Closest: ${c7.b.label}, ${gapWords(c7.b)}. ${c7.why}.`);
+    return out;
+  }
   out.push(v ? `Best value: ${v.label}, the algo's ${(v.wc * 100).toFixed(1)}% against ${(v.fair * 100).toFixed(1)}% priced (${sg(f1(v.edge))} pts, ${sg((v.ev * 100).toFixed(1))}% expected return).` : "Best value: none. No side clears its price after the vig.");
   if (md.live && liveNote) out.push("Best bet: no in-game call. These are the lines posted for the game, not live prices, and the algo only makes its call before the start.");
   else out.push(c ? `Best bet (the algo's call): ${c.b.label}. Grade ${c.g}, ${(c.b.wc * 100).toFixed(1)}% to win against ${(c.b.fair * 100).toFixed(1)}% priced, ${sg(f1(c.b.edge))} pts. A quarter-Kelly stake is about ${(Math.max(0, c.b.kelly) / 4 * 100).toFixed(1)}% of a bankroll.` : "Best bet (the algo's call): pass. Nothing on the board earns a grade.");
@@ -1193,7 +1216,7 @@ function miniRundown(md, sim, sport) {
     if (pm.awaySpread != null) bits.push(`${fav.abbr} by ${f1(mm)} where the line says ${pm.awaySpread > 0 ? H.abbr : A.abbr} by ${Math.abs(pm.awaySpread)}`);
     out.push(`Against the market: ${bits.join(", and ")}.`);
   }
-  out.push(...callLines(bets, md));
+  out.push(...callLines(bets, md, true, sport, pm));
   const pb = md.publicBetting || {};
   if (pb.ats?.awayBetsPct != null) { const b = pb.ats.awayBetsPct, m = pb.ats.awayDollarsPct; out.push(`Public: ${Math.max(b, 100 - b)}% of spread bets on ${b >= 50 ? A.abbr : H.abbr}${m != null ? `, ${b >= 50 ? m : 100 - m}% of the money` : ""}${md.market?.sharpSide ? `; sharp side reads ${md.market.sharpSide === "home" ? H.abbr : A.abbr}` : ""}.`); }
   return out;
@@ -1419,7 +1442,7 @@ async function fetchRundown(md, sim, signals, sport) {
   if ((A.gp || 0) < 8 || (H.gp || 0) < 8) risks.push("it's early in the season, so the current numbers are thin and the history carries a lot of the weight");
   if ((md.missing || []).length) risks.push(`some inputs weren't available (${md.missing.join(", ")})`);
   if (pm.awaySpread == null && pm.homeML == null) risks.push("there are no posted odds to check the projection against");
-  const call = md.live ? null : algoCall(bets, md), best = call ? call.b : null;
+  const call = md.live ? null : algoCallV7(bets, pm, sport), best = call && call.kind !== "pass" ? call.b : null;
   if (md.live) risks.push("the lines shown were posted for the game, not live prices, and momentum swings aren't in the model");
   if (best?.capped) risks.push("the algo disagrees with the price by more than 10 points, which is more often a missing input than a real edge");
   if (sp.awayBetsPct != null && Math.max(sp.awayBetsPct, 100 - sp.awayBetsPct) >= 75) risks.push(`the public is lopsided on the spread (${Math.max(sp.awayBetsPct, 100 - sp.awayBetsPct)}% on one side)`);
@@ -1429,7 +1452,7 @@ async function fetchRundown(md, sim, signals, sport) {
 
   // 12 · bottom line
   const pos = bets.filter(b => b.ev > 0).sort((x, y) => y.ev - x.ev);
-  add("Bottom line", ...callLines(bets, md), pos.length > 2 ? `Also positive: ${pos.slice(1, 4).map(b => `${b.label} (${sg(f1(b.edge))} pts)`).join(", ")}.` : bets.length ? "" : `The lean is ${fav.name} at ${favP.toFixed(1)}%, but with no prices to compare it isn't a priced bet.`);
+  add("Bottom line", ...callLines(bets, md, true, sport, pm), pos.length > 2 ? `Also positive: ${pos.slice(1, 4).map(b => `${b.label} (${sg(f1(b.edge))} pts)`).join(", ")}.` : bets.length ? "" : `The lean is ${fav.name} at ${favP.toFixed(1)}%, but with no prices to compare it isn't a priced bet.`);
 
   const edge = mT != null ? Math.abs(tot - mT) / mT : 0;
   return { headline: md.live ? `LIVE ${A.abbr} ${md.live.as} – ${H.abbr} ${md.live.hs} (${md.live.label}): ${fav.abbr} ${favP.toFixed(0)}% from here` : `${A.abbr} at ${H.abbr}: ${favP >= 60 ? `${fav.abbr} clear favorite` : "close game"}${mT != null ? `, total ${tot > mT ? "leans over" : "leans under"}` : ""}${best ? `; the algo's call: ${best.label}` : ""}`, sections,
@@ -1891,8 +1914,11 @@ function v7Fair(b, m) {
 function v7Gap(b, rec, sport) {
   const f = v7Fair(b, rec.mkt), d = decOdds(b.odds) - 1, mp = calP(sport, b.market, b.wc);
   if (!f) return { mev: null, fairN: 0, modelP: mp };
-  const pu = b.push || 0, mev = (1 - pu) * (f.p * (d + 1) - 1), k = Math.max(0, (f.p * (d + 1) - 1) / d);
-  return { mev, fairN: f.n, modelP: mp, mStake: Math.round(Math.min(V7.stakeCap, KELLY.frac * k * 100) * 100) / 100 };
+  const pu = b.push || 0, gap = o => (1 - pu) * (f.p * decOdds(o) - 1), stake = o => { const dd = decOdds(o) - 1, k = Math.max(0, (f.p * (dd + 1) - 1) / dd); return Math.round(Math.min(V7.stakeCap, KELLY.frac * k * 100) * 100) / 100; };
+  // the price this bet becomes a pick at (a 2% gap over the fair chance)
+  const D = (V7.minGap / (1 - pu) + 1) / f.p, need7 = D >= 2 ? Math.ceil((D - 1) * 100) : -Math.floor(100 / (D - 1));
+  const kmev = b.kOdds != null ? gap(b.kOdds) : null;
+  return { mev: gap(b.odds), fairN: f.n, modelP: mp, mStake: stake(b.odds), need7, kmev, kStake: b.kOdds != null ? stake(b.kOdds) : null };
 }
 // why a bet is not an official v7 pick: null = official; practice = it clears every bar but the closing-line proof
 function pickBarV7(b, sport) {
@@ -1904,6 +1930,8 @@ function pickBarV7(b, sport) {
   if (LEARNED[sport]?.bench?.includes(b.market)) return hard(`${MK_NAME[b.market]} are benched for this sport: the sim's side has been losing there`);
   const c = LEARNED[sport]?.clv7?.[b.market];
   if (!(c && c.n >= V7.clvMin && c.mean >= 0)) return { why: `Practice pick: ${MK_NAME[b.market].toLowerCase()} here turn official after ${V7.clvMin} v7 bets beat the closing line on average (${c?.n ? `${c.n} so far, ${(c.mean * 100).toFixed(1)}%` : "none yet"})`, practice: true };
+  // official picks go through Kalshi (where the site routes bets): Kalshi's own price has to clear the gap too
+  if (!(b.venue === "kalshi" || (b.kmev != null && b.kmev >= V7.minGap))) return { why: `Practice pick: the gap is at ${b.book || "a sportsbook"}; ${b.kOdds != null ? `Kalshi's ${fmtOdds(b.kOdds)} is only ${(b.kmev * 100).toFixed(1)}% over fair` : "Kalshi doesn't list this bet"}, and official picks go through Kalshi`, practice: true };
   return null;
 }
 
@@ -2211,8 +2239,7 @@ function rankSlate(rawGames, sport) {
     const totalsOk = ratios.length >= 3 || ratio == null || Math.abs(ratio - 1) <= 0.2;
     r.totalSkipped = !totalsOk && r.mkt.total != null; r.skippedTotal = r.unscaledTotal;
     r.bets = candidates(r, px, sport, totalsOk);
-    if (v5On(sport)) r.bets = r.bets.map(b => shopKalshi(b, r.kal));    // v6: take the bet on Kalshi when it pays more
-    else r.bets = r.bets.map(b => { const a = kalshiAsk(r.kal, b); return a != null ? { ...b, kAsk: a, kOdds: kalshiOdds(a) } : b; });
+    r.bets = r.bets.map(b => shopKalshi(b, r.kal));                    // v6/v7: Kalshi when it pays as much as the best book (every sport since v7)
     r.bets.forEach(b => { b.vote = voteBet(r, b, sport); });
     const f = DQ_FACTOR[Math.max(0, Math.min(6, r.dq))];
     r.bets.forEach(b => { b.score = b.kelly * 100 * f; });
@@ -2223,7 +2250,10 @@ function rankSlate(rawGames, sport) {
     const pos = r.bets.filter(b => b.mev > 0 && !b.bar).sort(byGap), prac = r.bets.filter(b => b.mev > 0 && b.practice).sort(byGap);
     r.gate = null; r.practice = null;
     if (!r.bets.length) { r.status = "model"; r.pick = null; r.score = 0; r.conv = Math.abs(Math.max(r.pricing.pH, r.pricing.pA) - 0.5); }
-    else if (pos.length) { r.status = "bet"; r.pick = { ...pos[0], stake: pos[0].mStake }; r.score = pos[0].score; }
+    else if (pos.length) {
+      const b0 = pos[0], atK = b0.venue === "kalshi" ? b0 : { ...b0, odds: b0.kOdds, bookOdds: b0.odds, venue: "kalshi", mev: b0.kmev, mStake: b0.kStake, label: `${b0.label.replace(/\s*\([^)]*\)\s*$/, "")} (Kalshi ${Math.round((b0.kAsk || 0) * 100)}¢)` };
+      r.status = "bet"; r.pick = { ...atK, stake: atK.mStake }; r.score = Math.max(0, atK.mev) * 100 * f;
+    }
     else if (prac.length) { r.status = "pass"; r.pick = prac[0]; r.practice = prac[0]; r.score = 0; r.gate = prac[0].bar; }
     else { r.status = "pass"; r.pick = [...r.bets].sort(byGap)[0]; r.score = 0; r.gate = r.pick ? r.pick.bar : null; }
     r.grade = r.status === "bet" ? gradeV7(r.pick) : r.status === "pass" ? (r.practice ? "PRACTICE" : "PASS") : "LEAN*";
@@ -2233,9 +2263,9 @@ function rankSlate(rawGames, sport) {
   const grp = { bet: 0, model: 1, pass: 2, nodata: 3 }, tier = { A: 0, B: 1, C: 2 };
   // Value plays rank by grade first (A, then B, then C) and by Kelly score inside a grade, so the order always agrees with the chips.
   const rows = [...recs].sort((a, b) => grp[a.status] - grp[b.status]
-    || (a.status === "bet" ? tier[a.grade] - tier[b.grade] || b.score - a.score || b.pick.ev - a.pick.ev
+    || (a.status === "bet" ? tier[a.grade] - tier[b.grade] || b.score - a.score || (b.pick.mev ?? 0) - (a.pick.mev ?? 0)
       : a.status === "model" ? b.conv - a.conv
-      : a.status === "pass" ? b.pick.ev - a.pick.ev : 0)
+      : a.status === "pass" ? (!!b.practice - !!a.practice) || (b.pick.mev ?? -9) - (a.pick.mev ?? -9) || b.pick.ev - a.pick.ev : 0)
     || a.idx - b.idx);
   rows.forEach((r, i) => { r.rank = i + 1; });
   const counts = { bet: rows.filter(r => r.status === "bet").length, model: rows.filter(r => r.status === "model").length, pass: rows.filter(r => r.status === "pass").length, nodata: rows.filter(r => r.status === "nodata").length };
@@ -2742,7 +2772,7 @@ async function fetchFinals(sport, games) {
   return n;
 }
 // The background tracker (scripts/track.mjs, run by the GitHub data job) drives these. The page never logs or grades.
-export const engine = { V7, pickBarV7, v7Gap, v7Fair, calP, fitPlatt, gradeV7, runSimulations, priceGame, liveState, LEAGUE, learnFrom, buildPlan, fetchMatchup, driverLine, poolSide, powerLeague, RESULTS, _powerFits, startBlend, makeBet, reportCard, candidates, pickBar, fairPrices, V5, V4_KEEP, techAnswers, voteBet, shopKalshi, kalshiAsk, kalshiOdds, blendPrior, blendWeights, setKalshiBook, eloFor, RESULTS_: () => RESULTS, livePrice, liveBase, LIVE_EDGE, kalshi401 };   // for the tests
+export const engine = { algoCallV7, callLines, V7, pickBarV7, v7Gap, v7Fair, calP, fitPlatt, gradeV7, runSimulations, priceGame, liveState, LEAGUE, learnFrom, buildPlan, fetchMatchup, driverLine, poolSide, powerLeague, RESULTS, _powerFits, startBlend, makeBet, reportCard, candidates, pickBar, fairPrices, V5, V4_KEEP, techAnswers, voteBet, shopKalshi, kalshiAsk, kalshiOdds, blendPrior, blendWeights, setKalshiBook, eloFor, RESULTS_: () => RESULTS, livePrice, liveBase, LIVE_EDGE, kalshi401 };   // for the tests
 export const tracker = { regradeDraws, clvOf, closeChance, clvStats, kellyUnits, entryOf, snapRecord, booksMarket, KELLY, CLV_MIN, pickBar, candidates, makeBet, setLearned: (sp, x) => { LEARNED[sp] = x; }, BOOKS_SET: (sp, g) => { BOOKS[sp] = g; }, fetchSlate, rankSlate, trackSlate, fetchIndiv, trackIndiv, fetchFinals, trackLoad, trackSave, refreshLearned, trackStats, startedET, isIndiv, isField, SPORT_KEYS, TRACK_LS,
   reconstructCall, trackKey, trackUpsert, trackGrade, board, leaguesOn, indivFinal, etISO, LEAGUE, setKalshiBook };
 // <<< SLATE ENGINE
@@ -3212,7 +3242,8 @@ function PriceBtn({ s, k, inCart, compact = false }) {
   if (!s) return <div style={{ padding: compact ? "6px 2px" : "8px", border: `1px dashed ${T.line}`, color: T.faint, fontSize: 11, textAlign: "center" }}>–</div>;
   const on = inCart.has(pickKey(s.leg)), kp = k && k.ok ? k : null;
   const price = kp ? fmtAm(kp.am) : s.odds != null ? fmtOdds(s.odds) : "";
-  const edge = s.bet && kp ? Math.round((s.bet.wc - kp.price) * 100) : null, hot = edge != null && edge >= (s.bet.minEdge ?? 3);
+  // v7: a model-vs-price gap is not a bet (pre-game or live), so the board no longer lights it up as one
+  const edge = s.bet && kp ? Math.round((s.bet.wc - kp.price) * 100) : null, hot = false;
   const nm = legLabel(s.leg);
   return <button onClick={() => cartToggle(s.leg)} aria-pressed={on} aria-label={`${on ? "take off the slip" : "add to the slip"}: ${nm}`} title={kp ? `Kalshi ${cents(kp.price)}${s.bet ? ` · ${s.bet.live ? "live algo" : "sim"} ${Math.round(s.bet.wc * 100)}%` : ""}` : s.odds != null ? "posted line (Kalshi prices it on the slip)" : "Kalshi prices it on the slip"}
     style={{ display: "grid", gridTemplateColumns: compact ? "minmax(0,1fr)" : "minmax(0,1fr) auto", gap: compact ? 2 : 4, alignItems: "center", width: "100%", padding: compact ? "5px 5px" : "8px", border: `1px solid ${on ? NEON.teal : hot ? NEON.green : T.line}`, background: on ? "rgba(23,242,208,.16)" : hot ? "rgba(43,255,136,.08)" : "rgba(9,2,17,.6)", boxShadow: hot && !on ? `0 0 10px ${NEON.green}55` : "none", color: T.ink, fontFamily: F.m, fontSize: compact ? 11 : 12, cursor: "pointer", textAlign: "left" }}>
@@ -3225,7 +3256,8 @@ const edgeLine = (col, ka, kh) => {
   const best = [e(col.a, ka), e(col.h, kh)].filter(Boolean).sort((x, y) => y.v - x.v)[0];
   if (!best) { const b = [col.a?.bet, col.h?.bet].filter(Boolean).sort((x, y) => y.edge - x.edge)[0]; return b ? { t: `sim ${Math.round(b.wc * 100)}%`, c: T.faint } : null; }
   const live = !!best.s.bet?.live, need = best.s.bet?.minEdge ?? 3, who = live ? "live algo" : "sim";
-  return best.v >= need ? { t: `${live ? "LIVE EDGE · " : ""}${best.s.label} · ${who} ${Math.round(best.wc * 100)}% · edge +${best.v}`, c: NEON.green } : { t: `${who} ${Math.round(best.wc * 100)}% · no edge${live ? " (live needs +5)" : ""}`, c: T.faint };
+  // v7: live model edges are PRACTICE only (the model's disagreements with the price lost before the start too)
+  return best.v >= need ? { t: `${live ? "LIVE PRACTICE · " : ""}${best.s.label} · ${who} ${Math.round(best.wc * 100)}% · model +${best.v}${live ? " (not a bet)" : ""}`, c: live ? NEON.teal : T.faint } : { t: `${who} ${Math.round(best.wc * 100)}% · no edge${live ? " (live needs +5)" : ""}`, c: T.faint };
 };
 // the Kalshi price of every side on the board (public prices: no key needed to look). One object, so the price
 // lookups don't restart on every render.
@@ -3606,10 +3638,10 @@ function FeedView({ sport, league, onPickSport, onPick, onBox, onBetsTab, field,
               <span style={{ display: "grid", placeItems: "center", width: 58, height: 58, border: `2px solid ${GRADE_C(hero.grade)}`, color: GRADE_C(hero.grade), fontFamily: F.d, fontWeight: 900, fontSize: 26 }}>{hero.grade}</span>
             </div>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 12, fontSize: 12 }}>
-              <span style={{ padding: "5px 9px", border: `1px solid ${NEON.green}`, color: NEON.green }}>SIM {Math.round(hero.pick.wc * 100)}%</span>
+              <span style={{ padding: "5px 9px", border: `1px solid ${NEON.green}`, color: NEON.green }}>GAP {signed((hero.pick.mev ?? 0) * 100)}%</span>
               <span style={{ padding: "5px 9px", border: `1px solid ${T.line}` }}>posted {fmtOdds(hero.pick.odds)}</span>
-              <span style={{ padding: "5px 9px", border: `1px solid ${T.line}` }}>{hero.pick.edge >= 0 ? "+" : ""}{hero.pick.edge.toFixed(1)} pts edge</span>
-              {hero.pick.need != null && <span style={{ padding: "5px 9px", border: `1px solid ${T.line}` }}>good to {fmtOdds(hero.pick.need)}</span>}
+              <span style={{ padding: "5px 9px", border: `1px solid ${T.line}` }}>fair {Math.round((hero.pick.fair ?? 0) * 100)}% · {hero.pick.fairN} books</span>
+              {hero.pick.need7 != null && <span style={{ padding: "5px 9px", border: `1px solid ${T.line}` }}>good to {fmtOdds(hero.pick.need7)}</span>}
             </div>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 14, alignItems: "center" }}>
               {add(heroLeg)}
@@ -3623,7 +3655,7 @@ function FeedView({ sport, league, onPickSport, onPick, onBox, onBetsTab, field,
             {picks.slice(1, 7).map(g => { const x = legOfBet(g, g.pick), on = inCart.has(pickKey(x.leg)); return <div key={g.id} style={{ border: `1px solid ${T.line}`, padding: 10, display: "grid", gap: 5 }}>
               <span style={{ fontSize: 10, color: T.faint }}>{statusTxt(g)} · grade <b style={{ color: GRADE_C(g.grade) }}>{g.grade}</b></span>
               <b style={{ fontFamily: F.d, fontSize: 12, overflowWrap: "anywhere" }}>{g.pick.label.replace(/\s*\([^)]*\)\s*$/, "")}</b>
-              <span style={{ fontSize: 11, color: NEON.green }}>sim {Math.round(g.pick.wc * 100)}% · +{g.pick.edge.toFixed(1)} pts</span>
+              <span style={{ fontSize: 11, color: NEON.green }}>gap {signed((g.pick.mev ?? 0) * 100)}% · {g.pick.fairN} books</span>
               <button onClick={() => cartToggle(x.leg)} aria-pressed={on} style={{ padding: 8, border: `1px solid ${on ? NEON.teal : T.chrome}`, background: on ? "rgba(23,242,208,.16)" : "rgba(143,0,255,.2)", color: "#fff", fontFamily: F.m, cursor: "pointer" }}>{on ? "✓ on slip" : `add · ${fmtOdds(g.pick.odds)}`}</button>
             </div>; })}
           </div>
@@ -4157,8 +4189,8 @@ function BlenderBlock({ r, sport }) {
 function SlateRow({ r, sport, open, onToggle, onRunFull }) {
   const cfg = SPORT_CFG[sport], A = r.md.away, H = r.md.home, pk = r.pick, g = GRADE[r.grade] || GRADE.PASS;
   let head, sub, right = null;
-  if (r.status === "bet") { head = pk.label; sub = `${MKT_NAME[pk.market]} · algo ${pc(pk.wc)}${pk.wcRaw != null && Math.abs(pk.wcRaw - pk.wc) > 0.005 ? ` (sim ${pc(pk.wcRaw)})` : ""} vs ${pc(pk.fair)} priced · edge ${signed(pk.edge)} pts`; right = <div style={{ textAlign: "right" }}><div style={{ fontFamily: F.d, fontSize: 15, fontWeight: 700, color: g.c }}>{signed(pk.ev * 100)}%</div><div style={{ fontSize: 10, color: T.dim }}>EV</div></div>; }
-  else if (r.status === "pass") { head = r.gate ? "Under the pick bar" : "No value at these prices"; sub = `closest: ${pk.label} · EV ${signed(pk.ev * 100)}%${Number.isFinite(pk.need) ? ` · a bet at ${fmtOdds(pk.need)} or better` : ""}`; }
+  if (r.status === "bet") { head = pk.label; sub = `${MKT_NAME[pk.market]} · fair ${pc(pk.fair)} from ${pk.fairN} books · model ${pc(pk.modelP)} · stake ${pk.stake}u`; right = <div style={{ textAlign: "right" }}><div style={{ fontFamily: F.d, fontSize: 15, fontWeight: 700, color: g.c }}>{signed(pk.mev * 100)}%</div><div style={{ fontSize: 10, color: T.dim }}>GAP</div></div>; }
+  else if (r.status === "pass") { head = r.practice ? "Practice pick" : r.gate ? "Under the pick bar" : "No value at these prices"; sub = `${r.practice ? "" : "closest: "}${pk.label} · ${gapWords(pk)}${Number.isFinite(pk.need7) && !r.practice ? ` · a bet at ${fmtOdds(pk.need7)} or better` : ""}`; }
   else if (r.status === "model") { const homeFav = r.pricing.pH >= r.pricing.pA; head = `Algo leans ${homeFav ? H.abbr : A.abbr}`; sub = `${pc(Math.max(r.pricing.pH, r.pricing.pA))} to win · no usable odds found, so there is nothing to price`; }
   else { head = "Not enough sourced data to simulate"; sub = r.flags[0] || ""; }
   const proj = r.proj ? `proj ${A.abbr} ${r.proj.away.toFixed(1)} – ${H.abbr} ${r.proj.home.toFixed(1)} · total ${r.proj.total.toFixed(1)}` : "";
@@ -4323,7 +4355,7 @@ function BestPickScreen({ ranked, sport, meta, onBack, onSlate, onRunFull, onRef
         <div style={{ textAlign: "center", padding: "26px 0 10px" }}>
           <div style={{ fontFamily: F.d, fontSize: 24, fontWeight: 900, color: T.dim, letterSpacing: 3 }}>NO PLAY</div>
           <div style={{ fontSize: 13, color: T.dim, marginTop: 10, lineHeight: 1.7 }}>{rows.length ? `The algo finds no bet worth making on this ${cfg.label} slate at the posted prices.` : `No ${cfg.label} games with usable data were found for this slate.`}</div>
-          {closest && <div style={{ fontSize: 12, color: T.dim, marginTop: 10, lineHeight: 1.6 }}>Closest: {closest.md.away.abbr} @ {closest.md.home.abbr}, {closest.pick.label} (EV {signed(closest.pick.ev * 100)}%){Number.isFinite(closest.pick.need) ? `. It becomes a bet at ${fmtOdds(closest.pick.need)} or better.` : ""}</div>}
+          {closest && <div style={{ fontSize: 12, color: T.dim, marginTop: 10, lineHeight: 1.6 }}>Closest: {closest.md.away.abbr} @ {closest.md.home.abbr}, {closest.pick.label} ({gapWords(closest.pick)}){closest.practice ? `. ${closest.gate}.` : Number.isFinite(closest.pick.need7) ? `. It becomes a bet at ${fmtOdds(closest.pick.need7)} or better.` : closest.gate ? `. ${closest.gate}.` : ""}</div>}
         </div>
         {algo}{footer}
       </Panel>
@@ -4349,10 +4381,10 @@ function BestPickScreen({ ranked, sport, meta, onBack, onSlate, onRunFull, onRef
         <div style={{ fontSize: 11, color: g.c, letterSpacing: 2, marginTop: 6 }}>{lean ? "ALGO LEAN" : MKT_NAME[pk.market]}</div>
       </div>
       {!lean && <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10 }}>
-        {tile("ALGO PROBABILITY", pc(pk.wc), pk.push > 0.005 ? `push ${pc(pk.push)}` : "", g.c)}
-        {tile("PRICED IN", pc(pk.fair), "no-vig", T.ink)}
-        {tile("EDGE", `${signed(pk.edge)} pts`, "algo minus priced", g.c)}
-        {tile("EV PER $100", money(pk.ev), `${signed(pk.ev * 100)}%`, g.c)}
+        {tile("PRICE GAP", `${signed(pk.mev * 100)}%`, `${fmtOdds(pk.odds)} vs fair`, g.c)}
+        {tile("FAIR PRICE", pc(pk.fair), `${pk.fairN} fresh books, no vig`, T.ink)}
+        {tile("MODEL (RECALIBRATED)", pc(pk.modelP), pk.push > 0.005 ? `push ${pc(pk.push)}` : "a check, not the pick", T.ink)}
+        {tile("STAKE", `${pk.stake}u`, "quarter Kelly at fair", g.c)}
       </div>}
       {lean && <div style={{ display: "flex", gap: 8, marginTop: 10 }}>{tile("ALGO WIN PROBABILITY", pc(Math.max(r.pricing.pH, r.pricing.pA)), "", g.c)}{tile("PROJECTED", `${A.abbr} ${r.proj.away.toFixed(1)} – ${H.abbr} ${r.proj.home.toFixed(1)}`, `total ${r.proj.total.toFixed(1)}`, T.ink)}</div>}
       <div style={{ marginTop: 16, paddingTop: 12, borderTop: `1px solid ${T.line}` }}>
@@ -4362,7 +4394,7 @@ function BestPickScreen({ ranked, sport, meta, onBack, onSlate, onRunFull, onRef
       </div>
       {runners.length > 0 && <div style={{ marginTop: 12, paddingTop: 12, borderTop: `1px solid ${T.line}` }}>
         <div style={{ fontFamily: F.d, fontSize: 11, letterSpacing: 2, color: T.chrome, marginBottom: 6 }}>NEXT BEST</div>
-        {runners.map(x => <div key={x.id} style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 12, color: T.dim, padding: "4px 0" }}><span>#{x.rank} {x.md.away.abbr} @ {x.md.home.abbr}: <span style={{ color: T.ink }}>{x.pick.label}</span></span><span style={{ color: (GRADE[x.grade] || GRADE.PASS).c }}>{signed(x.pick.ev * 100)}% EV</span></div>)}
+        {runners.map(x => <div key={x.id} style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 12, color: T.dim, padding: "4px 0" }}><span>#{x.rank} {x.md.away.abbr} @ {x.md.home.abbr}: <span style={{ color: T.ink }}>{x.pick.label}</span></span><span style={{ color: (GRADE[x.grade] || GRADE.PASS).c }}>{x.pick.mev != null ? `${signed(x.pick.mev * 100)}% gap` : "no books"}</span></div>)}
       </div>}
       {algo}{footer}
     </Panel>
@@ -4931,7 +4963,7 @@ function tennisCall(D) {
   if (!D.bets.length) return ["No Kalshi prices for this match, so this is a lean, not a priced bet."];
   const v = bestValue(D.bets), c = algoCall(D.bets, { dq: D.dq }), sg = x => (x > 0 ? "+" : "") + x;
   return [v ? `Best value: ${v.label}, the algo's ${tPct(v.wc)} against ${tPct(v.fair)} on Kalshi (${sg(v.edge.toFixed(1))} pts, ${sg((v.ev * 100).toFixed(1))}% expected return after fees).` : "Best value: none. Neither side clears Kalshi's price after fees.",
-    c ? `Best bet (the algo's call): ${c.b.label}. Grade ${c.g}, ${tPct(c.b.wc)} to win against ${tPct(c.b.fair)} priced, ${sg(c.b.edge.toFixed(1))} pts. A quarter-Kelly stake is about ${(Math.max(0, c.b.kelly) / 4 * 100).toFixed(1)}% of a bankroll.` : "Best bet (the algo's call): pass. Nothing earns a grade."];
+    c ? `Model's call (no multi-book price for tennis, so not a v7 bet): ${c.b.label}. Grade ${c.g}, ${tPct(c.b.wc)} to win against ${tPct(c.b.fair)} priced, ${sg(c.b.edge.toFixed(1))} pts. A quarter-Kelly stake is about ${(Math.max(0, c.b.kelly) / 4 * 100).toFixed(1)}% of a bankroll.` : "Best bet (the algo's call): pass. Nothing earns a grade."];
 }
 function tennisRundownSections(D) {
   const { m, S, pa, pb, h2h, fit, tour, bo, slam } = D, A = m.a.name, B = m.b.name, a = surname(A), b = surname(B), sec = [];
