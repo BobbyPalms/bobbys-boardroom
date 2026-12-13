@@ -24,7 +24,7 @@ import { MU_FAMILY, MU_SOCCER, statsUrl, seasonUrl, buildLeague, allowedFromGame
 import { NWS, WEATHER_SPORTS, GAME_HOURS, outdoorGames, geoQueries, nominatimUrl, parsePoint, hourlyFor, gridFor, alertsFor, obsOf, gameWeather, gameWindow } from "../src/weather.js";
 import { parseInjuries, diffInjuries, severity } from "../src/alerts.js";
 import { athleteSeasonUrl, playerRating } from "../src/routes.js";
-import { ODDS_KEYS, CREDITS_PER_CALL, sportsUrl, eventsUrl, oddsUrl, oddsHeaders, parseEvent, matchEvents, storeEvent, pace } from "../src/odds.js";
+import { ODDS_KEYS, CREDITS_PER_CALL, sportsUrl, eventsUrl, oddsUrl, oddsHeaders, parseEvent, matchEvents, storeEvent, pace, AN_LEAGUE, AN_KEYS, anBooksUrl, parseANBoard, keepOthers } from "../src/odds.js";
 import { parseTennis, parseUFC, fitElo, tennisProfiles, h2hShard } from "../src/ratings.js";
 
 const FORCE_BACKFILL = process.argv.includes("--backfill");
@@ -516,23 +516,59 @@ async function oddsJob() {
     pulled++;
     (got[sp] = got[sp] || []).push(...odds.map(parseEvent).filter(e => Object.keys(e.books).length));
   }
-  // match to ESPN's games (the boards for the coming week) and merge with what's on file
-  for (const [sp, events] of Object.entries(got)) {
-    const days = Array.from({ length: 8 }, (_, i) => ymd(new Date(Date.now() + (i - 1) * 864e5)));
-    const jobs = [];
-    for (const d of days) for (const league of await BOARDS.leaguesOn(sp, d).catch(() => [])) jobs.push([league, d]);
-    const boards = await pool(jobs, 6, ([league, d]) => BOARDS.board(sp, league, d).catch(() => null));
-    const games = [];
-    boards.forEach((j, i) => { if (j) for (const g of parseScoreboard(j, sp, { league: jobs[i][0] })) games.push({ id: g.id, date: g.date, home: { name: g.home.name }, away: { name: g.away.name } }); });
-    const match = matchEvents(events, games), F = read(`data/odds/${sp}.json`, { games: {} }), keep = {};
-    for (const [id, g] of Object.entries(F.games || {})) if (Date.parse(g.t) > Date.now() - 6 * 3600e3) keep[id] = g;
-    // the books' consensus the first time we saw it is the game's opening line (for line movement across the books)
-    for (const [id, m] of Object.entries(match)) { const x = storeEvent(m.e, m.swapped), c = x.cons || {}; keep[id] = { ...x, open: keep[id]?.open || { awaySpread: c.awaySpread ?? null, total: c.total ?? null, homeML: c.homeML ?? null, awayML: c.awayML ?? null }, at: now() }; }
-    write(`data/odds/${sp}.json`, { games: keep });
-    console.log(`odds ${sp}: ${Object.keys(match).length} of ${events.length} book events matched to ESPN games (${Object.keys(keep).length} on file)`);
-  }
+  for (const [sp, events] of Object.entries(got)) await storeOdds(sp, events, new Set(["pinnacle"]), "Pinnacle (The Odds API)");
   write("data/odds/meta.json", M);
   console.log(`odds: ${pulled} sport pulls, ${M.remaining ?? "?"} credits left, each sport every ${minutes} min${M.error ? ` (${M.error})` : ""}`);
+}
+
+// match book events to ESPN's games (the boards for the coming week) and merge them into data/odds/<SPORT>.json. `mine` is
+// the set of book keys this source owns: its fresh prices replace its old ones, and the other source's books stay.
+async function storeOdds(sp, events, mine, label) {
+  const days = Array.from({ length: 8 }, (_, i) => ymd(new Date(Date.now() + (i - 1) * 864e5)));
+  const jobs = [];
+  for (const d of days) for (const league of await BOARDS.leaguesOn(sp, d).catch(() => [])) jobs.push([league, d]);
+  const boards = await pool(jobs, 6, ([league, d]) => BOARDS.board(sp, league, d).catch(() => null));
+  const games = [];
+  boards.forEach((j, i) => { if (j) for (const g of parseScoreboard(j, sp, { league: jobs[i][0] })) games.push({ id: g.id, date: g.date, home: { name: g.home.name }, away: { name: g.away.name } }); });
+  const match = matchEvents(events, games), F = read(`data/odds/${sp}.json`, { games: {} }), keep = {}, at = new Date().toISOString();
+  for (const [id, g] of Object.entries(F.games || {})) if (Date.parse(g.t) > Date.now() - 6 * 3600e3) keep[id] = g;
+  for (const [id, m] of Object.entries(match)) {
+    const fl = storeEvent(m.e, m.swapped).books;            // this source's books, flipped to ESPN's home/away
+    const books = { ...keepOthers(keep[id]?.books, mine), ...Object.fromEntries(Object.entries(fl).map(([k, b]) => [k, { ...b, at: b.at || at }])) };
+    const y = storeEvent({ oid: m.e.oid, t: m.e.t, books }, false), c = y.cons || {};
+    // the opening line: Action Network's "Open" book, else the books' consensus the first time we saw the game
+    const op = m.e.open ? (m.swapped ? { awaySpread: m.e.open.awaySpread != null ? -m.e.open.awaySpread : null, total: m.e.open.total, homeML: m.e.open.awayML, awayML: m.e.open.homeML } : m.e.open) : null;
+    keep[id] = { ...y, open: keep[id]?.open || op || { awaySpread: c.awaySpread ?? null, total: c.total ?? null, homeML: c.homeML ?? null, awayML: c.awayML ?? null }, at };
+  }
+  write(`data/odds/${sp}.json`, { games: keep });
+  console.log(`odds ${sp} (${label}): ${Object.keys(match).length} of ${events.length} events matched to ESPN games (${Object.keys(keep).length} on file)`);
+  return Object.keys(match).length;
+}
+
+// ---- 9b. every US sportsbook, free, every run (Action Network): today's games each run, tomorrow's every 30 minutes,
+// football's week every 30 minutes. One failed pull keeps the books on file (they age out of "fresh" on their own).
+async function anJob() {
+  const T = read("data/odds/an.json", { last: {}, sports: {} }), stamp = new Date().toISOString();
+  for (const sp of sports.filter(x => AN_LEAGUE[x])) {
+    const etYmd = t => new Date(t).toLocaleDateString("en-CA", { timeZone: "America/New_York" }).replace(/-/g, "");
+    const week = sp === "NFL" || sp === "CFB", today = etYmd(Date.now()), tomorrow = etYmd(Date.now() + 864e5);
+    const pulls = week ? [null] : [today, tomorrow];
+    const events = [];
+    for (const d of pulls) {
+      const k = `${sp}|${d || "week"}`, slow = week || d === tomorrow;
+      if (slow && Date.now() - Date.parse(T.last[k] || 0) < 30 * 60e3) continue;
+      await sleep(400); calls++;
+      const txt = await getText(anBooksUrl(sp, d));
+      let j = null; try { j = txt && JSON.parse(txt); } catch (_) { j = null; }
+      if (!j) { fails++; continue; }
+      T.last[k] = stamp;
+      events.push(...parseANBoard(j, stamp));
+    }
+    if (!events.length) continue;
+    const n = await storeOdds(sp, events, AN_KEYS, "Action Network");
+    T.sports[sp] = { at: stamp, events: events.length, matched: n, books: Math.round(events.reduce((t, e) => t + Object.keys(e.books).length, 0) / events.length * 10) / 10 };
+  }
+  write("data/odds/an.json", T);
 }
 
 
@@ -581,6 +617,7 @@ for (const s of sports) {
 try { await matchupsDue(); } catch (e) { console.error("matchups", e); fails++; }
 for (const s of sports.filter(x => WEATHER_SPORTS.includes(x))) { try { await weatherJob(s); } catch (e) { console.error("weather", s, e); fails++; } }
 try { await newsJob(); } catch (e) { console.error("news", e); fails++; }
+try { await anJob(); } catch (e) { console.error("action network", String(e?.message || e)); fails++; }
 try { await oddsJob(); } catch (e) { console.error("odds", String(e?.message || e).replace(/[0-9a-f]{24,}/gi, "[key]")); fails++; }
 if (HOURLY) JOBS.hourly = new Date().toISOString();
 mkdirSync("data/meta", { recursive: true }); writeFileSync("data/meta/jobs.json", JSON.stringify(JOBS));

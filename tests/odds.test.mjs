@@ -37,7 +37,7 @@ check("match: teams listed the other way round (neutral site) are flipped to ESP
 
 // pacing
 const p500 = pace({ remaining: 500, nKeys: 17, now: Date.parse("2026-12-01T00:00:00Z") });
-check("pace: a 500-credit month across 17 sports pulls each about every 2.5 days", p500.minutes > 2 * 1440 && p500.minutes < 4 * 1440, p500);
+check("pace: a 500-credit month across 17 sports pulls each about once a day (Pinnacle moneylines, 1 credit a call)", p500.minutes > 0.6 * 1440 && p500.minutes < 1.6 * 1440, p500);
 const pBig = pace({ remaining: 20000, nKeys: 17, now: Date.parse("2026-12-01T00:00:00Z") });
 check("pace: a big plan pulls often (never under 10 minutes)", pBig.minutes >= 10 && pBig.minutes < 120, pBig);
 check("pace: nothing left past the reserve -> stop", pace({ remaining: 20, nKeys: 5 }).minutes === Infinity);

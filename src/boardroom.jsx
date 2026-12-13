@@ -14,7 +14,7 @@ import { TECHS, VOTERS, BLEND_PRIOR, eloFit, eloProbs, pythProbs, sharpProbs, bl
 import { snapGame, kalshiProbs, impliedMargin, impliedLine } from "./kalshilog.js";
 import { MU_FAMILY, matchupReport, teamCell } from "./matchups.js";
 import { WEATHER_SPORTS } from "./weather.js";
-import { ODDS_KEYS, consensus as booksConsensus } from "./odds.js";
+import { ODDS_KEYS, consensus as booksConsensus, freshBooks } from "./odds.js";
 import { depthUrl, parseDepth, buildRoster, rosterPower, lineGrade, DEPTH_SPORTS, ROSTER_FAM } from "./roster.js";
 import { ROUTES, scoreboardUrl, standingsUrl, summaryUrl, parseStandings, leagueAvg, parseScoreboard, parseSummary, injuryNote, finalsFrom, espnSeason, ymd, etDayLabel, makeBoards, pool, sportsDay, sportsDayISO, fieldBoard, leagueName, seasonStartYear, FIELD_SPORTS } from "./routes.js";
 
@@ -1851,6 +1851,62 @@ function pickBar(b, sport) {
   return null;
 }
 
+// ─── Engine v7 (2026-12-12): bet price gaps, prove them on the closing line ─────────────────────────────────────
+// Evidence [S] from this site's graded log, Nov 3 - Dec 12 (every play the engine rated +EV):
+//  • The model's disagreements with the price were noise: every EV bucket lost, and the biggest "edges" lost most
+//    (plays rated 7-12% EV: -32.7% a unit). Its chances ran high everywhere (favourites it called 57% won 52%).
+//  • Underdogs longer than +250 lost 178 of the 267 units; the model said 14%, the market 12.5%, they won 9.2%. The
+//    v5 floor never reached the v4 sports (CBB/CBBW/NHL): 16 such picks since Nov 28, 0 wins, -16 units.
+//  • Closing-line value was negative in all seven priced sports (298 bets, about -3.4%, 25% beat the close).
+// So a v7 pick is a PRICE GAP: the best price on offer (a book, or Kalshi with its fee) beats the fair price of at least
+// V7.minBooks fresh books by V7.minGap, on a moneyline side the market gives 30%+, with the model (recalibrated on the
+// graded log, see calP) not against it. A market turns official only once its v7 entries have proven themselves on the
+// closing line (V7.clvMin bets, mean CLV >= 0); until then the same bet is a PRACTICE pick: logged with its entry, graded
+// and scored on the close, but not an official pick. Every sport runs v7 (the v4/v5/v6 pricing stays as it was).
+const V7 = { mlFloor: 0.30, minGap: 0.02, minBooks: 6, modelTol: 0.02, clvMin: 50, stakeCap: 1 };
+const MK_NAME = { ML: "Moneylines", SPR: "Spreads", TOT: "Totals" };
+// recalibrated model chance (Platt scaling per sport and market, learned from graded plays; identity until 200 of them)
+const calP = (sport, market, p) => { const c = LEARNED[sport]?.cal?.[market]; if (!c || !(p > 0 && p < 1)) return p; const z = c.a + c.b * Math.log(p / (1 - p)); return 1 / (1 + Math.exp(-z)); };
+function fitPlatt(xs, lam = 2) {                              // xs: [p, y]; ridge pull toward "as is" (a 0, b 1)
+  if (xs.length < 200) return null;
+  let a = 0, b = 1;
+  for (let it = 0; it < 30; it++) {
+    let ga = -lam * a, gb = -lam * (b - 1), haa = -lam, hab = 0, hbb = -lam;
+    for (const [p, y] of xs) { const x = Math.log(clampTo(p, 1e-4, 1 - 1e-4) / (1 - clampTo(p, 1e-4, 1 - 1e-4))), q = 1 / (1 + Math.exp(-(a + b * x))), r = y - q, w = q * (1 - q); ga += r; gb += r * x; haa -= w; hab -= w * x; hbb -= w * x * x; }
+    const det = haa * hbb - hab * hab; if (!det) break;
+    const da = (hbb * ga - hab * gb) / det, db = (haa * gb - hab * ga) / det;
+    a -= da; b -= db;
+    if (Math.abs(da) + Math.abs(db) < 1e-7) break;
+  }
+  return Number.isFinite(a) && Number.isFinite(b) ? { a: +a.toFixed(4), b: +b.toFixed(4), n: xs.length } : null;
+}
+// the fresh books' fair chance for this exact bet (same market and line), or null
+function v7Fair(b, m) {
+  const F = m?.booksStale ? null : m?.fair; if (!F) return null;
+  if (b.market === "ML") return F.ml && F.ml.n >= V7.minBooks ? { p: b.fair, n: F.ml.n } : null;
+  const f = b.market === "SPR" ? F.sp : F.tot, L = b.market === "SPR" ? (b.side === "away" ? b.line : -b.line) : b.line;
+  return f && f.n >= V7.minBooks && Math.abs(f.line - L) < 0.01 ? { p: b.fair, n: f.n } : null;
+}
+// price gap of one bet: EV at the books' fair chance (pushes refunded), and a quarter-Kelly stake on it
+function v7Gap(b, rec, sport) {
+  const f = v7Fair(b, rec.mkt), d = decOdds(b.odds) - 1, mp = calP(sport, b.market, b.wc);
+  if (!f) return { mev: null, fairN: 0, modelP: mp };
+  const pu = b.push || 0, mev = (1 - pu) * (f.p * (d + 1) - 1), k = Math.max(0, (f.p * (d + 1) - 1) / d);
+  return { mev, fairN: f.n, modelP: mp, mStake: Math.round(Math.min(V7.stakeCap, KELLY.frac * k * 100) * 100) / 100 };
+}
+// why a bet is not an official v7 pick: null = official; practice = it clears every bar but the closing-line proof
+function pickBarV7(b, sport) {
+  const hard = why => ({ why, practice: false });
+  if (b.market === "ML" && b.fair < V7.mlFloor) return hard(`Longshot: the market gives this side ${(b.fair * 100).toFixed(0)}%, under the ${V7.mlFloor * 100}% floor`);
+  if (b.mev == null) return hard(`No fresh price from ${V7.minBooks}+ books on this line: a real price gap can't be told from model noise`);
+  if (b.mev < V7.minGap) return hard(`Price gap ${(b.mev * 100).toFixed(1)}% vs the fair price of ${b.fairN} books, under the ${V7.minGap * 100}% bar`);
+  if (b.modelP < b.fair - V7.modelTol) return hard(`The model (recalibrated) gives ${(b.modelP * 100).toFixed(0)}% against a ${(b.fair * 100).toFixed(0)}% fair price: it's against this side`);
+  if (LEARNED[sport]?.bench?.includes(b.market)) return hard(`${MK_NAME[b.market]} are benched for this sport: the sim's side has been losing there`);
+  const c = LEARNED[sport]?.clv7?.[b.market];
+  if (!(c && c.n >= V7.clvMin && c.mean >= 0)) return { why: `Practice pick: ${MK_NAME[b.market].toLowerCase()} here turn official after ${V7.clvMin} v7 bets beat the closing line on average (${c?.n ? `${c.n} so far, ${(c.mean * 100).toFixed(1)}%` : "none yet"})`, practice: true };
+  return null;
+}
+
 // ─── Engine v6: the blender (src/blender.js) ─────────────────────────────────────────────────────────────
 // Every game gets each technique's own answer (books, Kalshi, the 10K sim, Elo, Pythagorean, sharp money), pooled with
 // per-sport weights learned from graded games (the books lead until another technique beats them on new games). The
@@ -1888,10 +1944,12 @@ const BOOK_FRESH = 45 * 60e3;
 function booksMarket(sport, g) {
   const b = g?.id ? BOOKS[sport]?.[String(g.id)] : null, e = g?.mkt || {};
   if (!b?.books || g.state === "in" || g.state === "post") return null;
-  const c = booksConsensus(b.books, { maxAge: BOOK_FRESH });
-  if (!c) return null;
-  const show = { books: b.books, best: c.best, nBooks: c.n, booksAt: b.at || null, sharpBooks: c.sharp, fairDisplay: c.fair || null, cons: c };
-  if (!(Date.now() - Date.parse(b.at || 0) <= BOOK_FRESH)) return { ...e, ...show, booksStale: true };
+  const all = booksConsensus(b.books, { maxAge: BOOK_FRESH });
+  if (!all) return null;
+  // v7: the fair price and the best price come from fresh books only (a stale Pinnacle line would otherwise lead the fair)
+  const fb = freshBooks(b.books, BOOK_FRESH), c = Object.keys(fb).length ? booksConsensus(fb, { maxAge: BOOK_FRESH }) : null;
+  const show = { books: b.books, best: (c || all).best, nBooks: all.n, nFresh: c ? c.n : 0, booksAt: b.at || null, sharpBooks: (c || all).sharp, fairDisplay: (c || all).fair || null, cons: c || all };
+  if (!c || !(Date.now() - Date.parse(b.at || 0) <= BOOK_FRESH)) return { ...e, ...show, booksStale: true };
   const B = c.best || {}, F = c.fair || {}, px = (x, d) => x?.price ?? d;
   const same = (x, y) => x != null && y != null && Math.abs(x - y) < 0.01, o = b.open || {};
   const spL = B.line ?? c.awaySpread ?? e.awaySpread, toL = B.total ?? c.total ?? e.total;
@@ -2058,6 +2116,8 @@ function candidates(rec, px, sport, totalsOk) {
 }
 
 const pc = (v, d = 1) => `${(v * 100).toFixed(d)}%`;
+// v7 grade: by the size of the price gap and how many books stand behind the fair price
+const gradeV7 = b => (!b || !(b.mev > 0) ? "PASS" : b.mev >= 0.05 && b.fairN >= 10 ? "A" : b.mev >= 0.03 ? "B" : "C");
 function gradeOf(b, dq) {
   if (!b || b.ev <= 0) return "PASS";
   if (b.edge >= 5 && b.ev >= 0.06 && dq >= 5 && !b.capped) return "A";
@@ -2068,6 +2128,8 @@ function gradeOf(b, dq) {
 function buildWhy(rec, sport) {
   const cfg = SPORT_CFG[sport], A = rec.md.away.abbr, H = rec.md.home.abbr, u = cfg.unit, why = [], flags = [];
   const pk = rec.pick, pj = rec.proj;
+  if (pk && pk.mev != null) why.push(`Price gap (v7): ${fmtOdds(pk.odds)} is ${(pk.mev * 100).toFixed(1)}% better than the fair price of ${pk.fairN} fresh books (${pc(pk.fair)}). The model, recalibrated on the graded games, gives ${pc(pk.modelP)}${pk.modelP >= pk.fair - V7.modelTol ? ", so it doesn't stand against it" : ", against it"}.`);
+  if (pk && rec.practice === pk) flags.push(`${pk.bar}.`);
   if (pk) {
     const dollars = `${pk.ev >= 0 ? "+" : "-"}$${Math.abs(pk.ev * 100).toFixed(2)} per $100`;
     if (pk.market === "ML") {
@@ -2154,13 +2216,17 @@ function rankSlate(rawGames, sport) {
     r.bets.forEach(b => { b.vote = voteBet(r, b, sport); });
     const f = DQ_FACTOR[Math.max(0, Math.min(6, r.dq))];
     r.bets.forEach(b => { b.score = b.kelly * 100 * f; });
-    r.bets.forEach(b => { b.bar = b.ev > 0 ? pickBar(b, sport) : null; });
-    const pos = r.bets.filter(b => b.ev > 0 && !b.bar).sort((a, b) => b.score - a.score || b.ev - a.ev);
-    r.gate = null;
+    r.bets.forEach(b => { b.v5bar = b.ev > 0 ? pickBar(b, sport) : null; });                // the old bar, kept for the record
+    // v7: price gaps only (see pickBarV7); the stake is a quarter Kelly at the books' fair chance
+    r.bets.forEach(b => { Object.assign(b, v7Gap(b, r, sport)); const x = pickBarV7(b, sport); b.bar = x ? x.why : null; b.practice = !!x?.practice; if (b.mev != null) b.score = Math.max(0, b.mev) * 100 * f; });
+    const byGap = (a, b) => (b.mev ?? -9) - (a.mev ?? -9) || b.ev - a.ev;
+    const pos = r.bets.filter(b => b.mev > 0 && !b.bar).sort(byGap), prac = r.bets.filter(b => b.mev > 0 && b.practice).sort(byGap);
+    r.gate = null; r.practice = null;
     if (!r.bets.length) { r.status = "model"; r.pick = null; r.score = 0; r.conv = Math.abs(Math.max(r.pricing.pH, r.pricing.pA) - 0.5); }
-    else if (pos.length) { r.status = "bet"; r.pick = pos[0]; r.score = pos[0].score; }
-    else { r.status = "pass"; r.pick = [...r.bets].sort((a, b) => b.ev - a.ev)[0]; r.score = 0; r.gate = r.pick && r.pick.ev > 0 ? r.pick.bar : null; }
-    r.grade = r.status === "bet" ? gradeOf(r.pick, r.dq) : r.status === "pass" ? "PASS" : "LEAN*";
+    else if (pos.length) { r.status = "bet"; r.pick = { ...pos[0], stake: pos[0].mStake }; r.score = pos[0].score; }
+    else if (prac.length) { r.status = "pass"; r.pick = prac[0]; r.practice = prac[0]; r.score = 0; r.gate = prac[0].bar; }
+    else { r.status = "pass"; r.pick = [...r.bets].sort(byGap)[0]; r.score = 0; r.gate = r.pick ? r.pick.bar : null; }
+    r.grade = r.status === "bet" ? gradeV7(r.pick) : r.status === "pass" ? (r.practice ? "PRACTICE" : "PASS") : "LEAN*";
     r.signals = computeSignals(r.md, s, sport);
     Object.assign(r, buildWhy(r, sport));
   }
@@ -2291,6 +2357,7 @@ const validGame = g => !!(g && typeof g === "object" && g.key && g.sport && SPOR
 const trackKey = (sport, day, a, h) => `${sport}|${day}|${a}@${h}`;
 const PLAY_FIELDS = b => ({ key: b.key, market: b.market, side: b.side, line: b.line, odds: b.odds, label: b.label, wc: b.wc, fair: b.fair, ev: b.ev, edge: b.edge,
   ...(b.stake ? { stake: b.stake } : {}), ...(b.book ? { book: b.book } : {}),
+  ...(b.mev != null ? { mev: r3(b.mev), fairN: b.fairN } : {}), ...(b.modelP != null ? { mp: r3(b.modelP) } : {}),
   ...(b.venue ? { venue: b.venue, bookOdds: b.bookOdds } : {}), ...(b.kAsk != null ? { kAsk: b.kAsk } : {}), ...(b.vote ? { vote: [b.vote.agree, b.vote.n] } : {}) });
 // v6: every technique's answer, kept with the call so the blender can learn each one's weight from the result
 const p3 = p => (p ? [r3(p.h), r3(p.a), r3(p.d || 0)] : null);
@@ -2323,7 +2390,7 @@ function snapRecord(sport, day, r, source) {
     p: { h: px.ml.pH, a: px.ml.pA, d: px.ml.pD || 0 },
     mkt: r.mkt ? { homeML: r.mkt.homeML ?? null, awayML: r.mkt.awayML ?? null, drawML: r.mkt.drawML ?? null, awaySpread: r.mkt.awaySpread ?? null, total: r.mkt.total ?? null,
       so: [r.mkt.awaySpreadOdds ?? null, r.mkt.homeSpreadOdds ?? null], to: [r.mkt.overOdds ?? null, r.mkt.underOdds ?? null], ...(r.mkt.fair ? { fair: fairSnap(r.mkt.fair) } : {}) } : null,
-    plays: (r.bets || []).map(PLAY_FIELDS), pick: r.status === "bet" && r.pick ? r.pick.key : null, grade: r.grade || null, result: null,
+    plays: (r.bets || []).map(PLAY_FIELDS), pick: r.status === "bet" && r.pick ? r.pick.key : null, ...(r.practice ? { practice: r.practice.key } : {}), grade: r.grade || null, result: null, v: 7,
     ...(r.league ? { league: r.league } : {}), ...(r.tech ? { tech: techSnap(r.tech), blend: p3(r.blendP) } : {}), ...(r.kal ? { kal: kalSnap(r.kal) } : {}),
     ...(r.sim ? {} : { thin: true }), pre: preSnap(r, sim0, sport),
   };
@@ -2341,8 +2408,8 @@ function startedET(g) {
 // run before the start overwrites the record (so the last one is the closing snapshot), but entries and the first market
 // seen carry over. Closing line value compares each entry with the close (trackGrade).
 function entryOf(rec) {
-  const pk = rec.pick ? (rec.plays || []).find(p => p.key === rec.pick) : null;
-  return pk && pk.odds != null ? { key: pk.key, market: pk.market, side: pk.side, line: pk.line ?? null, odds: pk.odds, ev: r3(pk.ev), edge: pk.edge != null ? Math.round(pk.edge * 10) / 10 : null, stake: pk.stake ?? null, ...(pk.venue ? { venue: pk.venue } : {}), ...(pk.book ? { book: pk.book } : {}), at: Date.now() } : null;
+  const k = rec.pick || rec.practice, pk = k ? (rec.plays || []).find(p => p.key === k) : null;
+  return pk && pk.odds != null ? { v: 7, ...(rec.pick ? {} : { practice: true }), key: pk.key, market: pk.market, side: pk.side, line: pk.line ?? null, odds: pk.odds, ev: r3(pk.ev), edge: pk.edge != null ? Math.round(pk.edge * 10) / 10 : null, stake: pk.stake ?? null, ...(pk.venue ? { venue: pk.venue } : {}), ...(pk.book ? { book: pk.book } : {}), at: Date.now() } : null;
 }
 function trackUpsert(rec) {
   const st = trackLoad(), old = st.games[rec.key];
@@ -2597,7 +2664,14 @@ function learnFrom(games, sport) {
   const cs = clvStats(Object.values(games).filter(g => g.sport === sport && g.result)), clvOff = [];
   for (const mk of ["ML", "SPR", "TOT"]) { const c = cs[mk]; if (c.n >= CLV_MIN && c.mean + 1.645 * c.se < 0) clvOff.push(mk); }
   const clv = Object.fromEntries(["all", "ML", "SPR", "TOT"].map(k => [k, cs[k].n ? { n: cs[k].n, mean: +cs[k].mean.toFixed(4), se: +cs[k].se.toFixed(4), beat: +cs[k].beat.toFixed(3) } : { n: 0 }]));
-  return { s, h, n, bw, nMl: ml.length, teams, card, blend, clv, ...(v5On(sport) ? { bench, lines, clvOff } : {}) };
+  // v7: recalibration of the engine's chance per market (Platt, every graded side with a price), and closing-line value
+  // of the v7 entries alone (official and practice): the proof a market needs before its picks turn official
+  const doneG = Object.values(games).filter(g => g.sport === sport && g.result);
+  const cal = {};
+  for (const mk of ["ML", "SPR", "TOT"]) { const xs = doneG.flatMap(g => (g.plays || []).filter(p => p.market === mk && p.odds != null && p.wc > 0 && p.wc < 1 && (p.res === "W" || p.res === "L")).map(p => [p.wc, p.res === "W" ? 1 : 0])); const c = fitPlatt(xs); if (c) cal[mk] = c; }
+  const c7 = clvStats(doneG.map(g => ({ ...g, entries: (g.entries || []).filter(e => e.v === 7) })));
+  const clv7 = Object.fromEntries(["all", "ML", "SPR", "TOT"].map(k => [k, c7[k].n ? { n: c7[k].n, mean: +c7[k].mean.toFixed(4), se: +c7[k].se.toFixed(4), beat: +c7[k].beat.toFixed(3) } : { n: 0 }]));
+  return { s, h, n, bw, nMl: ml.length, teams, card, blend, clv, cal, clv7, ...(v5On(sport) ? { bench, lines, clvOff } : {}) };
 }
 // The engine's report card against the market, from every graded game (shown as is, good or bad):
 // how far the projected margin and total landed from the final next to the closing line's miss, the log loss of the
@@ -2668,7 +2742,7 @@ async function fetchFinals(sport, games) {
   return n;
 }
 // The background tracker (scripts/track.mjs, run by the GitHub data job) drives these. The page never logs or grades.
-export const engine = { runSimulations, priceGame, liveState, LEAGUE, learnFrom, buildPlan, fetchMatchup, driverLine, poolSide, powerLeague, RESULTS, _powerFits, startBlend, makeBet, reportCard, candidates, pickBar, fairPrices, V5, V4_KEEP, techAnswers, voteBet, shopKalshi, kalshiAsk, kalshiOdds, blendPrior, blendWeights, setKalshiBook, eloFor, RESULTS_: () => RESULTS, livePrice, liveBase, LIVE_EDGE, kalshi401 };   // for the tests
+export const engine = { V7, pickBarV7, v7Gap, v7Fair, calP, fitPlatt, gradeV7, runSimulations, priceGame, liveState, LEAGUE, learnFrom, buildPlan, fetchMatchup, driverLine, poolSide, powerLeague, RESULTS, _powerFits, startBlend, makeBet, reportCard, candidates, pickBar, fairPrices, V5, V4_KEEP, techAnswers, voteBet, shopKalshi, kalshiAsk, kalshiOdds, blendPrior, blendWeights, setKalshiBook, eloFor, RESULTS_: () => RESULTS, livePrice, liveBase, LIVE_EDGE, kalshi401 };   // for the tests
 export const tracker = { regradeDraws, clvOf, closeChance, clvStats, kellyUnits, entryOf, snapRecord, booksMarket, KELLY, CLV_MIN, pickBar, candidates, makeBet, setLearned: (sp, x) => { LEARNED[sp] = x; }, BOOKS_SET: (sp, g) => { BOOKS[sp] = g; }, fetchSlate, rankSlate, trackSlate, fetchIndiv, trackIndiv, fetchFinals, trackLoad, trackSave, refreshLearned, trackStats, startedET, isIndiv, isField, SPORT_KEYS, TRACK_LS,
   reconstructCall, trackKey, trackUpsert, trackGrade, board, leaguesOn, indivFinal, etISO, LEAGUE, setKalshiBook };
 // <<< SLATE ENGINE
@@ -3967,6 +4041,7 @@ const GRADE = {
   B:      { c:"#C27BFF", t:"SOLID" },
   C:      { c:"#FFC226", t:"LEAN" },
   PASS:   { c:"#8E7BA5", t:"NO EDGE" },
+  PRACTICE:{ c:"#17F2D0", t:"PRACTICE" },
   "LEAN*":{ c:"#B7A6CC", t:"MODEL LEAN" },
   "—":    { c:"#FF5C7C", t:"NO DATA" },
 };
@@ -4125,6 +4200,10 @@ function ReportCard({ sport }) {
   // closing line value first: the measure that tells an edge from luck the fastest
   if (cv?.all?.n > 0) cells.push(["CLOSING LINE VALUE", `${cv.all.mean >= 0 ? "+" : ""}${(cv.all.mean * 100).toFixed(1)}%`, cv.all.n >= 30 ? (cv.all.mean > 0 ? NEON.green : NEON.red) : T.ink, `beat the close on ${Math.round(cv.all.beat * 100)}% of ${cv.all.n} bets${cv.all.n < CLV_MIN ? ` · ${CLV_MIN - cv.all.n} more before it can switch a market off` : ""}`]);
   for (const mk of ["ML", "SPR", "TOT"]) if (cv?.[mk]?.n >= 10) cells.push([`CLV · ${mk === "ML" ? "MONEYLINES" : mk === "SPR" ? "SPREADS" : "TOTALS"}`, `${cv[mk].mean >= 0 ? "+" : ""}${(cv[mk].mean * 100).toFixed(1)}%`, cv[mk].mean > 0 ? NEON.green : NEON.red, `±${(1.645 * cv[mk].se * 100).toFixed(1)}% (90%) · ${cv[mk].n} bets${LEARNED[sport]?.clvOff?.includes(mk) ? " · switched off" : ""}`]);
+  // v7: the closing-line proof each market needs before its picks turn official
+  { const c7 = LEARNED[sport]?.clv7;
+    cells.push(["V7 PROOF", c7?.all?.n ? `${c7.all.mean >= 0 ? "+" : ""}${(c7.all.mean * 100).toFixed(1)}%` : "0 bets", c7?.all?.n >= 30 ? (c7.all.mean >= 0 ? NEON.green : NEON.red) : T.ink,
+      ["ML", "SPR", "TOT"].map(mk => { const x = c7?.[mk]; return `${mk === "ML" ? "ML" : mk === "SPR" ? "spreads" : "totals"} ${x?.n >= V7.clvMin && x.mean >= 0 ? "official" : `${x?.n || 0}/${V7.clvMin}`}`; }).join(" · ")]); }
   cells.push(["GAMES GRADED", String(c.n), T.ink, "every game, logged before it starts"]);
   if (c.mae) cells.push(["MARGIN MISS", `${c.mae[0].toFixed(1)} ${u}`, c.maeMkt ? (c.mae[0] <= c.maeMkt[0] ? NEON.green : T.ink) : T.ink, c.maeMkt ? `closing line missed by ${c.maeMkt[0].toFixed(1)}` : "average miss on the final margin"]);
   if (c.mae) cells.push(["TOTAL MISS", `${c.mae[1].toFixed(1)} ${u}`, c.maeMkt ? (c.mae[1] <= c.maeMkt[1] ? NEON.green : T.ink) : T.ink, c.maeMkt ? `closing total missed by ${c.maeMkt[1].toFixed(1)}` : "average miss on the final total"]);

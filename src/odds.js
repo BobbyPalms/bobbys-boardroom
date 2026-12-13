@@ -17,15 +17,19 @@ export const ODDS_KEYS = {
   CBB: ["basketball_ncaab"], CBBW: ["basketball_wncaab"], NHL: ["icehockey_nhl"], MLB: ["baseball_mlb"],
   Soccer: ["soccer_epl", "soccer_spain_la_liga", "soccer_germany_bundesliga", "soccer_italy_serie_a", "soccer_france_ligue_one", "soccer_usa_mls", "soccer_mexico_ligamx", "soccer_uefa_champs_league", "soccer_uefa_europa_league"],
 };
-export const CREDITS_PER_CALL = 3;                         // markets (3) x regions (us)
+// v7 (2026-12-12): the free plan can't keep ten books fresh (each sport came round about every 3 days), so The Odds API
+// now pulls Pinnacle's moneyline alone (1 credit a call, so each sport comes round about 3x as often) and the US books,
+// spreads and totals come free from Action Network every run (below).
+export const CREDITS_PER_CALL = 1;                         // markets (h2h) x one book
 export const sportsUrl = () => `${ODDS_API}/sports`;
 export const eventsUrl = key => `${ODDS_API}/sports/${key}/events?dateFormat=iso`;
 // ten books (= one region's cost, 3 credits a call): the three sharp anchors and seven retail books. Pinnacle is in the
 // EU region; Circa, Caesars and Fanatics only come with a paid plan (they're simply absent on the free one).
 export const BOOKS = ["pinnacle", "circasports", "betonlineag", "draftkings", "fanduel", "betmgm", "williamhill_us", "espnbet", "betrivers", "fanatics"];
-export const SHARP = { pinnacle: 5, circasports: 3, betonlineag: 2 };      // weight of each sharp book; every other book counts 1
+export const SHARP = { pinnacle: 5, circasports: 3, betonlineag: 2, cris: 2 };   // weight of each sharp book; every other book counts 1
 export const bookWeight = k => SHARP[k] || 1;
-export const oddsUrl = key => `${ODDS_API}/sports/${key}/odds?bookmakers=${BOOKS.join(",")}&markets=h2h,spreads,totals&oddsFormat=american&dateFormat=iso`;
+export const oddsUrl = key => `${ODDS_API}/sports/${key}/odds?bookmakers=pinnacle&markets=h2h&oddsFormat=american&dateFormat=iso`;
+export const oddsUrlAll = key => `${ODDS_API}/sports/${key}/odds?bookmakers=${BOOKS.join(",")}&markets=h2h,spreads,totals&oddsFormat=american&dateFormat=iso`;
 // the key goes in a header, never in a URL (so it can't end up in a log line)
 export const oddsHeaders = apiKey => ({ "x-api-key": apiKey, Accept: "application/json", "Accept-Encoding": "gzip" });
 
@@ -64,7 +68,9 @@ export function devig(odds) {
 }
 // a weighted median (each value counted by its book's weight)
 const wmed = pairs => { const a = pairs.filter(([v]) => Number.isFinite(v)).sort((x, y) => x[0] - y[0]); const W = a.reduce((t, [, w]) => t + w, 0); let c = 0; for (const [v, w] of a) { c += w; if (c >= W / 2) return v; } return null; };
-const fresh = (b, now, maxAge) => !maxAge || (b.u && now - Date.parse(b.u) <= maxAge);
+// fresh: pulled (at) or, for older records, last changed (u) within maxAge
+const fresh = (b, now, maxAge) => !maxAge || ((b.at || b.u) && now - Date.parse(b.at || b.u) <= maxAge);
+export const freshBooks = (books, maxAge, now = Date.now()) => Object.fromEntries(Object.entries(books || {}).filter(([, b]) => fresh(b, now, maxAge)));
 
 // the books together. fair: margin-free chances, sharp books weighted most, at the sharp line (fair.src names the
 // sharpest book in it). The consensus prices (median line, median price) are kept for display; best: the best price on
@@ -170,3 +176,50 @@ export function pace({ remaining, now = Date.now(), resetAt = null, nKeys, reser
   if (perDay <= 0) return { minutes: Infinity, callsPerDay: 0 };
   return { minutes: Math.max(10, Math.round(24 * 60 * nKeys / perDay)), callsPerDay: Math.round(perDay * 10) / 10 };
 }
+
+// ─── Action Network (free, no key): ~20 US sportsbooks' moneyline, spread and total for every game ───────────────
+// api.actionnetwork.com/web/v2/scoreboard/{league}?bookIds=...&periods=event&date=YYYYMMDD. A game's markets are keyed by
+// book id; each book lists moneyline (home / away / draw), spread and total outcomes. The same book in several states
+// (DraftKings NJ and NC, FanDuel NY and NJ...) counts once, and the aggregates (Consensus, SIConsensus) are not books.
+// "Open" (id 30) is the opening line. Prices carry no update time, so each one is stamped with when it was pulled.
+export const AN_LEAGUE = { NFL: ["nfl"], CFB: ["ncaaf", "division=FBS"], NBA: ["nba"], WNBA: ["wnba"], CBB: ["ncaab", "division=D1"], CBBW: ["ncaaw", "division=D1"], NHL: ["nhl"], MLB: ["mlb"], Soccer: ["soccer"] };
+export const AN_BOOKS = {
+  68: ["draftkings", "DraftKings"], 3118: ["draftkings", "DraftKings"], 69: ["fanduel", "FanDuel"], 1006: ["fanduel", "FanDuel"],
+  71: ["betrivers", "BetRivers"], 972: ["betrivers", "BetRivers"], 13: ["williamhill_us", "Caesars"], 49: ["williamhill_us", "Caesars"], 123: ["williamhill_us", "Caesars"], 1005: ["williamhill_us", "Caesars"],
+  79: ["bet365", "bet365"], 24: ["bet365", "bet365"], 75: ["betmgm", "BetMGM"], 2988: ["fanatics", "Fanatics"], 247: ["unibet", "Unibet"], 74: ["parx", "Parx"],
+  1903: ["ballybet", "Bally Bet"], 78: ["circasports", "Circa"], 5: ["cris", "CRIS"], 16: ["heritage", "Heritage"],
+};
+export const AN_OPEN = 30;
+export const AN_KEYS = new Set(Object.values(AN_BOOKS).map(([k]) => k));
+const AN_IDS = [...Object.keys(AN_BOOKS), AN_OPEN].join(",");
+export const anBooksUrl = (sport, yyyymmdd) => { const c = AN_LEAGUE[sport]; return c ? `https://api.actionnetwork.com/web/v2/scoreboard/${c[0]}?bookIds=${AN_IDS}&periods=event${yyyymmdd ? `&date=${yyyymmdd}` : ""}${c[1] ? "&" + c[1] : ""}` : null; };
+// one book's outcomes -> { ml, sp, tot } in the Odds API shape (null when a market is missing or not posted)
+function anBook(ev) {
+  const ok = o => o && Number.isFinite(o.odds) && !o.is_live && (!o.line_status || o.line_status === "normal");
+  const by = (list, side) => (list || []).find(o => o.side === side && ok(o));
+  const o = {};
+  const h = by(ev.moneyline, "home"), a = by(ev.moneyline, "away"), d = by(ev.moneyline, "draw");
+  if (h && a) o.ml = { home: h.odds, away: a.odds, ...(d ? { draw: d.odds } : {}) };
+  const sh = by(ev.spread, "home"), sa = by(ev.spread, "away");
+  if (sh && sa && Number.isFinite(sh.value) && Number.isFinite(sa.value) && Math.abs(sh.value + sa.value) < 1e-9) o.sp = { home: [sh.value, sh.odds], away: [sa.value, sa.odds] };
+  const ov = by(ev.total, "over"), un = by(ev.total, "under");
+  if (ov && un && Number.isFinite(ov.value) && ov.value === un.value) o.tot = { line: ov.value, over: ov.odds, under: un.odds };
+  return o.ml || o.sp || o.tot ? o : null;
+}
+// one Action Network game -> { oid, t, home, away, books, open } (books keyed like the Odds API's, stamped `at`)
+export function parseAN(g, at = new Date().toISOString()) {
+  if (!g || g.status !== "scheduled") return null;
+  const team = id => (g.teams || []).find(t => t.id === id);
+  const H = team(g.home_team_id), A = team(g.away_team_id);
+  if (!H || !A) return null;
+  const books = {};
+  for (const [id, m] of Object.entries(g.markets || {})) {
+    const map = AN_BOOKS[id]; if (!map || books[map[0]]) continue;          // first listing of a book wins
+    const b = anBook(m?.event || {}); if (b) books[map[0]] = { title: map[1], ...b, u: at, at, src: "an" };
+  }
+  const op = anBook(g.markets?.[AN_OPEN]?.event || {});
+  return { oid: `an${g.id}`, t: g.start_time, home: H.full_name, away: A.full_name, books, open: op ? { awaySpread: op.sp ? op.sp.away[0] : null, total: op.tot ? op.tot.line : null, homeML: op.ml?.home ?? null, awayML: op.ml?.away ?? null } : null };
+}
+export const parseANBoard = (j, at) => (j?.games || []).map(g => parseAN(g, at)).filter(e => e && Object.keys(e.books).length);
+// books from another source that are still worth keeping beside a new pull (stale ones drop after 6 hours)
+export const keepOthers = (books, mine, now = Date.now()) => Object.fromEntries(Object.entries(books || {}).filter(([k, b]) => !mine.has(k) && (b.at || b.u) && now - Date.parse(b.at || b.u) < 6 * 3600e3));

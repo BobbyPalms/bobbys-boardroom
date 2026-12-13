@@ -38,7 +38,7 @@ check("best price only from fresh books (FanDuel 90 min old is skipped)", c.best
 check("best spread price at the fair line", c.best.line === 4.5 && c.best.awaySpread.price === -105 && c.best.homeSpread.price === -105, c.best);
 check("sharp books named", JSON.stringify(c.sharp) === '["pinnacle"]');
 check("no sharp book: weighted median line, every book counting 1", consensus({ dk: books.draftkings, mgm: books.betmgm }, { now }).fair.sp.line === 4.5 || consensus({ dk: books.draftkings, mgm: books.betmgm }, { now }).fair.sp.line === 5.5);
-check("the pull asks for ten books (one region's cost), sharp ones included", BOOKS.length === 10 && ["pinnacle", "circasports", "betonlineag"].every(k => BOOKS.includes(k)) && /bookmakers=pinnacle,/.test(oddsUrl("basketball_nba")) && SHARP.pinnacle > SHARP.circasports);
+check("v7: The Odds API pulls Pinnacle's moneyline alone (1 credit); the ten-book list stays for a paid plan", BOOKS.length === 10 && /bookmakers=pinnacle&markets=h2h&/.test(oddsUrl("basketball_nba")) && SHARP.pinnacle > SHARP.circasports);
 
 // the engine reads it: fresh -> fair + best price; stale -> ESPN's line kept, books shown only
 T.BOOKS_SET("NFL", { "9": { at: new Date().toISOString(), books: Object.fromEntries(Object.entries(books).map(([k, b]) => [k, { ...b, u: new Date().toISOString() }])), open: { awaySpread: 5.5 } } });

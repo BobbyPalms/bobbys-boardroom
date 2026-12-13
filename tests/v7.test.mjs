@@ -1,0 +1,91 @@
+// Engine v7: Action Network books (free), price-gap picks, the longshot floor in every sport, recalibration, and the
+// closing-line proof a market needs before its picks turn official (practice picks until then).
+import { build } from "esbuild";
+import { mkdtempSync, readFileSync } from "fs";
+import { tmpdir } from "os";
+import { join, dirname } from "path";
+import { fileURLToPath } from "url";
+import { parseAN, parseANBoard, anBooksUrl, consensus, keepOthers, freshBooks, AN_KEYS } from "../src/odds.js";
+let pass = 0, fail = 0;
+const check = (n, c, d) => { if (c) pass++; else { fail++; console.log("  FAIL:", n, d === undefined ? "" : JSON.stringify(d).slice(0, 300)); } };
+const root = join(dirname(fileURLToPath(import.meta.url)), ".."), out = join(mkdtempSync(join(tmpdir(), "bbv7-")), "engine.mjs");
+const mem = new Map();
+globalThis.localStorage = { getItem: k => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)), removeItem: k => mem.delete(k), key: () => null, length: 0 };
+await build({ entryPoints: [join(root, "src/boardroom.jsx")], bundle: true, platform: "node", format: "esm", outfile: out, jsx: "automatic", loader: { ".jsx": "jsx" }, define: { "process.env.NODE_ENV": '"production"', __BUILD__: '"test"' }, logLevel: "error" });
+const { engine: E, tracker: T } = await import(out);
+const F = JSON.parse(readFileSync(join(root, "tests/fixtures/an_samples.json"), "utf8"));
+
+// ---- Action Network parsing ----
+const at = "2026-12-12T20:00:00.000Z";
+const e1 = parseAN(F.nba[0], at);
+check("AN: a scheduled NBA game parses with its teams", e1 && e1.home === "Miami Heat" && e1.away === "New York Knicks" && e1.t === F.nba[0].start_time, e1 && [e1.home, e1.away]);
+check("AN: one entry per book (state copies of DraftKings, FanDuel... count once), no aggregates", Object.keys(e1.books).length >= 6 && Object.keys(e1.books).every(k => AN_KEYS.has(k)), Object.keys(e1.books));
+check("AN: every price stamped with when it was pulled", Object.values(e1.books).every(b => b.at === at && b.u === at));
+check("AN: moneyline, spread (+/- the same number) and total read", Object.values(e1.books).some(b => b.ml && b.sp && b.tot && b.sp.home[0] === -b.sp.away[0]));
+check("AN: the opening line comes from the Open book", e1.open && Number.isFinite(e1.open.total));
+const s1 = parseAN(F.soccer[0], at);
+check("AN: soccer keeps the draw price", Object.values(s1.books).some(b => b.ml && Number.isFinite(b.ml.draw)));
+check("AN: games already started or over are skipped", parseAN({ ...F.nba[0], status: "inprogress" }) === null && parseAN({ ...F.nba[0], status: "complete" }) === null);
+check("AN: the board parser keeps games with books only", parseANBoard({ games: [F.nba[0], { ...F.nba[1], markets: {} }] }, at).length === 1);
+check("AN: league URLs carry the division filter where needed and the date", /scoreboard\/ncaab\?.*division=D1/.test(anBooksUrl("CBB", "20261212")) && /date=20261212/.test(anBooksUrl("NBA", "20261212")) && anBooksUrl("Tennis") === null);
+const c1 = consensus(e1.books, { now: Date.parse(at) + 60e3, maxAge: 45 * 60e3 });
+check("AN books give a fair price from 6+ books and a best price with its book", c1.fair.ml.n >= 6 && c1.best.homeML.book && c1.best.awayML.book, c1.fair.ml);
+// merging two sources: the other source's books stay while they're under 6 hours old
+const pin = { pinnacle: { title: "Pinnacle", ml: { home: -125, away: 110 }, at: new Date(Date.parse(at) - 3600e3).toISOString() }, old: { title: "x", ml: { home: 100, away: -120 }, at: new Date(Date.parse(at) - 7 * 3600e3).toISOString() } };
+const kept = keepOthers(pin, AN_KEYS, Date.parse(at));
+check("merge: Pinnacle (another source) kept, a 7-hour-old book dropped", kept.pinnacle && !kept.old, Object.keys(kept));
+check("fresh books only: an hour-old Pinnacle is not in a 45-minute fair price", !freshBooks({ ...e1.books, ...kept }, 45 * 60e3, Date.parse(at) + 60e3).pinnacle);
+
+// ---- recalibration (Platt) ----
+let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+const xs = [];
+for (let i = 0; i < 3000; i++) { const p = 0.1 + 0.8 * rnd(), lo = Math.log(p / (1 - p)), truth = 1 / (1 + Math.exp(-(0.6 * lo - 0.15))); xs.push([p, rnd() < truth ? 1 : 0]); }
+const cal = E.fitPlatt(xs);
+check("Platt: finds an overconfident model (slope under 1)", cal && cal.b > 0.4 && cal.b < 0.8, cal);
+check("Platt: needs 200 graded sides", E.fitPlatt(xs.slice(0, 150)) === null);
+T.setLearned("NBA", { cal: { ML: cal } });
+check("calP: a 70% model chance comes down", E.calP("NBA", "ML", 0.7) < 0.67 && E.calP("NBA", "SPR", 0.7) === 0.7, E.calP("NBA", "ML", 0.7));
+
+// ---- the v7 gate ----
+T.setLearned("NBA", {});
+const mk = (o) => ({ key: "ml-home", market: "ML", side: "home", line: null, odds: 110, fair: 0.5, wc: 0.52, push: 0, ev: 0.05, ...o });
+const recF = n => ({ mkt: { fair: { ml: { home: 0.5, away: 0.5, n }, sp: { line: 3.5, home: 0.5, n }, tot: { line: 220.5, over: 0.5, n } } } });
+const g1 = E.v7Gap(mk(), recF(8), "NBA");
+check("price gap: +110 against a 50% fair price is 5% EV, quarter-Kelly stake under the 1u cap", Math.abs(g1.mev - 0.05) < 1e-9 && g1.fairN === 8 && g1.mStake > 0 && g1.mStake <= E.V7.stakeCap, g1);
+check("price gap: fewer than 6 fresh books = no fair price", E.v7Gap(mk(), recF(4), "NBA").mev === null);
+check("price gap: stale books = no fair price", E.v7Gap(mk(), { mkt: { ...recF(8).mkt, booksStale: true } }, "NBA").mev === null);
+check("price gap: a spread only against the fair line (same number)", E.v7Gap(mk({ key: "sp-away", market: "SPR", side: "away", line: 3.5 }), recF(8), "NBA").mev != null && E.v7Gap(mk({ key: "sp-away", market: "SPR", side: "away", line: 4.5 }), recF(8), "NBA").mev === null);
+check("price gap: home spread -3.5 matches the away +3.5 fair line", E.v7Gap(mk({ key: "sp-home", market: "SPR", side: "home", line: -3.5 }), recF(8), "NBA").mev != null);
+const bar = (o, sp = "NBA") => { const b = mk(o); Object.assign(b, E.v7Gap(b, recF(8), sp)); return E.pickBarV7(b, sp); };
+for (const sp of ["NBA", "CBB", "CBBW", "NHL", "Soccer"]) check(`longshot floor in every sport (${sp})`, /Longshot/.test(bar({ fair: 0.2, odds: 450 }, sp)?.why || "") && !bar({ fair: 0.2, odds: 450 }, sp).practice);
+check("under the 2% gap: no pick", /under the 2% bar/.test(bar({ odds: -102 })?.why || ""), bar({ odds: -102 }));
+check("model against the side: no pick", /against this side/.test(bar({ wc: 0.40 })?.why || ""));
+check("no closing-line proof yet: practice pick", bar({})?.practice === true && /Practice pick/.test(bar({}).why));
+T.setLearned("NBA", { clv7: { ML: { n: 60, mean: -0.004 } } });
+check("v7 CLV still negative after 60 bets: practice", bar({})?.practice === true);
+T.setLearned("NBA", { clv7: { ML: { n: 60, mean: 0.006 } } });
+check("v7 CLV proven (60 bets, mean >= 0): official", bar({}) === null);
+check("proof is per market (spreads still practice)", bar({ key: "sp-away", market: "SPR", side: "away", line: 3.5 })?.practice === true);
+T.setLearned("NBA", { clv7: { ML: { n: 60, mean: 0.006 } }, bench: ["ML"] });
+check("a benched market stays off", /benched/.test(bar({})?.why || "") && !bar({}).practice);
+check("grades: A needs a 5% gap and 10 books", E.gradeV7({ mev: 0.06, fairN: 12 }) === "A" && E.gradeV7({ mev: 0.06, fairN: 8 }) === "B" && E.gradeV7({ mev: 0.021, fairN: 8 }) === "C" && E.gradeV7({ mev: 0 }) === "PASS");
+
+// ---- practice picks are logged with their entry, but not as the official pick ----
+const rec = { key: "NBA|2099-01-01|AAA@BBB", sport: "NBA", day: "2099-01-01", time: "7:00 PM", pick: null, practice: "ml-home", plays: [{ key: "ml-home", market: "ML", side: "home", odds: 110, ev: 0.05, edge: 2 }] };
+const en = T.entryOf(rec);
+check("practice: entry logged, tagged v7 + practice", en && en.v === 7 && en.practice === true && en.key === "ml-home", en);
+const en2 = T.entryOf({ ...rec, pick: "ml-home", practice: undefined });
+check("official: entry tagged v7, not practice", en2 && en2.v === 7 && !en2.practice);
+check("no pick and no practice: no entry", T.entryOf({ ...rec, practice: undefined }) === null);
+// learnFrom: v7 CLV counts v7 entries only
+const games = {};
+for (let i = 0; i < 70; i++) games[`NBA|2026-12-0${(i % 9) + 1}|A${i}@B${i}`] = { sport: "NBA", away: { abbr: `A${i}`, name: `A${i}` }, home: { abbr: `B${i}`, name: `B${i}` }, day: `2026-12-0${(i % 9) + 1}`, result: { as: 100, hs: 101 }, p: { h: 0.5, a: 0.5 }, proj: { total: 220, margin: 1, rawTotal: 220, rawMargin: 1 }, mkt: { homeML: -110, awayML: -110, total: 220, awaySpread: 1 }, plays: [], entries: [{ v: i < 55 ? 7 : undefined, market: "ML", clv: i < 55 ? 0.01 : -0.2, u: 1, res: "W" }] };
+const L = E.learnFrom(games, "NBA");
+check("learnFrom: v7 CLV from v7 entries only", L.clv7 && L.clv7.ML.n === 55 && L.clv7.ML.mean > 0, L.clv7);
+
+// the slate uses v7 everywhere (static check of the wiring)
+const app = readFileSync(join(root, "src/boardroom.jsx"), "utf8");
+check("rankSlate prices every bet with v7 and picks by the gap", /Object\.assign\(b, v7Gap\(b, r, sport\)\)/.test(app) && /r\.practice = prac\[0\]/.test(app));
+check("the record keeps practice apart from the official pick", /\.\.\.\(r\.practice \? \{ practice: r\.practice\.key \} : \{\}\)/.test(app));
+console.log(`v7: ${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);
