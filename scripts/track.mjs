@@ -12,6 +12,7 @@ import { ROUTES, SITE, summaryUrl, fieldBoard, liveBoard, leagueName, pool } fro
 import { LOG_SPORTS, logSeries, groupMarkets, logSnap, logFile } from "../src/kalshilog.js";
 import { consensus, freshBooks } from "../src/odds.js";
 import { newsCheck, bookGaps, newsBooks, newsSide, gradeNews, newsStats } from "../src/alerts.js";
+import { compilePractice } from "../src/practice.js";
 
 const ROOT = process.cwd(), LOCAL = "https://data.local/";
 const UA = { "User-Agent": "bobbys-boardroom-data-job/1.0", Accept: "application/json" };
@@ -206,7 +207,9 @@ writeFileSync(join(ROOT, "data", "kalshi", "now.json"), JSON.stringify({ updated
 // ---- 3c. price alerts: Kalshi behind the sharp books, and news Kalshi hasn't priced in (src/alerts.js) ----
 {
   const readJ = p => { try { return JSON.parse(readFileSync(join(ROOT, p), "utf8")); } catch (_) { return null; } };
-  const ODDS = {}, FRESH = 20 * 60e3, nowMs = Date.now(), stale = [], news = [];
+  // FRESH: the books' last pull, 45 min like the engine's (it was 20, but tomorrow's games are pulled every 30 min, so
+  // every evening nothing qualified and the ticker went blank)
+  const ODDS = {}, FRESH = 45 * 60e3, nowMs = Date.now(), stale = [], news = [];
   // price alerts (Dec 13: watch the books): the best price at any fresh book, or on Kalshi (fee in), 2%+ over the books'
   // fair price (6+ fresh books, or 4+ with Pinnacle or Circa), in every market; the v7 price gap, wherever it is
   const CONS = {}, consOf = (sp, eid) => {
@@ -252,13 +255,13 @@ writeFileSync(join(ROOT, "data", "kalshi", "now.json"), JSON.stringify({ updated
   for (const [id, e] of Object.entries(NLOG)) if (nowMs - Date.parse(e.seen) > 60 * 864e5) delete NLOG[id];
   writeFileSync(join(ROOT, "data", "news", "alerts-log.json"), JSON.stringify(NLOG));
   stale.sort((a, b) => b.ev - a.ev);
-  // official v7 picks still to come (for the ticker): the tracker's records with an official pick
-  const picks = [];
+  // v7 picks still to come (for the ticker): the tracker's records with an official pick, and (teal) its practice picks
+  const picks = [], practice = [];
   for (const g of Object.values(T.trackLoad().games)) {
-    if (g.result || !g.pick || g.v !== 7 || T.startedET(g)) continue;
-    const pl = (g.plays || []).find(p => p.key === g.pick); if (!pl) continue;
+    if (g.result || g.v !== 7 || T.startedET(g) || !(g.pick || g.practice)) continue;
+    const pl = (g.plays || []).find(p => p.key === (g.pick || g.practice)); if (!pl) continue;
     const ks = kalshiSeen.find(x => x[0] === g.key);
-    picks.push({ sport: g.sport, key: g.key, day: g.day, time: g.time || "", away: g.away?.abbr, home: g.home?.abbr, awayName: g.away?.name, homeName: g.home?.name, market: pl.market, side: pl.side, line: pl.line ?? null, odds: pl.odds, mev: pl.mev ?? null, grade: g.grade || null,
+    (g.pick ? picks : practice).push({ sport: g.sport, key: g.key, day: g.day, time: g.time || "", away: g.away?.abbr, home: g.home?.abbr, awayName: g.away?.name, homeName: g.home?.name, market: pl.market, side: pl.side, line: pl.line ?? null, odds: pl.odds, mev: pl.mev ?? null, book: pl.book || (pl.venue === "kalshi" ? "Kalshi" : null), grade: g.grade || null,
       eventId: ks?.[5] || null, league: ks?.[8] || g.league || null, date: ks?.[9] || null });
   }
   // the free books feed (Action Network) is unofficial: flag any sport with games still to come whose pull has gone stale
@@ -270,10 +273,10 @@ writeFileSync(join(ROOT, "data", "kalshi", "now.json"), JSON.stringify({ updated
     if (mins == null || mins > (sp === "NFL" || sp === "CFB" ? 75 : 40)) feed.push({ sport: sp, mins, last: last || null });
   }
   const newsGrade = newsStats(NLOG);
-  writeFileSync(join(ROOT, "data", "alerts.json"), JSON.stringify({ updated: now, stale, news, feed, picks, newsGrade }));
+  writeFileSync(join(ROOT, "data", "alerts.json"), JSON.stringify({ updated: now, stale, news, feed, picks, practice, newsGrade }));
   if (feed.length) console.log(`books feed stale: ${feed.map(f => `${f.sport} ${f.mins ?? "never"} min`).join(", ")}`);
   console.log(`news graded: ${JSON.stringify(newsGrade)}`);
-  console.log(`alerts: ${picks.length} official picks, ${stale.length} price gaps at the books or Kalshi (${stale.filter(x => x.proven).length} in proven markets), ${news.length} key injury flips (${news.filter(n => n.unmoved).length} not priced in yet)`);
+  console.log(`alerts: ${picks.length} official picks, ${practice.length} practice picks, ${stale.length} price gaps at the books or Kalshi (${stale.filter(x => x.proven).length} in proven markets), ${news.length} key injury flips (${news.filter(n => n.unmoved).length} not priced in yet)`);
 }
 
 // ---- 4. the archive: every finished game, every sport and league, call or no call ----
@@ -335,7 +338,15 @@ for (const D of Object.values(day0)) {
   const sorted = Object.fromEntries(Object.entries(D.games).sort(([a], [b]) => (a < b ? -1 : 1)));
   writeFileSync(join(GDIR, D.sp, `${D.day}.json`), JSON.stringify({ updated: new Date().toISOString(), games: sorted }));
 }
+// the Practice tab: every practice pick, live edge and graded news alert in one file. Served only through /api/practice
+// to the people allowed to see it (scripts/build.mjs bundles it into the function; it never goes to the public data)
+let practiceN = null;
+try {
+  const rj = p => { try { return JSON.parse(readFileSync(join(ROOT, p), "utf8")); } catch (_) { return {}; } };
+  const P = compilePractice(T.trackLoad().games, { learned: rj("data/learned.json"), news: rj("data/news/alerts-log.json") });
+  writeFileSync(join(ROOT, "data", "practice.json"), JSON.stringify(P)); practiceN = { picks: P.picks.length, live: P.live.length, news: P.news.length };
+} catch (e) { console.log(`practice file: ${e.message}`); }
 // v7: games still to come, how many are priced off fresh books, and the practice / official picks among them
 const v7 = { upcoming: 0, books: 0, practice: 0, official: 0 };
 for (const g of Object.values(all)) { if (g.result || g.v !== 7) continue; v7.upcoming++; if (g.mkt?.fair) v7.books++; if (g.practice) v7.practice++; if (g.pick) v7.official++; }
-console.log(JSON.stringify({ v7, livePrac, records: { before, after: Object.keys(all).length }, kalshi: { markets: kalshiMarkets, logged: kLogged }, logged, graded, rebuilt, archived: archiveCounts, summaries: nSummaries, filesWritten: wrote, requests: calls, failed: fails }));
+console.log(JSON.stringify({ v7, livePrac, practiceN, records: { before, after: Object.keys(all).length }, kalshi: { markets: kalshiMarkets, logged: kLogged }, logged, graded, rebuilt, archived: archiveCounts, summaries: nSummaries, filesWritten: wrote, requests: calls, failed: fails }));

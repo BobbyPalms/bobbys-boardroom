@@ -72,14 +72,58 @@ const wmed = pairs => { const a = pairs.filter(([v]) => Number.isFinite(v)).sort
 const fresh = (b, now, maxAge) => !maxAge || ((b.at || b.u) && now - Date.parse(b.at || b.u) <= maxAge);
 export const freshBooks = (books, maxAge, now = Date.now()) => Object.fromEntries(Object.entries(books || {}).filter(([, b]) => fresh(b, now, maxAge)));
 
+// ─── bad listings (Dec 13) ───────────────────────────────────────────────────────────────────────────────────
+// One book's price far off every other book's is a bad listing, not value: BetMGM posted some NHL moneylines with the
+// sides backward (-135/+115 while nine books had +110/-130), and a stale or in-play price can sit beside fresh ones.
+// Taken as the "best price", those read as 15-200% gaps and fed fake practice picks and fake closing-line value.
+// So before the books are put together, each book's market is checked against the median of the OTHER books (2+ of
+// them): its no-vig chance more than 8 points off (moneyline) or 10 points off at the same line (spread, total), or its
+// line far from theirs (a spread with the sign flipped, a total from another game), and that market of that book is
+// left out. The book's other markets stay. Real disagreements between books are a few points; these are 10-40.
+export const SANE = { ml: 0.08, line: 0.10, spLine: 3.5, spLineRel: 0.25, totLine: 1.5, totLineRel: 0.06 };
+export function saneBooks(books) {
+  const E = Object.entries(books || {}), dropped = [];
+  if (E.length < 3) return { books: books || {}, dropped };
+  const others = (k, get) => E.filter(([j, b]) => j !== k && get(b) != null).map(([, b]) => get(b));
+  const mlP = b => { const m = b.ml; if (!m || !Number.isFinite(m.home) || !Number.isFinite(m.away)) return null; const three = Number.isFinite(m.draw); return devig(three ? [m.home, m.away, m.draw] : [m.home, m.away]); };
+  const spOk = b => b.sp && Number.isFinite(b.sp.away?.[0]) && Number.isFinite(b.sp.away?.[1]) && Number.isFinite(b.sp.home?.[1]);
+  const totOk = b => b.tot && Number.isFinite(b.tot.line) && Number.isFinite(b.tot.over) && Number.isFinite(b.tot.under);
+  const out = {};
+  for (const [k, b] of E) {
+    const nb = { ...b };
+    const p = mlP(b);
+    if (p) {
+      const o = others(k, mlP).filter(q => q.length === p.length);
+      if (o.length >= 2 && p.some((v, i) => Math.abs(v - med(o.map(q => q[i]))) > SANE.ml)) { delete nb.ml; dropped.push({ book: k, market: "ml" }); }
+    }
+    if (spOk(b)) {
+      const L = b.sp.away[0], lines = others(k, x => (spOk(x) ? x.sp.away[0] : null));
+      if (lines.length >= 2) {
+        const Lm = med(lines), same = E.filter(([j, x]) => j !== k && spOk(x) && x.sp.away[0] === L).map(([, x]) => devig([x.sp.away[1], x.sp.home[1]])[0]);
+        if (Math.abs(L - Lm) > Math.max(SANE.spLine, SANE.spLineRel * Math.abs(Lm)) || (same.length >= 2 && Math.abs(devig([b.sp.away[1], b.sp.home[1]])[0] - med(same)) > SANE.line)) { delete nb.sp; dropped.push({ book: k, market: "sp" }); }
+      }
+    }
+    if (totOk(b)) {
+      const L = b.tot.line, lines = others(k, x => (totOk(x) ? x.tot.line : null));
+      if (lines.length >= 2) {
+        const Lm = med(lines), same = E.filter(([j, x]) => j !== k && totOk(x) && x.tot.line === L).map(([, x]) => devig([x.tot.over, x.tot.under])[0]);
+        if (Math.abs(L - Lm) > Math.max(SANE.totLine, SANE.totLineRel * Lm) || (same.length >= 2 && Math.abs(devig([b.tot.over, b.tot.under])[0] - med(same)) > SANE.line)) { delete nb.tot; dropped.push({ book: k, market: "tot" }); }
+      }
+    }
+    out[k] = nb;
+  }
+  return { books: out, dropped };
+}
+
 // the books together. fair: margin-free chances, sharp books weighted most, at the sharp line (fair.src names the
 // sharpest book in it). The consensus prices (median line, median price) are kept for display; best: the best price on
-// each side among fresh books, with the book offering it.
+// each side among fresh books, with the book offering it. Bad listings are left out first (saneBooks; out.dropped).
 export function consensus(books, { now = Date.now(), maxAge = 0 } = {}) {
-  const B = Object.entries(books || {});
+  const S = saneBooks(books);
+  const B = Object.entries(S.books);
   if (!B.length) return null;
   const ml = B.filter(([, b]) => b.ml), sp = B.filter(([, b]) => b.sp), tot = B.filter(([, b]) => b.tot);
-  const out = { n: B.length, sharp: B.filter(([k]) => SHARP[k]).map(([k]) => k) };
+  const out = { n: B.length, sharp: B.filter(([k]) => SHARP[k]).map(([k]) => k), ...(S.dropped.length ? { dropped: S.dropped } : {}) };
   const fair = {};
   const top = list => list.reduce((w, x) => (!w || bookWeight(x[0]) > bookWeight(w[0]) ? x : w), null);
   if (ml.length) {
