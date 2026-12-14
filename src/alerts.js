@@ -102,9 +102,9 @@ export function kalshiGaps(snap, c) {
 }
 
 // ─── Dec 13: watch the books ─────────────────────────────────────────────────────────────────────────────────────
-// The goal is beating the sportsbooks; Kalshi is one more place to bet (and where friends watch and tail). So a price
-// alert is any bet whose best price, at any fresh book or on Kalshi (fee in), beats the books' fair price by 2%+: the
-// same price gap a v7 pick is made from. c = consensus() of the fresh books; snap = the game's Kalshi snapshot (or null).
+// The goal is beating the sportsbooks. A price alert is any bet whose best price at a fresh book beats the books' fair
+// price by 2%+: the same price gap a v7 pick is made from. Books only (Dec 14): Kalshi is for betting and tailing, never
+// a reason to bet. c = consensus() of the fresh books; snap is accepted and ignored (older callers pass it).
 const amDec = a => (a > 0 ? 1 + a / 100 : 1 + 100 / -a);
 export function bookGaps(c, snap = null, titles = {}) {
   const F = c?.fair, B = c?.best || {}; if (!F) return [];
@@ -113,8 +113,6 @@ export function bookGaps(c, snap = null, titles = {}) {
     if (!(p > 0)) return;
     const cands = [];
     if (best?.price != null) cands.push({ venue: titles[best.book] || best.book, price: best.price, ev: p * amDec(best.price) - 1 });
-    const ask = snap ? kalshiBetAsk(snap, b) : null, cost = kalshiCost(ask);
-    if (cost != null && ask > 0.02 && ask < 0.98) { const d = 1 / cost; cands.push({ venue: "Kalshi", price: d >= 2 ? Math.round((d - 1) * 100) : Math.round(-100 / (d - 1)), ask, ev: p / cost - 1 }); }
     const top = cands.sort((x, y) => y.ev - x.ev)[0];
     // over 10% is a bad listing, not value (see odds.js saneBooks): never an alert
     if (top && top.ev >= V7_ALERT.minGap && top.ev <= V7_ALERT.maxGap) out.push({ ...b, venue: top.venue, price: top.price, ...(top.ask != null ? { ask: top.ask } : {}), fair: Math.round(p * 1000) / 1000, ev: Math.round(top.ev * 1000) / 1000, books: n });

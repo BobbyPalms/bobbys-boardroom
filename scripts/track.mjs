@@ -234,10 +234,9 @@ writeFileSync(join(ROOT, "data", "kalshi", "now.json"), JSON.stringify({ updated
     if (!x) continue;
     const [key, sp, day, time] = x, side = fl.abbr === x[7] ? "home" : "away";
     if (T.startedET({ day, time })) continue;
-    // priced in yet? the books' fair price since we saw the change (Kalshi's only when the books have no history)
+    // priced in yet? the books' fair price since we saw the change (books only: no book history, no verdict)
     const g = x[5] ? consOf(sp, x[5]) : null, gameOdds = (ODDS[sp] || {}).games?.[x[5]];
-    const row = kfiles[logFile(sp, day)]?.games?.[key] || kload(logFile(sp, day))?.games?.[key];
-    const chk = newsBooks(fl, gameOdds, side, nowMs) || newsCheck({ ...fl, reported: null }, row, side, nowMs);
+    const chk = newsBooks(fl, gameOdds, side, nowMs);
     news.push({ sport: sp, key, day, time, team: fl.abbr, side, player: fl.name, pos: fl.pos, from: fl.from, to: fl.to, rating: fl.rating, reported: fl.reported || fl.at, note: fl.note, ...(chk || {}) });
     // logged once, to be graded: the bet the news favours, at the best book price right now
     const id = `${key}|${fl.pid}|${fl.to}`, bet = newsSide(fl, side), F = g?.c?.fair?.ml, B = g?.c?.best?.[bet === "home" ? "homeML" : "awayML"];

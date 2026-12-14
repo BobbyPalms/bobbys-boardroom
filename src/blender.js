@@ -22,10 +22,11 @@ export const TECHS = [
   { key: "pyth", label: "Pythagorean", what: "Points for and against, head to head (log5)" },
   { key: "sharp", label: "Sharp money", what: "The market nudged toward the sharp side and reverse line moves" },
 ];
-export const VOTERS = ["kal", "sim", "elo", "pyth", "sharp"];
+// Dec 14: Kalshi is not a voter or in the blend: the engine decides from the books alone (Kalshi is for betting and tailing)
+export const VOTERS = ["sim", "elo", "pyth", "sharp"];
 // starting weights (before enough logged games to learn them): the market leads, Kalshi next, the sim gets its learned
 // v4/v5 blend weight (passed in), everything else votes only
-export const BLEND_PRIOR = { mkt: 0.85, kal: 0.15, elo: 0, pyth: 0, sharp: 0 };
+export const BLEND_PRIOR = { mkt: 1, kal: 0, elo: 0, pyth: 0, sharp: 0 };
 export const LEARN_BLEND_MIN = 150;
 
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
