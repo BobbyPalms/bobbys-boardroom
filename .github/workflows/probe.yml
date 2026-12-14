@@ -6,6 +6,7 @@ on:
     inputs:
       cleanup: { description: "Delete the probe branch instead", type: boolean, default: false }
       diag: { description: "Diagnose a matchup: SPORT|away|home (runs the site's engine and saves every input)", type: string, default: "" }
+      urls: { description: "Fetch these as the data job does (its own user agent, no browser disguise): name=url pairs, space-separated", type: string, default: "" }
 permissions: { contents: write }
 jobs:
   probe:
@@ -27,7 +28,17 @@ jobs:
           cd out && git init -q -b probe && git add -A
           git -c user.name=probe -c user.email=probe@users.noreply.github.com commit -q -m "diag $(date -u +%FT%TZ)"
           git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" probe
-      - if: ${{ !inputs.cleanup && inputs.diag == '' }}
+      - if: ${{ inputs.urls != '' }}
+        env: { URLS: "${{ inputs.urls }}" }
+        run: |
+          mkdir -p out && set +e
+          for pair in $URLS; do n="${pair%%=*}"; u="${pair#*=}"
+            curl -sS -L --compressed -m 40 -A "bobbys-boardroom-data-job/1.0" -H "Accept: application/json" -o "out/$n" -w "$n %{http_code} %{size_download}\n" "$u" >> out/ids.txt || echo "$n failed" >> out/ids.txt
+          done
+          cd out && git init -q -b probe && git add -A
+          git -c user.name=probe -c user.email=probe@users.noreply.github.com commit -q -m "probe $(date -u +%FT%TZ)"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" probe
+      - if: ${{ !inputs.cleanup && inputs.diag == '' && inputs.urls == '' }}
         run: |
           mkdir out
           UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36"
