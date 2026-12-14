@@ -38,7 +38,7 @@ check("fresh books only: an hour-old Pinnacle is not in a 45-minute fair price",
 
 // Pinnacle where it counts: a moneyline gap on a game starting within 75 minutes
 { const now = Date.parse(at) + 60e3, g = { t: new Date(now + 30 * 60e3).toISOString(), books: e1.books };
-  const c = consensus(e1.books, { now, maxAge: 45 * 60e3 }), f = c.fair.ml.home, out = { ...e1.books, zz: { title: "Outlier", ml: { home: Math.round(100 * (1.06 / f - 1)), away: -160 }, at, u: at } };
+  const c = consensus(e1.books, { now, maxAge: 45 * 60e3 }), f = c.fair.ml.home, out = { ...e1.books, zz: { title: "Outlier", ml: { home: Math.round(100 * (1.06 / f - 1)), away: c.awayML }, at, u: at } };   // a generous home price, a normal away one
   check("Pinnacle target: no gap = no pull", mlGapSoon(g, { now }) === false);
   check("Pinnacle target: a 5% moneyline gap starting in 30 min = pull", mlGapSoon({ ...g, books: out }, { now }) === true);
   check("Pinnacle target: the same gap 3 hours out = wait", mlGapSoon({ ...g, books: out, t: new Date(now + 3 * 3600e3).toISOString() }, { now }) === false);

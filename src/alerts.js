@@ -75,7 +75,7 @@ export function newsCheck(flip, row, side, now = Date.now(), min = 0.02) {
 // one, so it never fired. Now it uses the engine's own v7 standard: a fair price from 6+ fresh books (or 4+ with Pinnacle
 // or Circa), and Kalshi's ask with its fee at least 2% under it in expected return, on a moneyline side the market gives
 // 30%+, or a spread or total at the fair line where Kalshi lists that exact line.
-export const V7_ALERT = { minGap: 0.02, floor: 0.30, minBooks: 6, minBooksSharp: 4, sharp: ["pinnacle", "circasports"] };
+export const V7_ALERT = { minGap: 0.02, maxGap: 0.10, floor: 0.30, minBooks: 6, minBooksSharp: 4, sharp: ["pinnacle", "circasports"] };
 const enough = (n, sharp) => n >= V7_ALERT.minBooks || (n >= V7_ALERT.minBooksSharp && (sharp || []).some(k => V7_ALERT.sharp.includes(k)));
 // Kalshi's ask for one bet ({market: ML|SPR|TOT, side, line}) from a game snapshot (same reading as the page's kalshiAsk)
 export function kalshiBetAsk(snap, b) {
@@ -93,7 +93,7 @@ export function kalshiGaps(snap, c) {
     const ask = kalshiBetAsk(snap, b), cost = kalshiCost(ask);
     if (cost == null || !(p > 0) || !(ask > 0.02 && ask < 0.98)) return;
     const ev = p / cost - 1;
-    if (ev >= V7_ALERT.minGap) out.push({ ...b, ask, cost: Math.round(cost * 1000) / 1000, fair: Math.round(p * 1000) / 1000, edge: Math.round((p - cost) * 1000) / 1000, ev: Math.round(ev * 1000) / 1000, books: n });
+    if (ev >= V7_ALERT.minGap && ev <= V7_ALERT.maxGap) out.push({ ...b, ask, cost: Math.round(cost * 1000) / 1000, fair: Math.round(p * 1000) / 1000, edge: Math.round((p - cost) * 1000) / 1000, ev: Math.round(ev * 1000) / 1000, books: n });
   };
   if (F.ml && enough(F.ml.n, c.sharp)) for (const s of ["home", "away", "draw"]) if (F.ml[s] >= V7_ALERT.floor) push({ market: "ML", side: s, line: null }, F.ml[s], F.ml.n);
   if (F.sp && enough(F.sp.n, c.sharp)) { const L = F.sp.line; push({ market: "SPR", side: "away", line: L }, 1 - F.sp.home, F.sp.n); push({ market: "SPR", side: "home", line: -L }, F.sp.home, F.sp.n); }
@@ -116,7 +116,8 @@ export function bookGaps(c, snap = null, titles = {}) {
     const ask = snap ? kalshiBetAsk(snap, b) : null, cost = kalshiCost(ask);
     if (cost != null && ask > 0.02 && ask < 0.98) { const d = 1 / cost; cands.push({ venue: "Kalshi", price: d >= 2 ? Math.round((d - 1) * 100) : Math.round(-100 / (d - 1)), ask, ev: p / cost - 1 }); }
     const top = cands.sort((x, y) => y.ev - x.ev)[0];
-    if (top && top.ev >= V7_ALERT.minGap) out.push({ ...b, venue: top.venue, price: top.price, ...(top.ask != null ? { ask: top.ask } : {}), fair: Math.round(p * 1000) / 1000, ev: Math.round(top.ev * 1000) / 1000, books: n });
+    // over 10% is a bad listing, not value (see odds.js saneBooks): never an alert
+    if (top && top.ev >= V7_ALERT.minGap && top.ev <= V7_ALERT.maxGap) out.push({ ...b, venue: top.venue, price: top.price, ...(top.ask != null ? { ask: top.ask } : {}), fair: Math.round(p * 1000) / 1000, ev: Math.round(top.ev * 1000) / 1000, books: n });
   };
   if (F.ml && enough(F.ml.n, c.sharp)) for (const [s, k] of [["home", "homeML"], ["away", "awayML"], ["draw", "drawML"]]) if (F.ml[s] >= V7_ALERT.floor) one({ market: "ML", side: s, line: null }, F.ml[s], F.ml.n, B[k]);
   if (F.sp && enough(F.sp.n, c.sharp) && B.line === F.sp.line) { one({ market: "SPR", side: "away", line: F.sp.line }, 1 - F.sp.home, F.sp.n, B.awaySpread); one({ market: "SPR", side: "home", line: -F.sp.line }, F.sp.home, F.sp.n, B.homeSpread); }

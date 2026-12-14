@@ -25,6 +25,18 @@ import { parseFinal } from "../../src/postgame.js";
 import { OUT_BOOKS, PROP_STATS, gradeProp } from "../../src/ticket.js";
 import { gradeLeg, settleSlip, bettorStats, leaderboards, boardFun, readOdds, amToDec, decToAm, USERNAME_RE } from "../../src/bets.js";
 import { sportOfSeries, priceToAm, importKey, signHeaders, syncPayload, API_ROOT } from "../../src/kalshi.js";
+import PRACTICE from "../../lib/practice-data.js";
+
+// ---------- the Practice tab: only for the logins listed here ----------
+// The repo is public, so the allowed logins are kept as SHA-256 hashes of the lower-cased email, never the address.
+// PRACTICE_VIEWERS (a Cloudflare environment variable, comma-separated emails) can add more without a code change.
+const PRACTICE_HASHES = new Set(["removed"]);
+const sha256hex = async s => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))].map(b => b.toString(16).padStart(2, "0")).join("");
+export async function canPractice(email, env = {}) {
+  const e = String(email || "").trim().toLowerCase(); if (!e) return false;
+  if (String(env.PRACTICE_VIEWERS || "").split(",").map(x => x.trim().toLowerCase()).filter(Boolean).includes(e)) return true;
+  return PRACTICE_HASHES.has(await sha256hex(e));
+}
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 const bad = (msg, status = 400) => json({ error: msg }, status);
@@ -509,7 +521,9 @@ export async function onRequest({ request, env, params, waitUntil }) {
   const me = await env.DB.prepare("SELECT username FROM users WHERE email=?").bind(email).first();
   const body = m === "POST" ? await request.json().catch(() => ({})) : null;
 
-  if (what === "me" && m === "GET") return json({ username: me?.username || null });
+  if (what === "me" && m === "GET") return json({ username: me?.username || null, ...((await canPractice(email, env)) ? { practice: true } : {}) });
+  // the Practice tab's data: a plain 404 for everyone else, as if it weren't there
+  if (what === "practice" && m === "GET") return (await canPractice(email, env)) ? json(PRACTICE) : bad("Not found.", 404);
   if (what === "me" && m === "POST") {
     const u = String(body?.username || "").trim();
     if (!USERNAME_RE.test(u)) return bad("Usernames are 3–16 letters, numbers or _.");

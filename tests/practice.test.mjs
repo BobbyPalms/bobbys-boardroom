@@ -1,0 +1,113 @@
+// Dec 13: bad book listings (one book's price far off every other's) are left out before the books are put together,
+// a 10%+ gap is never a pick or an alert and stays out of the closing-line proof, the ticker stays on screen, and the
+// Practice tab's data is served only to the logins allowed to see it.
+import { build } from "esbuild";
+import { mkdtempSync, readFileSync } from "fs";
+import { tmpdir } from "os";
+import { join, dirname } from "path";
+import { fileURLToPath } from "url";
+import { createRequire } from "module";
+import { saneBooks, consensus } from "../src/odds.js";
+import { bookGaps } from "../src/alerts.js";
+import { compilePractice, betName } from "../src/practice.js";
+const { DatabaseSync } = createRequire(import.meta.url)("node:sqlite");
+let pass = 0, fail = 0;
+const check = (n, c, d) => { if (c) pass++; else { fail++; console.log("  FAIL:", n, d === undefined ? "" : JSON.stringify(d).slice(0, 400)); } };
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+
+// ---- bad listings ----
+const at = new Date().toISOString(), bk = (ml, sp, tot) => ({ title: "b", at, u: at, ...(ml ? { ml } : {}), ...(sp ? { sp } : {}), ...(tot ? { tot } : {}) });
+// the real NHL case: nine books +110/-130, BetMGM with the sides backward
+const nhl = { dk: bk({ home: -130, away: 110 }), fd: bk({ home: -132, away: 114 }), cz: bk({ home: -138, away: 118 }), b365: bk({ home: -129, away: 109 }), br: bk({ home: -132, away: 114 }), parx: bk({ home: -132, away: 114 }), betmgm: bk({ home: 115, away: -135 }) };
+const s1 = saneBooks(nhl);
+check("a book with the moneyline sides backward is left out", !s1.books.betmgm.ml && s1.dropped.some(d => d.book === "betmgm" && d.market === "ml"), s1.dropped);
+check("the other books all stay", Object.entries(s1.books).filter(([k]) => k !== "betmgm").every(([, b]) => b.ml) && s1.dropped.length === 1);
+const c1 = consensus(nhl);
+check("the best home price is no longer the backward +115", c1.best.homeML.key !== "betmgm" && c1.best.homeML.price < 0, c1.best.homeML);
+check("the fair price counts 6 books, not 7, and says what it left out", c1.fair.ml.n === 6 && c1.dropped?.length === 1);
+check("a gap that came from the backward price is gone", bookGaps(c1).filter(g => g.market === "ML").length === 0, bookGaps(c1));
+// NBA: a "spread" of 11.5 and "total" of 13.5 from another market
+const nba = { dk: bk(null, { home: [1.5, -114], away: [-1.5, -106] }, { line: 215.5, over: -115, under: -105 }), fd: bk(null, { home: [1.5, -110], away: [-1.5, -110] }, { line: 215.5, over: -110, under: -110 }),
+  cz: bk(null, { home: [2, -110], away: [-2, -110] }, { line: 216, over: -110, under: -110 }), betmgm: bk(null, { home: [11.5, -550], away: [-11.5, 375] }, { line: 13.5, over: -105, under: -125 }) };
+const s2 = saneBooks(nba);
+check("a spread and total from another market are left out", !s2.books.betmgm.sp && !s2.books.betmgm.tot && s2.dropped.length === 2, s2.dropped);
+// a pick'em: -1.5 at +104 beside +1.5 at -125 is the same game, not a bad listing
+const pk = { dk: bk(null, { home: [1.5, -130], away: [-1.5, 107] }), br: bk(null, { home: [-1.5, 102], away: [1.5, -127] }), px: bk(null, { home: [-1.5, 104], away: [1.5, -125] }),
+  mgm: bk(null, { home: [1.5, -118], away: [-1.5, -102] }), cz: bk(null, { home: [0, -110], away: [0, -110] }), fan: bk(null, { home: [-1, -110], away: [1, -110] }) };
+check("pick'em spreads on both sides of zero all stay", saneBooks(pk).dropped.length === 0, saneBooks(pk).dropped);
+// a real disagreement of a few points stays; with only 2 books there is nothing to compare against
+const near = { a: bk({ home: -150, away: 130 }), b: bk({ home: -160, away: 140 }), c: bk({ home: -175, away: 150 }), d: bk({ home: -140, away: 120 }) };
+check("books a few points apart all stay", saneBooks(near).dropped.length === 0);
+check("2 books: nothing to compare, nothing dropped", saneBooks({ a: bk({ home: -130, away: 110 }), b: bk({ home: 115, away: -135 }) }).dropped.length === 0);
+// a soccer 3-way book with a draw far off is left out
+const soc = { a: bk({ home: 150, away: 180, draw: 230 }), b: bk({ home: 155, away: 175, draw: 225 }), c: bk({ home: 148, away: 185, draw: 235 }), x: bk({ home: 150, away: 180, draw: 900 }) };
+check("3-way: a draw price far off the others is left out", saneBooks(soc).dropped.some(d => d.book === "x"), saneBooks(soc).dropped);
+// alerts: a 10%+ gap is never an alert
+const fair = { fair: { ml: { home: 0.55, away: 0.45, n: 8 } }, sharp: [], best: { homeML: { price: 120, book: "x" }, awayML: { price: 140, book: "y" } } };
+const g = bookGaps(fair);
+check("price alerts: a 21% gap (bad listing) is not an alert, an 8% one is", !g.some(x => x.side === "home") && g.some(x => x.side === "away" && x.ev > 0.07), g);
+
+// ---- the engine: the 10% bar and the proof ----
+const out = join(mkdtempSync(join(tmpdir(), "bbpr-")), "engine.mjs"), mem = new Map();
+globalThis.localStorage = { getItem: k => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)), removeItem: k => mem.delete(k), key: () => null, length: 0 };
+await build({ entryPoints: [join(root, "src/boardroom.jsx")], bundle: true, platform: "node", format: "esm", outfile: out, jsx: "automatic", loader: { ".jsx": "jsx" }, define: { "process.env.NODE_ENV": '"production"', __BUILD__: '"test"' }, logLevel: "error" });
+const { engine: E } = await import(out);
+check("v7 max gap is 10%", E.V7.maxGap === 0.10);
+const bar = E.pickBarV7({ market: "ML", fair: 0.6, mev: 0.25, fairN: 8, modelP: 0.6 }, "NHL");
+check("a 25% gap is a pass, never a practice pick, and says why", bar && bar.practice === false && /too big to be real/.test(bar.why), bar);
+const ok = E.pickBarV7({ market: "ML", fair: 0.6, mev: 0.04, fairN: 8, modelP: 0.6 }, "NHL");
+check("a 4% gap still makes a practice pick", ok && ok.practice === true, ok);
+check("entries logged at a 10%+ gap are suspect; 8.5% isn't", E.v7Suspect({ v: 7, ev: 1.118 }) && !E.v7Suspect({ v: 7, ev: 0.085 }) && !E.v7Suspect({ v: 6, ev: 0.5 }));
+const lg = {};
+for (let i = 0; i < 70; i++) lg[`NHL|2026-12-0${(i % 9) + 1}|A${i}@B${i}`] = { sport: "NHL", away: { abbr: `A${i}`, name: `A${i}` }, home: { abbr: `B${i}`, name: `B${i}` }, day: `2026-12-0${(i % 9) + 1}`, result: { as: 2, hs: 3 }, p: { h: 0.5, a: 0.5 },
+  proj: { total: 6, margin: 0.2, rawTotal: 6, rawMargin: 0.2 }, mkt: { homeML: -110, awayML: -110, total: 6, awaySpread: 1.5 }, plays: [],
+  entries: i === 0 ? [{ v: 7, practice: true, key: "ml-home", market: "ML", side: "home", odds: 220, ev: 1.118, clv: 1.2592, pc: 0.706, res: "L", u: -1 }, { v: 7, practice: true, key: "ml-away", market: "ML", side: "away", odds: 120, ev: 0.04, clv: 0.02, pc: 0.47, res: "W", u: 1.2 }] : [] };
+const L = E.learnFrom(lg, "NHL");
+check("the proof counts the real entry only (bad listing left out)", L?.clv7?.ML?.n === 1 && Math.abs(L.clv7.ML.mean - 0.02) < 1e-6, L?.clv7);
+
+// ---- the Practice tab's data ----
+const games = {
+  "NHL|2026-12-12|VAN@LA": { key: "NHL|2026-12-12|VAN@LA", sport: "NHL", day: "2026-12-12", time: "10:30 PM ET", away: { abbr: "VAN" }, home: { abbr: "LA" }, result: { as: 3, hs: 2 },
+    plays: [{ key: "ml-home", mp: 0.7 }], entries: [{ v: 7, practice: true, key: "ml-home", market: "ML", side: "home", line: null, odds: 220, ev: 1.118, book: "BetMGM", at: Date.now() - 864e5, clv: 1.26, pc: 0.706, res: "L", u: -1 }],
+    livePrac: [{ at: Date.now() - 864e5, key: "tot-under", market: "TOT", side: "under", line: 5.5, wc: 0.7, ask: 0.55, odds: -131, edge: 15, clock: "10:00", period: 2, score: [1, 1], res: "W", u: 0.76 }] },
+  "CBB|2026-12-12|GONZ@CREI": { key: "CBB|2026-12-12|GONZ@CREI", sport: "CBB", day: "2026-12-12", time: "10:00 PM ET", away: { abbr: "GONZ" }, home: { abbr: "CREI" }, result: { as: 69, hs: 73 },
+    plays: [{ key: "ml-home", mp: 0.508 }], entries: [{ v: 7, practice: true, key: "ml-home", market: "ML", side: "home", odds: 100, ev: 0.009, book: "Parx", at: Date.now() - 864e5, clv: 0.028, pc: 0.514, res: "W", u: 1 }, { v: 6, key: "x", market: "ML", side: "away", odds: 100, at: Date.now() }] },
+  "CFB|2026-12-21|APP@MTSU": { key: "CFB|2026-12-21|APP@MTSU", sport: "CFB", day: "2026-12-21", away: { abbr: "APP" }, home: { abbr: "MTSU" }, entries: [{ v: 7, practice: true, key: "sp-away", market: "SPR", side: "away", line: -3.5, odds: -110, ev: 0.03, book: "FanDuel", at: Date.now() }] },
+};
+const P = compilePractice(games, { news: { a: { sport: "NBA", key: "k", day: "2026-12-14", team: "TOR", player: "P", from: "Out", to: "available", bet: "away", price: -118, venue: "Caesars", fairAt: 0.52, seen: new Date().toISOString() } } });
+check("practice: every v7 practice entry, newest first, nothing else", P.picks.length === 3 && P.picks[0].sport === "CFB" && !P.picks.some(x => x.bet === "x"), P.picks.map(x => x.bet));
+check("practice: bet names read like the board", betName({ away: { abbr: "APP" } }, { market: "SPR", side: "away", line: -3.5 }) === "APP -3.5" && P.picks.some(x => x.bet === "CREI ML") && P.picks.some(x => x.bet === "APP -3.5"));
+const nhlS = P.sports.find(s => s.sport === "NHL"), cbbS = P.sports.find(s => s.sport === "CBB");
+check("practice: the bad listing is flagged and left out of the record and proof", nhlS.rec.suspect === 1 && nhlS.rec.n === 0 && nhlS.proof.ML.n === 0 && P.picks.find(x => x.sport === "NHL").suspect, nhlS);
+check("practice: the real one counts (W, CLV +2.8%, 49 to go)", cbbS.rec.w === 1 && cbbS.proof.ML.n === 1 && cbbS.proof.ML.clv === 0.028 && cbbS.proof.ML.need === 49, cbbS);
+check("practice: pending picks are pending", P.picks.find(x => x.sport === "CFB").status === "pending" && P.total.pending === 1);
+check("practice: live edges and news come along", P.live.length === 1 && P.live[0].bet === "Under 5.5" && nhlS.live.w === 1 && P.news.length === 1);
+
+// ---- only the allowed logins see it ----
+const fout = join(mkdtempSync(join(tmpdir(), "bbpa-")), "api.mjs");
+await build({ entryPoints: [join(root, "functions/api/[[path]].js")], bundle: true, platform: "neutral", format: "esm", outfile: fout, logLevel: "error" });
+const { onRequest, canPractice } = await import(fout);
+const db = new DatabaseSync(":memory:");
+const stmt = (sql, args = []) => ({ bind: (...a) => stmt(sql, a), first: async () => { const r = db.prepare(sql).get(...args); return r ? { ...r } : null; },
+  all: async () => ({ results: db.prepare(sql).all(...args).map(r => ({ ...r })) }), run: async () => { db.prepare(sql).run(...args); return { success: true }; }, _run() { db.prepare(sql).run(...args); } });
+const env = { DEV_LOGIN: "1", DB: { prepare: sql => stmt(sql), batch: async list => { for (const s of list) s._run(); return []; } } };
+const call = (path, email) => onRequest({ request: new Request(`https://x/api/${path}`, { headers: { "x-dev-email": email } }), env, params: { path: path.split("/") } });
+check("allowed: viewer@example.test (any capitals)", await canPractice("viewer@example.test") && await canPractice("BCShirak1@Gmail.com "));
+check("not allowed: anyone else", !(await canPractice("someone@gmail.com")) && !(await canPractice("")));
+check("PRACTICE_VIEWERS adds a login without a code change", await canPractice("friend@x.com", { PRACTICE_VIEWERS: "a@b.com, Friend@x.com" }));
+const meHim = await (await call("me", "viewer@example.test")).json(), meOther = await (await call("me", "other@gmail.com")).json();
+check("/api/me tells his page to draw the tab, and nobody else's", meHim.practice === true && !("practice" in meOther), [meHim, meOther]);
+const rHim = await call("practice", "viewer@example.test"), rOther = await call("practice", "other@gmail.com");
+check("/api/practice: his login gets the data, anyone else a 404", rHim.status === 200 && "picks" in (await rHim.json()) && rOther.status === 404, [rHim.status, rOther.status]);
+check("the email address itself is not in the code", !/bcshirak1/i.test(readFileSync(join(root, "functions/api/[[path]].js"), "utf8")));
+check("the practice file never goes to the public data folder", /data\\\/practice\\\.json/.test(readFileSync(join(root, "scripts/build.mjs"), "utf8")));
+
+// ---- the page ----
+const app = readFileSync(join(root, "src/boardroom.jsx"), "utf8");
+check("the ticker stays on screen and says when there's nothing to bet", /NOTHING TO BET/.test(app) && !/if \(!items\.length\) return null;/.test(app));
+check("the ticker carries practice picks (teal) without listing a game twice", /a\.practice \|\| \[\]/.test(app) && /gaps\.filter\(i => !seen\.has/.test(app));
+check("the Practice tab is drawn only when /api/me says so", /me\.practice \? \[\["practice", "PRACTICE"\]\] : \[\]/.test(app) && /tab === "practice" && me\.practice && <PracticeTab\/>/.test(app));
+const tr = readFileSync(join(root, "scripts/track.mjs"), "utf8");
+check("alerts use books pulled in the last 45 min (tomorrow's games are pulled every 30)", /FRESH = 45 \* 60e3/.test(tr));
+console.log(`practice: ${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);

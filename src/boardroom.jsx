@@ -1888,7 +1888,11 @@ function pickBar(b, sport) {
 // and scored on the close, but not an official pick. Every sport runs v7 (the v4/v5/v6 pricing stays as it was).
 // The aim is beating the sportsbooks: the fair price is the books', and the pick is the best price at any book (or Kalshi,
 // one more place to bet and where friends watch and tail; it is never required).
-const V7 = { mlFloor: 0.30, minGap: 0.02, minBooks: 6, minBooksSharp: 4, modelTol: 0.02, clvMin: 50, stakeCap: 1 };
+const V7 = { mlFloor: 0.30, minGap: 0.02, maxGap: 0.10, minBooks: 6, minBooksSharp: 4, modelTol: 0.02, clvMin: 50, stakeCap: 1 };
+// Dec 13: a price gap over 10% isn't value, it's a bad listing (a book with the sides backward, a stale or in-play price):
+// it's never a pick, and the entries logged at one before the bad-listing check (odds.js saneBooks) are left out of the
+// closing-line proof. Decided from the gap at the time of the bet, never from how it closed.
+const v7Suspect = e => e && e.v === 7 && Number.isFinite(e.ev) && e.ev > V7.maxGap;
 // a fair price stands on 6+ fresh books, or on 4+ when Pinnacle or Circa (a sharp book) is one of them (Dec 13: soccer's
 // other leagues have only BeSoccer's five US books, and Pinnacle is pulled for them right before a gap is bet)
 const V7_SHARP = new Set(["pinnacle", "circasports"]);
@@ -1932,6 +1936,7 @@ function pickBarV7(b, sport) {
   if (b.market === "ML" && b.fair < V7.mlFloor) return hard(`Longshot: the market gives this side ${(b.fair * 100).toFixed(0)}%, under the ${V7.mlFloor * 100}% floor`);
   if (b.mev == null) return hard(`No fresh price from ${V7.minBooks}+ books (or ${V7.minBooksSharp}+ with Pinnacle or Circa) on this line: a real price gap can't be told from model noise`);
   if (b.mev < V7.minGap) return hard(`Price gap ${(b.mev * 100).toFixed(1)}% vs the fair price of ${b.fairN} books, under the ${V7.minGap * 100}% bar`);
+  if (b.mev > V7.maxGap) return hard(`Price gap ${(b.mev * 100).toFixed(1)}% is too big to be real: over ${V7.maxGap * 100}% means a book posted this price wrong (sides backward, stale or in-play), so it's not a bet`);
   if (b.modelP < b.fair - V7.modelTol) return hard(`The model (recalibrated) gives ${(b.modelP * 100).toFixed(0)}% against a ${(b.fair * 100).toFixed(0)}% fair price: it's against this side`);
   if (LEARNED[sport]?.bench?.includes(b.market)) return hard(`${MK_NAME[b.market]} are benched for this sport: the sim's side has been losing there`);
   const c = LEARNED[sport]?.clv7?.[b.market];
@@ -2738,7 +2743,7 @@ function learnFrom(games, sport) {
   const doneG = Object.values(games).filter(g => g.sport === sport && g.result);
   const cal = {};
   for (const mk of ["ML", "SPR", "TOT"]) { const xs = doneG.flatMap(g => (g.plays || []).filter(p => p.market === mk && p.odds != null && p.wc > 0 && p.wc < 1 && (p.res === "W" || p.res === "L")).map(p => [p.wc, p.res === "W" ? 1 : 0])); const c = fitPlatt(xs); if (c) cal[mk] = c; }
-  const c7 = clvStats(doneG.map(g => ({ ...g, entries: (g.entries || []).filter(e => e.v === 7) })));
+  const c7 = clvStats(doneG.map(g => ({ ...g, entries: (g.entries || []).filter(e => e.v === 7 && !v7Suspect(e)) })));
   const clv7 = Object.fromEntries(["all", "ML", "SPR", "TOT"].map(k => [k, c7[k].n ? { n: c7[k].n, mean: +c7[k].mean.toFixed(4), se: +c7[k].se.toFixed(4), beat: +c7[k].beat.toFixed(3) } : { n: 0 }]));
   const lpAll = Object.values(games).filter(g => g.sport === sport).flatMap(g => (g.livePrac || []).map(e => ({ e, done: !!g.result })));
   const lpDone = lpAll.filter(x => x.done && x.e.res).map(x => x.e);
@@ -2814,7 +2819,7 @@ async function fetchFinals(sport, games) {
   return n;
 }
 // The background tracker (scripts/track.mjs, run by the GitHub data job) drives these. The page never logs or grades.
-export const engine = { kalshiCall, matchOutsideLeg, algoCallV7, callLines, V7, pickBarV7, v7Gap, v7Fair, calP, fitPlatt, gradeV7, runSimulations, priceGame, liveState, LEAGUE, learnFrom, buildPlan, fetchMatchup, driverLine, poolSide, powerLeague, RESULTS, _powerFits, startBlend, makeBet, reportCard, candidates, pickBar, fairPrices, V5, V4_KEEP, techAnswers, voteBet, shopKalshi, kalshiAsk, kalshiOdds, blendPrior, blendWeights, setKalshiBook, eloFor, RESULTS_: () => RESULTS, livePrice, liveBase, LIVE_EDGE, kalshi401 };   // for the tests
+export const engine = { v7Suspect, kalshiCall, matchOutsideLeg, algoCallV7, callLines, V7, pickBarV7, v7Gap, v7Fair, calP, fitPlatt, gradeV7, runSimulations, priceGame, liveState, LEAGUE, learnFrom, buildPlan, fetchMatchup, driverLine, poolSide, powerLeague, RESULTS, _powerFits, startBlend, makeBet, reportCard, candidates, pickBar, fairPrices, V5, V4_KEEP, techAnswers, voteBet, shopKalshi, kalshiAsk, kalshiOdds, blendPrior, blendWeights, setKalshiBook, eloFor, RESULTS_: () => RESULTS, livePrice, liveBase, LIVE_EDGE, kalshi401 };   // for the tests
 export const tracker = { trackLive, regradeDraws, clvOf, closeChance, clvStats, kellyUnits, entryOf, snapRecord, booksMarket, KELLY, CLV_MIN, pickBar, candidates, makeBet, setLearned: (sp, x) => { LEARNED[sp] = x; }, BOOKS_SET: (sp, g) => { BOOKS[sp] = g; }, fetchSlate, rankSlate, trackSlate, fetchIndiv, trackIndiv, fetchFinals, trackLoad, trackSave, refreshLearned, trackStats, startedET, isIndiv, isField, SPORT_KEYS, TRACK_LS,
   reconstructCall, trackKey, trackUpsert, trackGrade, board, leaguesOn, indivFinal, etISO, LEAGUE, setKalshiBook };
 // <<< SLATE ENGINE
@@ -2860,6 +2865,8 @@ button{font-family:inherit}button:focus-visible,input:focus-visible{outline:2px 
 @media (max-width:640px){.bb-tabs{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .bb-subtabs{grid-template-columns:repeat(5,minmax(0,1fr))}
 @media (max-width:760px){.bb-subtabs{grid-template-columns:repeat(6,minmax(0,1fr))}.bb-subtabs>button{grid-column:span 2}.bb-subtabs>button:nth-child(n+4){grid-column:span 3;border-top:1px solid rgba(143,0,255,.25)!important}}
+.bb-subtabs6{grid-template-columns:repeat(6,minmax(0,1fr))}
+@media (max-width:760px){.bb-subtabs6>button:nth-child(n+4){grid-column:span 2}}
 .bb-stats{grid-template-columns:repeat(5,minmax(0,1fr))}
 @media (max-width:560px){.bb-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}`;
@@ -4334,14 +4341,29 @@ function BetTicker() {
     const soon = x => { const t = Date.parse(x.date || ""); return !Number.isFinite(t) || t > Date.now(); };
     const picks = (a.picks || []).filter(soon).map(x => ({ id: `p${x.key}${x.market}${x.side}`, kind: "pick", x, leg: x.eventId && x.league && x.date ? alertLeg({ ...x, team: x.side === "home" ? x.home : x.away }) : null,
       text: `${x.sport} · ${gapName({ ...x, team: x.side === "home" ? x.home : x.away, line: x.line })} ${x.odds != null ? fmtAm(x.odds) : ""}${x.mev != null ? ` · gap +${(x.mev * 100).toFixed(1)}%` : ""}` }));
+    // v7 practice picks (teal): every bar cleared but the closing-line proof; a 10%+ gap is a bad listing, never shown
+    const prac = (a.practice || []).filter(soon).filter(x => !(x.mev > 0.10)).map(x => ({ id: `r${x.key}${x.market}${x.side}`, kind: "practice", x, leg: x.eventId && x.league && x.date ? alertLeg({ ...x, team: x.side === "home" ? x.home : x.away }) : null,
+      text: `${x.sport} · ${gapName({ ...x, team: x.side === "home" ? x.home : x.away, line: x.line })} ${x.odds != null ? fmtAm(x.odds) : ""}${x.book ? ` ${x.book}` : ""}${x.mev != null ? ` · gap +${(x.mev * 100).toFixed(1)}%` : ""} · practice pick` }));
     const gaps = (a.stale || []).filter(soon).slice(0, 24).map(x => ({ id: `g${x.key}${x.market}${x.side}${x.line}`, kind: x.proven ? "gap" : "practice", x, leg: x.league && x.date ? alertLeg(x) : null,
       text: `${x.sport} · ${gapName(x)} · ${x.venue && x.venue !== "Kalshi" ? `${x.venue} ${fmtAm(x.price)}` : `Kalshi ${Math.round(x.ask * 100)}¢`} vs fair ${(x.fair * 100).toFixed(0)}% · +${(x.ev * 100).toFixed(1)}%` }));
     // injury news joins only once its graded record has earned it (newsGrade.proven): the ones not priced in yet
     const news = a.newsGrade?.proven ? (a.news || []).filter(x => x.unmoved).slice(0, 8).map(x => ({ id: `n${x.key}${x.player}`, kind: "news", x, leg: null, text: `${x.sport} · ${x.team}: ${x.player} ${x.to} · not priced in yet` })) : [];
-    return [...picks, ...gaps, ...news];
+    const seen = new Set(prac.map(i => `${i.x.key}${i.x.market}${i.x.side}`));
+    return [...picks, ...prac, ...gaps.filter(i => !seen.has(`${i.x.key}${i.x.market}${i.x.side}`)), ...news];
   }, [a]);
-  useEffect(() => { try { document.documentElement.style.setProperty("--bb-tick", items.length ? "36px" : "0px"); } catch (_) { /* fine */ } }, [items.length]);
-  if (!items.length) return null;
+  // Dec 13: always on screen. An empty strip that vanished read as broken, so with nothing worth betting it says so
+  useEffect(() => { try { document.documentElement.style.setProperty("--bb-tick", a ? "36px" : "0px"); } catch (_) { /* fine */ } }, [!!a]);
+  if (!a) return null;
+  if (!items.length) {
+    const age = a.updated ? Math.round((Date.now() - Date.parse(a.updated)) / 60e3) : null, fd = (a.feed || []).map(f => f.sport);
+    return <>
+      <div aria-hidden style={{ height: 36 }}/>
+      <div role="status" aria-label="worth betting now" style={{ position: "fixed", left: 0, right: 0, bottom: 0, zIndex: 45, height: 36, display: "flex", alignItems: "center", gap: 10, padding: "0 14px", background: "rgba(10,3,20,.97)", borderTop: `1px solid ${T.line}`, boxShadow: "0 -6px 18px rgba(0,0,0,.45)", fontFamily: F.m, fontSize: 12, color: T.dim, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+        <b style={{ fontFamily: F.d, fontSize: 9.5, letterSpacing: 1.5, color: T.chrome, flex: "none" }}>NOTHING TO BET</b>
+        <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>No official pick, practice pick or 2%+ price gap on a game still to come{fd.length ? ` · books feed behind for ${fd.join(", ")}` : ""}{age != null ? ` · checked ${age} min ago` : ""}</span>
+      </div>
+    </>;
+  }
   const onSlip = new Set(cart.map(c => c.key));
   const C = { pick: NEON.green, gap: NEON.gold, practice: NEON.teal, news: NEON.red }, tag = { pick: "OFFICIAL", gap: "PRICE GAP", practice: "PRACTICE GAP", news: "NEWS" };
   const reduce = typeof window !== "undefined" && window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -5323,12 +5345,13 @@ const gameTxt = l => l.market === "kalshi" ? (l.title || "Kalshi market") : (l.s
 function BetSlipsScreen({ onBack, onTools }) {
   const [me, setMe] = useState({ loading: true });
   // the tab it was on comes back after a refresh (someone's page goes back to the tab it was opened from)
-  const [tab, setTab] = useState(() => { const t = ssGet("bb.betsTab", "slip"); return ["slip", "mine", "board", "live", "past"].includes(t) ? t : "slip"; });
+  const [tab, setTab] = useState(() => { const t = ssGet("bb.betsTab", "slip"); return ["slip", "mine", "board", "live", "past", "practice"].includes(t) ? t : "slip"; });
   useEffect(() => { if (tab !== "user") ssSet("bb.betsTab", tab); }, [tab]);
   const [who, setWho] = useState(null), [from, setFrom] = useState("board");   // a username whose page is open, and the tab it was opened from
   const [ver, setVer] = useState(0);                          // bump to re-read after a change
   const [kal, setKal] = useState(null), [flash, setFlash] = useState(null);   // this device's Kalshi key (never readable, only usable)
-  useEffect(() => { api("GET", "me").then(j => setMe({ username: j.username })).catch(e => setMe({ err: e.message, status: e.status })); }, []);
+  useEffect(() => { api("GET", "me").then(j => setMe({ username: j.username, practice: !!j.practice })).catch(e => setMe({ err: e.message, status: e.status })); }, []);
+  useEffect(() => { if (!me.loading && !me.practice && tab === "practice") setTab("slip"); }, [me.loading, me.practice, tab]);   // only for the logins allowed to see it
   useEffect(() => { if (me.username) savedKey(me.username).then(k => setKal(k || null)).catch(() => setKal(null)); }, [me.username]);
   // this device's Kalshi: every open position shows up here, even ones bought in the Kalshi app
   useEffect(() => {
@@ -5352,21 +5375,95 @@ function BetSlipsScreen({ onBack, onTools }) {
     </div>
     {me.loading && <Panel><div style={{ fontSize: 12, color: T.dim }}>Loading…</div></Panel>}
     {me.err && <Panel title="BET SLIPS" color={NEON.red}><div style={{ fontSize: 13, color: "#FF8095", lineHeight: 1.6 }}>{me.err}</div></Panel>}
-    {!me.loading && !me.err && !me.username && <UsernamePanel onDone={u => setMe({ username: u })}/>}
+    {!me.loading && !me.err && !me.username && <UsernamePanel onDone={u => setMe(x => ({ ...x, username: u }))}/>}
     {me.username && <>
-      <nav className="bb-subtabs" style={{ display: "grid", marginTop: 14, border: `1px solid ${T.line}`, background: T.panel }}>
-        {[["slip", "NEW SLIP"], ["mine", "MY BETS"], ["board", "LEADERBOARD"], ["live", "LIVE TICKETS"], ["past", "PAST TICKETS"]].map(([k, t]) => <button key={k} onClick={() => { setTab(k); setWho(null); setFlash(null); }} style={{ ...oneLine, padding: "12px 2px", border: "none", borderBottom: `2px solid ${tab === k ? T.chrome : "transparent"}`, background: tab === k ? "rgba(143,0,255,0.18)" : "none", color: tab === k ? "#fff" : T.dim, fontFamily: F.d, fontSize: "clamp(9px,2.8vw,11px)", letterSpacing: "clamp(0px,0.2vw,1px)", cursor: "pointer" }}>{t}</button>)}
+      <nav className={me.practice ? "bb-subtabs bb-subtabs6" : "bb-subtabs"} style={{ display: "grid", marginTop: 14, border: `1px solid ${T.line}`, background: T.panel }}>
+        {[["slip", "NEW SLIP"], ["mine", "MY BETS"], ["board", "LEADERBOARD"], ["live", "LIVE TICKETS"], ["past", "PAST TICKETS"], ...(me.practice ? [["practice", "PRACTICE"]] : [])].map(([k, t]) => <button key={k} onClick={() => { setTab(k); setWho(null); setFlash(null); }} style={{ ...oneLine, padding: "12px 2px", border: "none", borderBottom: `2px solid ${tab === k ? T.chrome : "transparent"}`, background: tab === k ? "rgba(143,0,255,0.18)" : "none", color: tab === k ? "#fff" : T.dim, fontFamily: F.d, fontSize: "clamp(9px,2.8vw,11px)", letterSpacing: "clamp(0px,0.2vw,1px)", cursor: "pointer" }}>{t}</button>)}
       </nav>
       {tab === "slip" && <NewSlip kal={kal} onTools={onTools} onPlaced={msg => { setFlash(msg || null); setVer(v => v + 1); setTab("mine"); }}/>}
       {tab === "live" && flash && <div style={{ marginTop: 14, padding: "10px 12px", border: `1px solid ${NEON.green}66`, background: "rgba(43,255,136,.07)", fontSize: 12, color: T.ink, lineHeight: 1.5 }}>✓ {flash}</div>}
       {tab === "live" && <Tickets key={`live${ver}`} kind="live" onOpen={open} kal={kal} onTools={onTools} onCashed={m => { setFlash(m); setVer(v => v + 1); }} onTailed={msg => { setFlash(`${msg ? `${msg} ` : ""}Tail placed. It's in My Bets.`); setVer(v => v + 1); }}/>}
       {tab === "past" && <Tickets key={`past${ver}`} kind="past" onOpen={open}/>}
       {tab === "mine" && flash && <div style={{ marginTop: 14, padding: "10px 12px", border: `1px solid ${NEON.green}66`, background: "rgba(43,255,136,.07)", fontSize: 12, color: T.ink, lineHeight: 1.5 }}>✓ {flash}</div>}
-      {tab === "mine" && <Bettor key={`me${ver}`} path="slips" mine kal={kal} onCashed={m => setFlash(m)} onChange={() => setVer(v => v + 1)} onRenamed={u => { setMe({ username: u }); setVer(v => v + 1); }} username={me.username}/>}
+      {tab === "mine" && <Bettor key={`me${ver}`} path="slips" mine kal={kal} onCashed={m => setFlash(m)} onChange={() => setVer(v => v + 1)} onRenamed={u => { setMe(x => ({ ...x, username: u })); setVer(v => v + 1); }} username={me.username}/>}
       {tab === "board" && <Leaderboard key={`lb${ver}`} onOpen={open}/>}
+      {tab === "practice" && me.practice && <PracticeTab/>}
       {tab === "user" && who && <Bettor key={`u${who}${ver}`} path={`user/${encodeURIComponent(who)}`} backLabel={{ board: "LEADERBOARD", live: "LIVE TICKETS", past: "PAST TICKETS" }[from] || "LEADERBOARD"} onBackBoard={() => setTab(from)}/>}
     </>}
   </Shell>;
+}
+
+// ─── PRACTICE: every practice pick, live edge and news alert in one place (Dec 13) ─────────────────────────────
+// Only for the logins the /api function lets see it (functions/api canPractice): the tab isn't drawn for anyone else,
+// and the data comes from /api/practice, which answers 404 to everyone else.
+const prPct = x => (x == null ? "–" : `${x >= 0 ? "+" : ""}${(x * 100).toFixed(1)}%`);
+const prU = x => (x == null ? "" : `${x >= 0 ? "+" : ""}${Number(x).toFixed(2)}u`);
+const prResC = r => (r === "W" ? NEON.green : r === "L" ? NEON.red : r === "P" ? NEON.gold : T.faint);
+const prWhen = ms => { try { return new Date(ms).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }); } catch (_) { return ""; } };
+function PracticeTab() {
+  const [d, setD] = useState(null), [err, setErr] = useState(null), [view, setView] = useState("picks"), [sp, setSp] = useState("All"), [more, setMore] = useState(60);
+  useEffect(() => { let on = true; const pull = () => api("GET", "practice").then(j => on && setD(j)).catch(e => on && setErr(e.message)); pull(); const t = setInterval(pull, 5 * 60e3); return () => { on = false; clearInterval(t); }; }, []);
+  if (err && !d) return <Panel title="PRACTICE" color={NEON.red}><div style={{ fontSize: 13, color: "#FF8095" }}>{err}</div></Panel>;
+  if (!d) return <Panel><div style={{ fontSize: 12, color: T.dim }}>Loading…</div></Panel>;
+  if (!d.updated) return <Panel title="PRACTICE"><div style={{ fontSize: 12, color: T.dim, lineHeight: 1.6 }}>Nothing compiled yet. The next data run (every ~5 minutes) builds it.</div></Panel>;
+  const sports = ["All", ...d.sports.filter(s => s.rec.n + s.rec.pending + s.rec.suspect + s.live.n + s.live.pending > 0).map(s => s.sport)];
+  const f = x => sp === "All" || x.sport === sp, tt = d.total || {};
+  const chip = (on, label, onClick, c = T.chrome) => <button key={label} onClick={onClick} style={{ padding: "6px 10px", border: `1px solid ${on ? c : T.line}`, background: on ? "rgba(143,0,255,.2)" : "none", color: on ? "#fff" : T.dim, fontFamily: F.d, fontSize: 9.5, letterSpacing: 1.2, cursor: "pointer", flex: "none" }}>{label}</button>;
+  const stat = (k, v, c = T.ink, sub) => <div style={{ minWidth: 0, padding: "10px 10px", border: `1px solid ${T.line}`, background: "rgba(14,4,26,.5)" }}>
+    <div style={{ fontFamily: F.d, fontSize: 9, letterSpacing: 1.5, color: T.faint }}>{k}</div><div style={{ fontFamily: F.m, fontSize: 17, color: c, marginTop: 4, ...oneLine }}>{v}</div>{sub && <div style={{ fontSize: 10.5, color: T.dim, marginTop: 2, ...oneLine }}>{sub}</div>}</div>;
+  const row = (key, c, top, mid, bottom) => <div key={key} style={{ padding: "9px 10px", marginBottom: 6, borderLeft: `3px solid ${c}`, background: "rgba(14,4,26,.5)", minWidth: 0 }}>
+    <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", gap: 8, alignItems: "baseline" }}>{top}</div>
+    {mid && <div style={{ fontSize: 11.5, color: T.ink, marginTop: 3, overflowWrap: "anywhere", lineHeight: 1.5 }}>{mid}</div>}
+    {bottom && <div style={{ fontSize: 10.5, color: T.dim, marginTop: 2, overflowWrap: "anywhere", lineHeight: 1.5 }}>{bottom}</div>}</div>;
+  const resTag = (res, u, pending = "PENDING") => <span style={{ fontFamily: F.d, fontSize: 10, letterSpacing: 1, color: prResC(res), whiteSpace: "nowrap" }}>{res ? `${res} ${prU(u)}` : pending}</span>;
+  const picks = d.picks.filter(f), live = d.live.filter(f), news = d.news.filter(f);
+  return <>
+    <Panel title="PRACTICE" right={`updated ${prWhen(Date.parse(d.updated))}`}>
+      <div style={{ fontSize: 12, color: T.dim, lineHeight: 1.6, marginBottom: 10 }}>Practice picks clear every v7 bar (a 2%+ price gap over the books' fair price from 6+ fresh books, model not against it) except one: the market hasn't yet shown 50 bets that beat the closing line on average. Closing-line value is the proof; wins and losses this early are mostly luck.</div>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(130px,1fr))", gap: 8 }}>
+        {stat("PRACTICE PICKS", `${tt.w}-${tt.l}`, T.ink, `${prU(tt.units)} · ${tt.pending} pending`)}
+        {stat("LIVE PRACTICE", `${tt.live} graded`, T.ink, prU(tt.liveUnits))}
+        {stat("NEWS ALERTS", `${d.news.filter(x => x.res).length} graded`, T.ink, `${d.news.length} logged`)}
+      </div>
+    </Panel>
+    <Panel title="PROOF BY SPORT" right="50 bets beating the close turns a market official">
+      <div style={{ display: "grid", gap: 6 }}>
+        {d.sports.filter(s => s.rec.n + s.rec.pending + s.rec.suspect + s.live.n > 0).map(s => <div key={s.sport} style={{ padding: "9px 10px", border: `1px solid ${T.line}`, background: "rgba(14,4,26,.5)", minWidth: 0 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}><b style={{ fontFamily: F.d, fontSize: 11, letterSpacing: 2, color: "#fff" }}>{s.sport}</b>
+            <span style={{ fontSize: 11, color: T.dim }}>picks {s.rec.w}-{s.rec.l}{s.rec.p ? `-${s.rec.p}` : ""} {prU(s.rec.units)}{s.rec.pending ? ` · ${s.rec.pending} pending` : ""} · live {s.live.w}-{s.live.l} {prU(s.live.units)}</span></div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(3,minmax(0,1fr))", gap: 6, marginTop: 7 }}>
+            {["ML", "SPR", "TOT"].map(m => { const q = s.proof[m], w = Math.min(100, (q.n / 50) * 100); return <div key={m} style={{ minWidth: 0 }}>
+              <div style={{ fontSize: 10, color: T.faint, ...oneLine }}>{{ ML: "Moneyline", SPR: "Spread", TOT: "Total" }[m]} · {q.n}/50</div>
+              <div style={{ height: 4, background: "rgba(167,80,255,.18)", marginTop: 3 }}><div style={{ width: `${w}%`, height: 4, background: q.clv == null ? T.faint : q.clv >= 0 ? NEON.green : NEON.red }}/></div>
+              <div style={{ fontSize: 11, color: q.clv == null ? T.faint : q.clv >= 0 ? NEON.green : NEON.red, marginTop: 3, ...oneLine }}>{q.clv == null ? "no closes yet" : `CLV ${prPct(q.clv)}`}</div></div>; })}
+          </div>
+          {s.rec.suspect > 0 && <div style={{ fontSize: 10.5, color: NEON.gold, marginTop: 6, lineHeight: 1.5 }}>{s.rec.suspect} logged at a bad listing (a 10%+ gap: a book with the sides backward or a stale price), left out of the proof and the record.</div>}
+        </div>)}
+      </div>
+    </Panel>
+    <Panel>
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>{[["picks", `PICKS · ${picks.length}`], ["live", `LIVE · ${live.length}`], ["news", `NEWS · ${news.length}`]].map(([k, t]) => chip(view === k, t, () => { setView(k); setMore(60); }))}</div>
+      <div style={{ display: "flex", gap: 6, overflowX: "auto", marginTop: 8, paddingBottom: 2 }}>{sports.map(x => chip(sp === x, x, () => { setSp(x); setMore(60); }, NEON.teal))}</div>
+      <div style={{ marginTop: 10 }}>
+        {view === "picks" && (picks.length ? picks.slice(0, more).map((x, i) => row(`p${i}`, x.suspect ? NEON.gold : prResC(x.res),
+          <><span style={{ fontSize: 12.5, color: T.ink, ...oneLine }}><b>{x.bet}</b> {fmtAm(x.odds)}{x.book ? ` · ${x.book}` : ""}</span>{resTag(x.res, x.u, x.status === "closed" ? "GRADING" : "PENDING")}</>,
+          `${x.sport} · ${x.away} @ ${x.home}${x.score ? ` · final ${x.score[0]}-${x.score[1]}` : ""} · ${x.day} ${x.time}`,
+          <>gap {prPct(x.gap)}{x.model != null ? ` · model ${(x.model * 100).toFixed(0)}%` : ""}{x.stake != null ? ` · stake ${x.stake}u` : ""} · close {x.closeFair != null ? `${(x.closeFair * 100).toFixed(1)}% fair` : "–"} · <span style={{ color: x.clv == null ? T.dim : x.clv >= 0 ? NEON.green : NEON.red }}>CLV {prPct(x.clv)}</span> · taken {prWhen(x.at)}{x.suspect && <span style={{ color: NEON.gold }}> · bad listing, not counted</span>}</>))
+          : <div style={{ fontSize: 12, color: T.dim }}>No practice picks{sp !== "All" ? ` in ${sp}` : ""} in the last {d.days} days.</div>)}
+        {view === "live" && (live.length ? live.slice(0, more).map((x, i) => row(`l${i}`, prResC(x.res),
+          <><span style={{ fontSize: 12.5, color: T.ink, ...oneLine }}><b>{x.bet}</b> {x.ask != null ? `Kalshi ${Math.round(x.ask * 100)}¢` : ""}{x.odds != null ? ` (${fmtAm(x.odds)})` : ""}</span>{resTag(x.res, x.u)}</>,
+          `${x.sport} · ${x.away} @ ${x.home} · ${x.period != null ? `P${x.period} ` : ""}${x.clock}${x.at_score ? ` · ${x.at_score[0]}-${x.at_score[1]}` : ""}`,
+          `model ${x.model != null ? `${(x.model * 100).toFixed(0)}%` : "–"} · edge ${x.edge != null ? `${x.edge} pts` : "–"}${x.score ? ` · final ${x.score[0]}-${x.score[1]}` : ""} · ${prWhen(x.at)}`))
+          : <div style={{ fontSize: 12, color: T.dim }}>No live practice edges{sp !== "All" ? ` in ${sp}` : ""}.</div>)}
+        {view === "news" && (news.length ? news.slice(0, more).map((x, i) => row(`n${i}`, prResC(x.res),
+          <><span style={{ fontSize: 12.5, color: T.ink, ...oneLine }}><b>{x.team}</b> · {x.player}{x.pos ? ` (${x.pos})` : ""}: {x.to}</span>{resTag(x.res, x.u)}</>,
+          `${x.sport} · bet the ${x.bet} side ${x.price != null ? `${fmtAm(x.price)}${x.venue ? ` at ${x.venue}` : ""}` : ""} · was ${x.from}`,
+          `fair when seen ${x.fairAt != null ? `${(x.fairAt * 100).toFixed(1)}%` : "–"} → close ${x.closeFair != null ? `${(x.closeFair * 100).toFixed(1)}%` : "–"} · CLV ${prPct(x.clv)}${x.unmoved ? " · flagged not priced in" : ""} · ${x.day} ${x.time}`))
+          : <div style={{ fontSize: 12, color: T.dim }}>No news alerts{sp !== "All" ? ` in ${sp}` : ""}.</div>)}
+        {((view === "picks" ? picks : view === "live" ? live : news).length > more) && <button onClick={() => setMore(m => m + 100)} style={{ ...btnStyle(), width: "100%", marginTop: 4 }}>SHOW MORE</button>}
+      </div>
+    </Panel>
+  </>;
 }
 
 function UsernamePanel({ onDone, current = "" }) {
