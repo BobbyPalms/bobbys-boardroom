@@ -86,7 +86,7 @@ check("fresh books only: an hour-old Pinnacle is not in a 45-minute fair price",
   check("book gaps: the best book 2%+ over the fair price is an alert, named by its book", g.some(x => x.market === "ML" && x.side === "home" && x.venue === "DraftKings" && x.ev >= 0.05 && x.books >= 6), g);
   const ks = { ml: { home: [0.3, Math.round((c.fair.ml.home - 0.06) * 100) / 100], away: [0.3, 0.99], tie: null } };
   const gk = A.bookGaps(c, ks, titles);
-  check("book gaps: Kalshi is one more venue (fee in) when it has the best price", gk.some(x => x.venue === "Kalshi" && x.side === "home"), gk);
+  check("book gaps: a cheap Kalshi price is never an alert (books only, Dec 14)", !gk.some(x => x.venue === "Kalshi") && gk.length === plain.length, gk);
   const t0 = Date.parse("2026-12-12T18:00:00Z"), iso = m => new Date(t0 + m * 60e3).toISOString();
   const game = { hist: [[iso(-60), 0.55, 0.45, null], [iso(-5), 0.55, 0.45, null], [iso(30), 0.548, 0.452, null]] };
   const fl = { at: iso(0), from: "Questionable", to: "Out" };
@@ -196,7 +196,7 @@ const app = readFileSync(join(root, "src/boardroom.jsx"), "utf8");
 check("rankSlate prices every bet with v7 and picks by the gap", /Object\.assign\(b, v7Gap\(b, r, sport\)\)/.test(app) && /r\.practice = prac\[0\]/.test(app));
 check("the bottom ticker shows official picks and price gaps at the books, and taps put them on the slip", /function BetTicker\(/.test(app) && /<BetTicker\/>/.test(app) && /cartToggle\(it\.leg\)/.test(app) && /prefers-reduced-motion: reduce/.test(app) && /PRICE GAP/.test(app));
 check("the board no longer lights a model edge up as a bet; live edges read as practice", /hot = false;/.test(app) && /LIVE PRACTICE/.test(app));
-check("Kalshi is shopped in every sport", /r\.bets = r\.bets\.map\(b => shopKalshi\(b, r\.kal\)\);/.test(app));
+check("Kalshi never prices a bet: its price is only noted beside the book's", /r\.bets = r\.bets\.map\(b => noteKalshi\(b, r\.kal\)\);/.test(app) && !/shopKalshi/.test(app));
 check("the record keeps practice apart from the official pick", /\.\.\.\(r\.practice \? \{ practice: r\.practice\.key \} : \{\}\)/.test(app));
 console.log(`v7: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -1978,7 +1978,7 @@ async function loadOdds(sport) {
 }
 // Book prices count only while fresh (pulled in the last 45 minutes): a stale book shows a price nobody offers any more,
 // and "shopping" it would invent value. Fresh: the fair chance comes from the sharp-weighted books, the line from the
-// sharpest book, and the price to bet at is the best one on offer (Kalshi is compared to it later, in shopKalshi).
+// sharpest book, and the price to bet at is the best one on offer (Kalshi's price is shown beside it, never used: noteKalshi).
 // Not fresh: the panel still shows the books (marked with their time) and the engine keeps ESPN's line.
 const BOOK_FRESH = 45 * 60e3;
 function booksMarket(sport, g) {
@@ -2031,8 +2031,9 @@ function techAnswers(rec, px, sport, day) {
     ans.mkt = { p: three ? { h: f[0], d: f[1], a: f[2] } : { h: f[0], a: f[1], d: 0 }, margin: m.awaySpread ?? null };
   }
   const dP = ans.mkt?.p.d || (px.ml.pD || 0);
-  const kal = kalshiFor(rec, sport, day), kp = kalshiProbs(kal);
-  if (kp) ans.kal = { p: kp, margin: impliedMargin(kal) };
+  // Kalshi is not a technique (Dec 14): the engine decides from the books alone. The snapshot is still returned so the
+  // page can show Kalshi's prices and friends can bet and tail there.
+  const kal = kalshiFor(rec, sport, day);
   ans.sim = { p: { h: px.ml.pH, a: px.ml.pA, d: px.ml.pD || 0 }, margin: px.meanM };
   const ef = eloFor(sport, rec.league), ep = eloProbs(ef, rec.md.home.abbr, rec.md.away.abbr, rec.neutral, three ? dP : 0);
   if (ep) ans.elo = { p: ep.p, margin: ep.margin };
@@ -2056,12 +2057,11 @@ function kalshiAsk(snap, b) {
 }
 // Kalshi's price as American odds, fee included (7% x p x (1 - p) per contract)
 const kalshiOdds = ask => (ask > 0 && ask < 1 ? priceToAm(ask + 0.07 * ask * (1 - ask)) : null);
-function shopKalshi(b, snap) {
+// Dec 14: Kalshi is only where bets are shown, placed and tailed; the engine beats the BOOKS. So a bet is always priced at
+// the best book. Kalshi's price for the same bet is attached for display only (kAsk, kOdds), and never changes the bet.
+function noteKalshi(b, snap) {
   const ask = kalshiAsk(snap, b), o = kalshiOdds(ask);
-  if (o == null || !(decOdds(o) >= decOdds(b.odds) - 1e-9)) return ask != null ? { ...b, kAsk: ask, kOdds: o } : b;   // Kalshi when it meets or beats the best book
-  const nb = makeBet({ key: b.key, market: b.market, side: b.side, line: b.line, odds: o, w: b.wc, l: 1 - b.wc, push: b.push, fair: b.fair, bw: 1,
-    label: `${b.label.replace(/\s*\([^)]*\)\s*$/, "")} (Kalshi ${Math.round(ask * 100)}¢)` });
-  return { ...nb, wcRaw: b.wcRaw, venue: "kalshi", kAsk: ask, kOdds: o, bookOdds: b.odds };
+  return ask != null ? { ...b, kAsk: ask, kOdds: o } : b;
 }
 // the vote on one bet: each technique says whether it rates the bet above the price paid (Kalshi sits out when the bet is
 // bought from it). Moneylines: every technique; spreads (point sports): the sim, Elo's margin, Kalshi's ladder, sharp
@@ -2074,8 +2074,6 @@ function voteBet(rec, b, sport) {
     for (const k of VOTERS) { if (k === "kal" && b.venue === "kalshi") continue; const a = ans[k]; if (a?.p) add(k, sideP(a.p, b.side)); }
   } else {
     add("sim", b.wcRaw);
-    const ask = b.venue === "kalshi" ? null : b.kAsk;
-    if (ask != null) add("kal", ask);                           // what Kalshi charges for the same bet = its chance of it
     if (b.market === "SPR" && normFam && rec.mkt?.awaySpread != null) {
       const L = rec.mkt.awaySpread, e = ans.elo?.margin;
       if (e != null && sd) { const ph = coverP(e, L, sd); add("elo", b.side === "home" ? ph : 1 - ph); }
@@ -2251,7 +2249,7 @@ function rankSlate(rawGames, sport) {
     const totalsOk = ratios.length >= 3 || ratio == null || Math.abs(ratio - 1) <= 0.2;
     r.totalSkipped = !totalsOk && r.mkt.total != null; r.skippedTotal = r.unscaledTotal;
     r.bets = candidates(r, px, sport, totalsOk);
-    r.bets = r.bets.map(b => shopKalshi(b, r.kal));                    // v6/v7: Kalshi when it pays as much as the best book (every sport since v7)
+    r.bets = r.bets.map(b => noteKalshi(b, r.kal));                    // the best book's price; Kalshi's shown beside it, never used
     r.bets.forEach(b => { b.vote = voteBet(r, b, sport); });
     const f = DQ_FACTOR[Math.max(0, Math.min(6, r.dq))];
     r.bets.forEach(b => { b.score = b.kelly * 100 * f; });
@@ -2731,7 +2729,7 @@ function learnFrom(games, sport) {
   for (const [abbr, [o, d, k]] of Object.entries(acc)) if (k >= 3) { const w = 1 / (k + 12); teams[abbr] = [+clampTo(Math.exp(o * w), 0.96, 1.04).toFixed(4), +clampTo(Math.exp(d * w), 0.96, 1.04).toFixed(4), k]; }
   // v6 blender weights: every graded game whose techniques were logged before the start (oldest first)
   const brows = gs.filter(g => g.tech && g.tech.mkt).sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0))
-    .map(g => ({ day: g.day, tech: g.tech, y: g.result.hs > g.result.as ? "h" : g.result.hs < g.result.as ? "a" : "d" }))
+    .map(g => { const { kal, ...tech } = g.tech; return { day: g.day, tech, y: g.result.hs > g.result.as ? "h" : g.result.hs < g.result.as ? "a" : "d" }; })   // Kalshi's logged answers left out (Dec 14: books only)
     .filter(r => r.y !== "d" || SPORT_CFG[sport]?.hasDraw);
   const blend = learnBlend(brows, blendPrior(sport));
   // closing line value per market: a market whose entries clearly lose to the close (50+ graded entries and even the
@@ -2820,7 +2818,7 @@ async function fetchFinals(sport, games) {
   return n;
 }
 // The background tracker (scripts/track.mjs, run by the GitHub data job) drives these. The page never logs or grades.
-export const engine = { v7Suspect, kalshiCall, matchOutsideLeg, algoCallV7, callLines, V7, pickBarV7, v7Gap, v7Fair, calP, fitPlatt, gradeV7, runSimulations, priceGame, liveState, LEAGUE, learnFrom, buildPlan, fetchMatchup, driverLine, poolSide, powerLeague, RESULTS, _powerFits, startBlend, makeBet, reportCard, candidates, pickBar, fairPrices, V5, V4_KEEP, techAnswers, voteBet, shopKalshi, kalshiAsk, kalshiOdds, blendPrior, blendWeights, setKalshiBook, eloFor, RESULTS_: () => RESULTS, livePrice, liveBase, LIVE_EDGE, kalshi401 };   // for the tests
+export const engine = { v7Suspect, noteKalshi, kalshiCall, matchOutsideLeg, algoCallV7, callLines, V7, pickBarV7, v7Gap, v7Fair, calP, fitPlatt, gradeV7, runSimulations, priceGame, liveState, LEAGUE, learnFrom, buildPlan, fetchMatchup, driverLine, poolSide, powerLeague, RESULTS, _powerFits, startBlend, makeBet, reportCard, candidates, pickBar, fairPrices, V5, V4_KEEP, techAnswers, voteBet, kalshiAsk, kalshiOdds, blendPrior, blendWeights, setKalshiBook, eloFor, RESULTS_: () => RESULTS, livePrice, liveBase, LIVE_EDGE, kalshi401 };   // for the tests
 export const tracker = { trackLive, regradeDraws, clvOf, closeChance, clvStats, kellyUnits, entryOf, snapRecord, booksMarket, KELLY, CLV_MIN, pickBar, candidates, makeBet, setLearned: (sp, x) => { LEARNED[sp] = x; }, BOOKS_SET: (sp, g) => { BOOKS[sp] = g; }, fetchSlate, rankSlate, trackSlate, fetchIndiv, trackIndiv, fetchFinals, trackLoad, trackSave, refreshLearned, trackStats, startedET, isIndiv, isField, SPORT_KEYS, TRACK_LS,
   reconstructCall, trackKey, trackUpsert, trackGrade, board, leaguesOn, indivFinal, etISO, LEAGUE, setKalshiBook };
 // <<< SLATE ENGINE
@@ -4390,7 +4388,7 @@ function AlertsPanel({sport}){
   const age=a.updated?Math.round((Date.now()-Date.parse(a.updated))/60e3):null,c=x=>`${Math.round(x*100)}¢`,pc1=x=>`${(x*100).toFixed(1)}%`;
   return <Panel title="PRICE ALERTS" right={age!=null?`updated ${age} min ago`:""}>
     {fd&&<div style={{padding:"8px 10px",marginBottom:6,borderLeft:`3px solid ${NEON.gold}`,background:"rgba(255,194,38,.07)",fontSize:12.5,color:T.ink,lineHeight:1.5,overflowWrap:"anywhere"}}><b style={{color:NEON.gold}}>Sportsbook feed is behind</b>: {fd.mins==null?"no pull today yet":`last pulled ${fd.mins} min ago`}. Without 6+ fresh books every bet here reads as a pass until it catches up.</div>}
-    {!st.length&&!nw.length&&!fd&&<div style={{fontSize:12,color:T.dim,lineHeight:1.6}}>Nothing right now: no Kalshi price is 2%+ under the books' fair price (6+ fresh books, or 4+ with Pinnacle or Circa), and no key injury news is waiting to be priced in.</div>}
+    {!st.length&&!nw.length&&!fd&&<div style={{fontSize:12,color:T.dim,lineHeight:1.6}}>Nothing right now: no book's price is 2%+ over the books' fair price (6+ fresh books, or 4+ with Pinnacle or Circa), and no key injury news is waiting to be priced in.</div>}
     {st.map((x,i)=><div key={"s"+i} style={{padding:"8px 10px",marginBottom:6,borderLeft:`3px solid ${NEON.green}`,background:"rgba(43,255,136,.07)",minWidth:0}}>
       <div style={{fontSize:12.5,color:T.ink}}><b style={{color:NEON.green}}>{gapName(x)}</b> at {x.venue||"Kalshi"} {x.venue==="Kalshi"||!x.venue?`${c(x.ask)} (fee in)`:fmtAm(x.price)} vs a fair {pc1(x.fair)}{x.books?` from ${x.books} books`:""}</div>
       <div style={{fontSize:10.5,color:T.dim,marginTop:2}}>{x.away} @ {x.home} · {x.time||x.day} · EV +{(x.ev*100).toFixed(1)}%{x.proven===false?" · practice: this market hasn't proven itself on the closing line yet":""}</div>
@@ -4716,7 +4714,7 @@ function BooksPanel({md,AWAY_C,HOME_C}){
         </tr>)}</tbody>
       </table>
     </div>
-    <div style={{fontSize:10,color:T.faint,marginTop:8,lineHeight:1.5}}>Green = the best price on that side (among books updated in the last 45 minutes). The engine's fair chance comes from the sharp books; you bet into the best price, and Kalshi is taken when it meets or beats it.</div>
+    <div style={{fontSize:10,color:T.faint,marginTop:8,lineHeight:1.5}}>Green = the best price on that side (among books updated in the last 45 minutes). The engine's fair chance comes from the books (sharp books weighted most) and every pick is priced at the best book. Kalshi's prices are shown so you can bet and tail there; they never decide a pick.</div>
   </Panel>;
 }
 function SimScreen({matchData,simResult,sport,isNeutral,onReset,onBack,lineupNote}){
