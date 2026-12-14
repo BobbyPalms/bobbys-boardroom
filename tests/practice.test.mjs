@@ -75,10 +75,10 @@ const games = {
   "CFB|2026-12-21|APP@MTSU": { key: "CFB|2026-12-21|APP@MTSU", sport: "CFB", day: "2026-12-21", away: { abbr: "APP" }, home: { abbr: "MTSU" }, entries: [{ v: 7, practice: true, key: "sp-away", market: "SPR", side: "away", line: -3.5, odds: -110, ev: 0.03, book: "FanDuel", at: Date.now() }] },
 };
 const P = compilePractice(games, { news: { a: { sport: "NBA", key: "k", day: "2026-12-14", team: "TOR", player: "P", from: "Out", to: "available", bet: "away", price: -118, venue: "Caesars", fairAt: 0.52, seen: new Date().toISOString() } } });
-check("practice: every v7 practice entry, newest first, nothing else", P.picks.length === 3 && P.picks[0].sport === "CFB" && !P.picks.some(x => x.bet === "x"), P.picks.map(x => x.bet));
+check("practice: every v7 practice entry, newest first, nothing else", P.picks.length === 2 && P.picks[0].sport === "CFB" && !P.picks.some(x => x.bet === "x"), P.picks.map(x => x.bet));
 check("practice: bet names read like the board", betName({ away: { abbr: "APP" } }, { market: "SPR", side: "away", line: -3.5 }) === "APP -3.5" && P.picks.some(x => x.bet === "CREI ML") && P.picks.some(x => x.bet === "APP -3.5"));
 const nhlS = P.sports.find(s => s.sport === "NHL"), cbbS = P.sports.find(s => s.sport === "CBB");
-check("practice: the bad listing is flagged and left out of the record and proof", nhlS.rec.suspect === 1 && nhlS.rec.n === 0 && nhlS.proof.ML.n === 0 && P.picks.find(x => x.sport === "NHL").suspect, nhlS);
+check("practice: a bad listing is left out everywhere (not listed, not in the record or proof)", !P.picks.some(x => x.sport === "NHL") && nhlS.rec.n === 0 && nhlS.rec.pending === 0 && nhlS.proof.ML.n === 0 && !("suspect" in nhlS.rec), nhlS);
 check("practice: the real one counts (W, CLV +2.8%, 49 to go)", cbbS.rec.w === 1 && cbbS.proof.ML.n === 1 && cbbS.proof.ML.clv === 0.028 && cbbS.proof.ML.need === 49, cbbS);
 check("practice: pending picks are pending", P.picks.find(x => x.sport === "CFB").status === "pending" && P.total.pending === 1);
 check("practice: live edges and news come along", P.live.length === 1 && P.live[0].bet === "Under 5.5" && nhlS.live.w === 1 && P.news.length === 1);
@@ -131,5 +131,6 @@ check("alerts use books pulled in the last 45 min (tomorrow's games are pulled e
   check("a pick whose game isn't on the board says so", practiceNow(pk({ day: "2026-12-20" }), practiceRow(pk({ day: "2026-12-20" }), rowsL)).state === "off");
   check("the Live Practice view lists the practice picks, not Kalshi edges", /practiceNow\(p, practiceRow\(p, rows\)\)/.test(app) && !/LIVE PRACTICE", `\$\{tt\.live\} graded/.test(app) && !/No live practice edges/.test(app) && /cartTail\(leg, x\.odds\)/.test(app));
 }
+check("the Practice tab has no bad-listing notes left", !/bad listing \(a 10%\+ gap/.test(app) && !/suspect/.test(app.slice(app.indexOf("function PracticeTab"), app.indexOf("function UsernamePanel"))));
 console.log(`practice: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
