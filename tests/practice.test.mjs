@@ -9,7 +9,7 @@ import { fileURLToPath } from "url";
 import { createRequire } from "module";
 import { saneBooks, consensus } from "../src/odds.js";
 import { bookGaps } from "../src/alerts.js";
-import { compilePractice, betName } from "../src/practice.js";
+import { compilePractice, betName, practiceRow, practiceLeg, practiceNow } from "../src/practice.js";
 const { DatabaseSync } = createRequire(import.meta.url)("node:sqlite");
 let pass = 0, fail = 0;
 const check = (n, c, d) => { if (c) pass++; else { fail++; console.log("  FAIL:", n, d === undefined ? "" : JSON.stringify(d).slice(0, 400)); } };
@@ -106,8 +106,30 @@ check("the practice file never goes to the public data folder", /data\\\/practic
 const app = readFileSync(join(root, "src/boardroom.jsx"), "utf8");
 check("the ticker stays on screen and says when there's nothing to bet", /NOTHING TO BET/.test(app) && !/if \(!items\.length\) return null;/.test(app));
 check("the ticker carries practice picks (teal) without listing a game twice", /a\.practice \|\| \[\]/.test(app) && /gaps\.filter\(i => !seen\.has/.test(app));
-check("the Practice tab is drawn only when /api/me says so", /me\.practice \? \[\["practice", "PRACTICE"\]\] : \[\]/.test(app) && /tab === "practice" && me\.practice && <PracticeTab\/>/.test(app));
+check("the Practice tab is drawn only when /api/me says so", /me\.practice \? \[\["practice", "PRACTICE"\]\] : \[\]/.test(app) && /tab === "practice" && me\.practice && <PracticeTab onSlip=/.test(app));
 const tr = readFileSync(join(root, "scripts/track.mjs"), "utf8");
 check("alerts use books pulled in the last 45 min (tomorrow's games are pulled every 30)", /FRESH = 45 \* 60e3/.test(tr));
+// ---- live practice: the practice picks followed through their games, and tail-able before they start ----
+{
+  const team = (abbr, name, score = "") => ({ abbr, name, full: name, score });
+  const rowsL = [
+    { sport: "NHL", id: "401", league: "nhl", date: "2026-12-14T01:00Z", state: "in", detail: "2nd 8:12", away: team("TB", "Lightning", "2"), home: team("STL", "Blues", "1") },
+    { sport: "CBB", id: "402", league: "mens-college-basketball", date: "2026-12-15T03:00Z", state: "pre", detail: "", away: team("ASU", "Arizona State"), home: team("ORST", "Oregon State") },
+    { sport: "NHL", id: "403", league: "nhl", date: "2026-12-16T01:00Z", state: "pre", detail: "", away: team("TB", "Lightning"), home: team("STL", "Blues") },
+  ];
+  const pk = (o) => ({ sport: "NHL", day: "2026-12-13", away: "TB", home: "STL", awayName: "Tampa Bay Lightning", homeName: "St. Louis Blues", market: "ML", side: "away", line: null, odds: 105, ...o });
+  const r1 = practiceRow(pk({}), rowsL);
+  check("a practice pick finds its game on the board by teams and ET day (not the rematch two days later)", r1?.id === "401", r1);
+  const n1 = practiceNow(pk({}), r1);
+  check("a live pick shows how it stands right now", n1.state === "in" && n1.now === "W" && n1.score[0] === "2", n1);
+  check("...and losing when it is", practiceNow(pk({ side: "home" }), r1).now === "L");
+  check("a total grades on the live score", practiceNow(pk({ market: "TOT", side: "under", line: 6.5 }), r1).now === "W");
+  const p2 = { sport: "CBB", day: "2026-12-14", away: "ASU", home: "ORST", market: "SPR", side: "away", line: 3.5, odds: -110 };
+  const l2 = practiceLeg(p2, practiceRow(p2, rowsL));
+  check("an upcoming pick becomes a slip leg on that game (same market, side, line)", l2 && l2.eventId === "402" && l2.market === "spread" && l2.side === "away" && l2.line === 3.5 && l2.state === "pre", l2);
+  check("a draw pick is a draw leg", practiceLeg({ ...pk({ side: "draw" }) }, r1)?.market === "draw");
+  check("a pick whose game isn't on the board says so", practiceNow(pk({ day: "2026-12-20" }), practiceRow(pk({ day: "2026-12-20" }), rowsL)).state === "off");
+  check("the Live Practice view lists the practice picks, not Kalshi edges", /practiceNow\(p, practiceRow\(p, rows\)\)/.test(app) && !/LIVE PRACTICE", `\$\{tt\.live\} graded/.test(app) && !/No live practice edges/.test(app) && /cartTail\(leg, x\.odds\)/.test(app));
+}
 console.log(`practice: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

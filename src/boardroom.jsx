@@ -15,6 +15,7 @@ import { TECHS, VOTERS, BLEND_PRIOR, eloFit, eloProbs, pythProbs, sharpProbs, bl
 import { snapGame, kalshiProbs, impliedMargin, impliedLine } from "./kalshilog.js";
 import { MU_FAMILY, matchupReport, teamCell } from "./matchups.js";
 import { WEATHER_SPORTS } from "./weather.js";
+import { practiceRow, practiceNow } from "./practice.js";
 import { ODDS_KEYS, consensus as booksConsensus, freshBooks } from "./odds.js";
 import { depthUrl, parseDepth, buildRoster, rosterPower, lineGrade, DEPTH_SPORTS, ROSTER_FAM } from "./roster.js";
 import { ROUTES, scoreboardUrl, standingsUrl, summaryUrl, parseStandings, leagueAvg, parseScoreboard, parseSummary, injuryNote, finalsFrom, espnSeason, ymd, etDayLabel, makeBoards, pool, sportsDay, sportsDayISO, fieldBoard, leagueName, seasonStartYear, FIELD_SPORTS } from "./routes.js";
@@ -5312,6 +5313,15 @@ function cartToggle(leg) {
   return true;
 }
 
+// a practice pick tailed from the Practice tab: on the slip at the price the engine took (yours to change), or off it
+function cartTail(leg, am) {
+  const k = pickKey(leg);
+  if (_cart.some(x => x.key === k)) { cartSet(_cart.filter(x => x.key !== k)); return false; }
+  const odds = am == null ? "" : oddsPref() === "pct" ? pctTxt1(am) : fmtAm(am);
+  cartSet([..._cart.filter(x => !(x.choice && x.choice.sport === leg.sport && String(x.choice.eventId) === String(leg.eventId) && x.choice.market === leg.market)), { key: k, text: legLabel(leg), choice: leg, kline: null, ...(odds ? { odds } : {}) }]);
+  return true;
+}
+
 // every game on the board today and tomorrow (plus this week's football), as rows a typed pick can match
 let _betRows = null;
 function loadBetRows() {
@@ -5387,7 +5397,7 @@ function BetSlipsScreen({ onBack, onTools }) {
       {tab === "mine" && flash && <div style={{ marginTop: 14, padding: "10px 12px", border: `1px solid ${NEON.green}66`, background: "rgba(43,255,136,.07)", fontSize: 12, color: T.ink, lineHeight: 1.5 }}>✓ {flash}</div>}
       {tab === "mine" && <Bettor key={`me${ver}`} path="slips" mine kal={kal} onCashed={m => setFlash(m)} onChange={() => setVer(v => v + 1)} onRenamed={u => { setMe(x => ({ ...x, username: u })); setVer(v => v + 1); }} username={me.username}/>}
       {tab === "board" && <Leaderboard key={`lb${ver}`} onOpen={open}/>}
-      {tab === "practice" && me.practice && <PracticeTab/>}
+      {tab === "practice" && me.practice && <PracticeTab onSlip={() => setTab("slip")}/>}
       {tab === "user" && who && <Bettor key={`u${who}${ver}`} path={`user/${encodeURIComponent(who)}`} backLabel={{ board: "LEADERBOARD", live: "LIVE TICKETS", past: "PAST TICKETS" }[from] || "LEADERBOARD"} onBackBoard={() => setTab(from)}/>}
     </>}
   </Shell>;
@@ -5400,13 +5410,23 @@ const prPct = x => (x == null ? "–" : `${x >= 0 ? "+" : ""}${(x * 100).toFixed
 const prU = x => (x == null ? "" : `${x >= 0 ? "+" : ""}${Number(x).toFixed(2)}u`);
 const prResC = r => (r === "W" ? NEON.green : r === "L" ? NEON.red : r === "P" ? NEON.gold : T.faint);
 const prWhen = ms => { try { return new Date(ms).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }); } catch (_) { return ""; } };
-function PracticeTab() {
+function PracticeTab({ onSlip }) {
   const [d, setD] = useState(null), [err, setErr] = useState(null), [view, setView] = useState("picks"), [sp, setSp] = useState("All"), [more, setMore] = useState(60);
   useEffect(() => { let on = true; const pull = () => api("GET", "practice").then(j => on && setD(j)).catch(e => on && setErr(e.message)); pull(); const t = setInterval(pull, 5 * 60e3); return () => { on = false; clearInterval(t); }; }, []);
+  // live practice: the practice picks still to be graded, followed on today's board (scores refresh every minute)
+  const [board, setBoard] = useState(null);
+  useEffect(() => { let on = true; const pull = () => { if (typeof document !== "undefined" && document.hidden) return; loadBetRows().then(b => on && setBoard(b)).catch(() => {}); }; pull(); const t = setInterval(pull, 60e3); return () => { on = false; clearInterval(t); }; }, []);
+  const cart = useCart(), inCart = new Set(cart.map(x => x.key));
+  const tracked = useMemo(() => {
+    if (!d?.picks) return [];
+    const rows = board?.rows || [], ord = { in: 0, pre: 1, post: 2, off: 3 };
+    return d.picks.filter(p => !p.res && !p.suspect).map(p => ({ ...p, now: practiceNow(p, practiceRow(p, rows)) }))
+      .sort((a, b) => (ord[a.now.state] ?? 3) - (ord[b.now.state] ?? 3) || `${a.day} ${a.now.date || ""}`.localeCompare(`${b.day} ${b.now.date || ""}`));
+  }, [d, board]);
   if (err && !d) return <Panel title="PRACTICE" color={NEON.red}><div style={{ fontSize: 13, color: "#FF8095" }}>{err}</div></Panel>;
   if (!d) return <Panel><div style={{ fontSize: 12, color: T.dim }}>Loading…</div></Panel>;
   if (!d.updated) return <Panel title="PRACTICE"><div style={{ fontSize: 12, color: T.dim, lineHeight: 1.6 }}>Nothing compiled yet. The next data run (every ~5 minutes) builds it.</div></Panel>;
-  const sports = ["All", ...d.sports.filter(s => s.rec.n + s.rec.pending + s.rec.suspect + s.live.n + s.live.pending > 0).map(s => s.sport)];
+  const sports = ["All", ...d.sports.filter(s => s.rec.n + s.rec.pending + s.rec.suspect > 0).map(s => s.sport)];
   const f = x => sp === "All" || x.sport === sp, tt = d.total || {};
   const chip = (on, label, onClick, c = T.chrome) => <button key={label} onClick={onClick} style={{ padding: "6px 10px", border: `1px solid ${on ? c : T.line}`, background: on ? "rgba(143,0,255,.2)" : "none", color: on ? "#fff" : T.dim, fontFamily: F.d, fontSize: 9.5, letterSpacing: 1.2, cursor: "pointer", flex: "none" }}>{label}</button>;
   const stat = (k, v, c = T.ink, sub) => <div style={{ minWidth: 0, padding: "10px 10px", border: `1px solid ${T.line}`, background: "rgba(14,4,26,.5)" }}>
@@ -5416,21 +5436,23 @@ function PracticeTab() {
     {mid && <div style={{ fontSize: 11.5, color: T.ink, marginTop: 3, overflowWrap: "anywhere", lineHeight: 1.5 }}>{mid}</div>}
     {bottom && <div style={{ fontSize: 10.5, color: T.dim, marginTop: 2, overflowWrap: "anywhere", lineHeight: 1.5 }}>{bottom}</div>}</div>;
   const resTag = (res, u, pending = "PENDING") => <span style={{ fontFamily: F.d, fontSize: 10, letterSpacing: 1, color: prResC(res), whiteSpace: "nowrap" }}>{res ? `${res} ${prU(u)}` : pending}</span>;
-  const picks = d.picks.filter(f), live = d.live.filter(f), news = d.news.filter(f);
+  const picks = d.picks.filter(f), live = tracked.filter(f), news = d.news.filter(f);
+  const inNow = tracked.filter(x => x.now.state === "in"), upNow = inNow.filter(x => x.now.now === "W").length, preN = tracked.filter(x => x.now.state === "pre").length;
+  const nowTag = { W: ["WINNING", NEON.green], L: ["LOSING", NEON.red], P: ["EVEN", NEON.gold] };
   return <>
     <Panel title="PRACTICE" right={`updated ${prWhen(Date.parse(d.updated))}`}>
       <div style={{ fontSize: 12, color: T.dim, lineHeight: 1.6, marginBottom: 10 }}>Practice picks clear every v7 bar (a 2%+ price gap over the books' fair price from 6+ fresh books, model not against it) except one: the market hasn't yet shown 50 bets that beat the closing line on average. Closing-line value is the proof; wins and losses this early are mostly luck.</div>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(130px,1fr))", gap: 8 }}>
         {stat("PRACTICE PICKS", `${tt.w}-${tt.l}`, T.ink, `${prU(tt.units)} · ${tt.pending} pending`)}
-        {stat("LIVE PRACTICE", `${tt.live} graded`, T.ink, prU(tt.liveUnits))}
+        {stat("LIVE PRACTICE", board ? `${inNow.length} live` : `${tracked.length} open`, inNow.length ? NEON.teal : T.ink, board ? `${upNow} winning now · ${preN} to tail` : "checking scores…")}
         {stat("NEWS ALERTS", `${d.news.filter(x => x.res).length} graded`, T.ink, `${d.news.length} logged`)}
       </div>
     </Panel>
     <Panel title="PROOF BY SPORT" right="50 bets beating the close turns a market official">
       <div style={{ display: "grid", gap: 6 }}>
-        {d.sports.filter(s => s.rec.n + s.rec.pending + s.rec.suspect + s.live.n > 0).map(s => <div key={s.sport} style={{ padding: "9px 10px", border: `1px solid ${T.line}`, background: "rgba(14,4,26,.5)", minWidth: 0 }}>
+        {d.sports.filter(s => s.rec.n + s.rec.pending + s.rec.suspect > 0).map(s => <div key={s.sport} style={{ padding: "9px 10px", border: `1px solid ${T.line}`, background: "rgba(14,4,26,.5)", minWidth: 0 }}>
           <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}><b style={{ fontFamily: F.d, fontSize: 11, letterSpacing: 2, color: "#fff" }}>{s.sport}</b>
-            <span style={{ fontSize: 11, color: T.dim }}>picks {s.rec.w}-{s.rec.l}{s.rec.p ? `-${s.rec.p}` : ""} {prU(s.rec.units)}{s.rec.pending ? ` · ${s.rec.pending} pending` : ""} · live {s.live.w}-{s.live.l} {prU(s.live.units)}</span></div>
+            <span style={{ fontSize: 11, color: T.dim }}>picks {s.rec.w}-{s.rec.l}{s.rec.p ? `-${s.rec.p}` : ""} {prU(s.rec.units)}{s.rec.pending ? ` · ${s.rec.pending} pending` : ""}{(() => { const n = tracked.filter(x => x.sport === s.sport && x.now.state === "in").length; return n ? ` · ${n} live now` : ""; })()}</span></div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(3,minmax(0,1fr))", gap: 6, marginTop: 7 }}>
             {["ML", "SPR", "TOT"].map(m => { const q = s.proof[m], w = Math.min(100, (q.n / 50) * 100); return <div key={m} style={{ minWidth: 0 }}>
               <div style={{ fontSize: 10, color: T.faint, ...oneLine }}>{{ ML: "Moneyline", SPR: "Spread", TOT: "Total" }[m]} · {q.n}/50</div>
@@ -5450,11 +5472,19 @@ function PracticeTab() {
           `${x.sport} · ${x.away} @ ${x.home}${x.score ? ` · final ${x.score[0]}-${x.score[1]}` : ""} · ${x.day} ${x.time}`,
           <>gap {prPct(x.gap)}{x.model != null ? ` · model ${(x.model * 100).toFixed(0)}%` : ""}{x.stake != null ? ` · stake ${x.stake}u` : ""} · close {x.closeFair != null ? `${(x.closeFair * 100).toFixed(1)}% fair` : "–"} · <span style={{ color: x.clv == null ? T.dim : x.clv >= 0 ? NEON.green : NEON.red }}>CLV {prPct(x.clv)}</span> · taken {prWhen(x.at)}{x.suspect && <span style={{ color: NEON.gold }}> · bad listing, not counted</span>}</>))
           : <div style={{ fontSize: 12, color: T.dim }}>No practice picks{sp !== "All" ? ` in ${sp}` : ""} in the last {d.days} days.</div>)}
-        {view === "live" && (live.length ? live.slice(0, more).map((x, i) => row(`l${i}`, prResC(x.res),
-          <><span style={{ fontSize: 12.5, color: T.ink, ...oneLine }}><b>{x.bet}</b> {x.ask != null ? `Kalshi ${Math.round(x.ask * 100)}¢` : ""}{x.odds != null ? ` (${fmtAm(x.odds)})` : ""}</span>{resTag(x.res, x.u)}</>,
-          `${x.sport} · ${x.away} @ ${x.home} · ${x.period != null ? `P${x.period} ` : ""}${x.clock}${x.at_score ? ` · ${x.at_score[0]}-${x.at_score[1]}` : ""}`,
-          `model ${x.model != null ? `${(x.model * 100).toFixed(0)}%` : "–"} · edge ${x.edge != null ? `${x.edge} pts` : "–"}${x.score ? ` · final ${x.score[0]}-${x.score[1]}` : ""} · ${prWhen(x.at)}`))
-          : <div style={{ fontSize: 12, color: T.dim }}>No live practice edges{sp !== "All" ? ` in ${sp}` : ""}.</div>)}
+        {view === "live" && (live.length ? live.slice(0, more).map((x, i) => { const n = x.now, leg = n.leg, on = leg && inCart.has(pickKey(leg)), tg = n.state === "in" ? nowTag[n.now] : null;
+          const c = n.state === "in" ? (tg ? tg[1] : NEON.teal) : n.state === "pre" ? T.chrome : T.faint;
+          const status = n.state === "in" ? <span style={{ fontFamily: F.d, fontSize: 10, letterSpacing: 1, color: c, whiteSpace: "nowrap" }}>● {tg ? tg[0] : "LIVE"}</span>
+            : <span style={{ fontFamily: F.d, fontSize: 10, letterSpacing: 1, color: c, whiteSpace: "nowrap" }}>{n.state === "pre" ? "UPCOMING" : n.state === "post" ? "FINAL · GRADING" : "PENDING"}</span>;
+          return row(`l${i}`, c,
+            <><span style={{ fontSize: 12.5, color: T.ink, ...oneLine }}><b>{x.bet}</b> {fmtAm(x.odds)}{x.book ? ` · ${x.book}` : ""}</span>{status}</>,
+            `${x.sport} · ${x.away} @ ${x.home}${n.score ? ` · ${n.score[0]}-${n.score[1]}` : ""} · ${n.state === "in" || n.state === "post" ? n.detail : `${x.day} ${x.time}`}`,
+            <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", gap: 8, alignItems: "center" }}>
+              <span style={{ minWidth: 0 }}>gap {prPct(x.gap)}{x.model != null ? ` · model ${(x.model * 100).toFixed(0)}%` : ""}{x.stake != null ? ` · stake ${x.stake}u` : ""} · taken {prWhen(x.at)}{n.state === "off" ? " · not on today's board yet" : ""}</span>
+              {n.state === "pre" && leg && <button onClick={() => cartTail(leg, x.odds)} aria-pressed={on} style={{ padding: "6px 10px", border: `1px solid ${on ? NEON.teal : T.chrome}`, background: on ? "rgba(23,242,208,.16)" : "rgba(143,0,255,.2)", color: "#fff", fontFamily: F.d, fontSize: 9.5, letterSpacing: 1.5, cursor: "pointer", whiteSpace: "nowrap" }}>{on ? "✓ ON SLIP" : "TAIL"}</button>}
+            </div>); })
+          : <div style={{ fontSize: 12, color: T.dim }}>No open practice picks{sp !== "All" ? ` in ${sp}` : ""}. New ones show here as soon as they're taken.</div>)}
+        {view === "live" && cart.length > 0 && <button onClick={onSlip} style={{ ...btnStyle(true), width: "100%", marginTop: 4 }}>OPEN NEW SLIP · {cart.length} ON IT</button>}
         {view === "news" && (news.length ? news.slice(0, more).map((x, i) => row(`n${i}`, prResC(x.res),
           <><span style={{ fontSize: 12.5, color: T.ink, ...oneLine }}><b>{x.team}</b> · {x.player}{x.pos ? ` (${x.pos})` : ""}: {x.to}</span>{resTag(x.res, x.u)}</>,
           `${x.sport} · bet the ${x.bet} side ${x.price != null ? `${fmtAm(x.price)}${x.venue ? ` at ${x.venue}` : ""}` : ""} · was ${x.from}`,
@@ -5501,15 +5531,15 @@ function NewSlip({ onPlaced, kal, onTools, seed = null, onUnseed }) {
   // tailing: their open picks, their odds (yours to change); each line stays tied to their exact game and bet until you edit it
   // a new slip starts from the slip in progress (picks added with + on Today's Games); a tail starts from the ticket
   const [lines, setLines] = useState(() => (seed?.legs.length ? seed.legs.map(l => ({ ...blankLine(), text: legLabel(l), odds: oddsPref() === "pct" ? pctTxt1(l.odds) : fmtAm(l.odds), seed: l }))
-    : seed ? [blankLine()] : _cart.length ? _cart.map(x => ({ ...blankLine(), text: x.text, choice: x.choice || null, kline: x.kline ?? null })) : [blankLine()]));
+    : seed ? [blankLine()] : _cart.length ? _cart.map(x => ({ ...blankLine(), text: x.text, choice: x.choice || null, kline: x.kline ?? null, odds: x.odds || "" })) : [blankLine()]));
   // ...and every change to it is the slip in progress (the corner slip on the other screens shows the same picks)
-  const asCart = ls => ls.filter(l => l.text.trim()).map(l => ({ key: l.choice ? pickKey(l.choice) : `t:${l.text.trim().toLowerCase()}`, text: l.text, choice: l.choice || null, kline: l.kline ?? null }));
+  const asCart = ls => ls.filter(l => l.text.trim()).map(l => ({ key: l.choice ? pickKey(l.choice) : `t:${l.text.trim().toLowerCase()}`, text: l.text, choice: l.choice || null, kline: l.kline ?? null, ...(l.odds ? { odds: l.odds } : {}) }));
   useEffect(() => { if (!seed) cartSet(asCart(lines)); }, [lines, seed]);
   const cartNow = useCart();
   useEffect(() => {
     if (seed || JSON.stringify(cartNow) === JSON.stringify(asCart(lines))) return;
     setLines(ls => { const by = new Map(ls.filter(l => l.choice).map(l => [pickKey(l.choice), l]));
-      const next = cartNow.map(x => by.get(x.key) || { ...blankLine(), text: x.text, choice: x.choice || null, kline: x.kline ?? null });
+      const next = cartNow.map(x => by.get(x.key) || { ...blankLine(), text: x.text, choice: x.choice || null, kline: x.kline ?? null, odds: x.odds || "" });
       return next.length ? next : [blankLine()]; });
   }, [cartNow]);
   const [stake, setStake] = useState("");

@@ -5,6 +5,8 @@
 // bundled into the /api function (scripts/build.mjs -> lib/practice-data.js), which serves it only to the people
 // allowed to see the tab. It is never copied to the public data folder.
 
+import { legFromRow, gradeLeg } from "./bets.js";
+
 const MAX_GAP = 0.10;   // V7.maxGap: a bigger gap was a bad listing (see odds.js saneBooks), kept out of the proof
 const abbrOf = (g, side) => (side === "home" ? g.home?.abbr || g.home?.name : g.away?.abbr || g.away?.name) || side;
 export function betName(g, e) {
@@ -69,4 +71,30 @@ export function compilePractice(games, { learned = {}, news = {}, now = Date.now
   const tot = Object.values(sports).reduce((t, s) => ({ n: t.n + s.rec.n, w: t.w + s.rec.w, l: t.l + s.rec.l, units: t.units + s.rec.units, pending: t.pending + s.rec.pending, live: t.live + s.live.n, liveUnits: t.liveUnits + s.live.units }), { n: 0, w: 0, l: 0, units: 0, pending: 0, live: 0, liveUnits: 0 });
   tot.units = r2(tot.units); tot.liveUnits = r2(tot.liveUnits);
   return { updated: new Date(now).toISOString(), days, total: tot, sports: Object.values(sports).sort((a, b) => a.sport.localeCompare(b.sport)), picks, live: live.slice(0, 600), news: nw };
+}
+
+// ─── live practice (Dec 13): the practice picks themselves, followed through their games ─────────────────────────
+// Each pick still to be graded is found on today's board (the live-board rows the bet slip uses), so the tab can show
+// it upcoming, live (and whether it's winning right now) or final, and so anyone can tail it onto a tracked slip.
+const norm = s => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+const etDayOf = d => { try { return new Date(d).toLocaleDateString("en-CA", { timeZone: "America/New_York" }); } catch (_) { return ""; } };
+const sameTeam = (x, abbr, name) => !!x && ((abbr && norm(x.abbr) === norm(abbr)) || (name && [x.full, x.name].some(n => n && norm(n) === norm(name))));
+// p: a practice pick (compilePractice's picks); rows: live-board rows { sport, id, date, state, detail, away, home }
+export function practiceRow(p, rows) {
+  const c = (rows || []).filter(r => r.sport === p.sport && sameTeam(r.away, p.away, p.awayName) && sameTeam(r.home, p.home, p.homeName));
+  return c.find(r => etDayOf(r.date) === p.day) || null;
+}
+// the pick as a slip leg on that game (the same market, side and line the engine took)
+export function practiceLeg(p, row) {
+  if (!row) return null;
+  const market = p.side === "draw" ? "draw" : { ML: "ml", SPR: "spread", TOT: "total" }[p.market];
+  return market ? legFromRow(row, { market, side: p.side, line: p.line }) : null;
+}
+// where the pick stands: "pre" (tail-able), "in" with how it would grade if it ended now, "post" (waiting on grading)
+export function practiceNow(p, row) {
+  if (!row) return { state: "off" };
+  const leg = practiceLeg(p, row);
+  const out = { state: row.state, leg, detail: row.detail || "", date: row.date, score: row.state === "pre" ? null : [row.away?.score, row.home?.score] };
+  if (row.state !== "pre" && leg) out.now = gradeLeg(leg, { ...row, state: "post", detail: "" });
+  return out;
 }
