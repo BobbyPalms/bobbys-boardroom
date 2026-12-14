@@ -5420,13 +5420,13 @@ function PracticeTab({ onSlip }) {
   const tracked = useMemo(() => {
     if (!d?.picks) return [];
     const rows = board?.rows || [], ord = { in: 0, pre: 1, post: 2, off: 3 };
-    return d.picks.filter(p => !p.res && !p.suspect).map(p => ({ ...p, now: practiceNow(p, practiceRow(p, rows)) }))
+    return d.picks.filter(p => !p.res).map(p => ({ ...p, now: practiceNow(p, practiceRow(p, rows)) }))
       .sort((a, b) => (ord[a.now.state] ?? 3) - (ord[b.now.state] ?? 3) || `${a.day} ${a.now.date || ""}`.localeCompare(`${b.day} ${b.now.date || ""}`));
   }, [d, board]);
   if (err && !d) return <Panel title="PRACTICE" color={NEON.red}><div style={{ fontSize: 13, color: "#FF8095" }}>{err}</div></Panel>;
   if (!d) return <Panel><div style={{ fontSize: 12, color: T.dim }}>Loading…</div></Panel>;
   if (!d.updated) return <Panel title="PRACTICE"><div style={{ fontSize: 12, color: T.dim, lineHeight: 1.6 }}>Nothing compiled yet. The next data run (every ~5 minutes) builds it.</div></Panel>;
-  const sports = ["All", ...d.sports.filter(s => s.rec.n + s.rec.pending + s.rec.suspect > 0).map(s => s.sport)];
+  const sports = ["All", ...d.sports.filter(s => s.rec.n + s.rec.pending > 0).map(s => s.sport)];
   const f = x => sp === "All" || x.sport === sp, tt = d.total || {};
   const chip = (on, label, onClick, c = T.chrome) => <button key={label} onClick={onClick} style={{ padding: "6px 10px", border: `1px solid ${on ? c : T.line}`, background: on ? "rgba(143,0,255,.2)" : "none", color: on ? "#fff" : T.dim, fontFamily: F.d, fontSize: 9.5, letterSpacing: 1.2, cursor: "pointer", flex: "none" }}>{label}</button>;
   const stat = (k, v, c = T.ink, sub) => <div style={{ minWidth: 0, padding: "10px 10px", border: `1px solid ${T.line}`, background: "rgba(14,4,26,.5)" }}>
@@ -5450,7 +5450,7 @@ function PracticeTab({ onSlip }) {
     </Panel>
     <Panel title="PROOF BY SPORT" right="50 bets beating the close turns a market official">
       <div style={{ display: "grid", gap: 6 }}>
-        {d.sports.filter(s => s.rec.n + s.rec.pending + s.rec.suspect > 0).map(s => <div key={s.sport} style={{ padding: "9px 10px", border: `1px solid ${T.line}`, background: "rgba(14,4,26,.5)", minWidth: 0 }}>
+        {d.sports.filter(s => s.rec.n + s.rec.pending > 0).map(s => <div key={s.sport} style={{ padding: "9px 10px", border: `1px solid ${T.line}`, background: "rgba(14,4,26,.5)", minWidth: 0 }}>
           <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}><b style={{ fontFamily: F.d, fontSize: 11, letterSpacing: 2, color: "#fff" }}>{s.sport}</b>
             <span style={{ fontSize: 11, color: T.dim }}>picks {s.rec.w}-{s.rec.l}{s.rec.p ? `-${s.rec.p}` : ""} {prU(s.rec.units)}{s.rec.pending ? ` · ${s.rec.pending} pending` : ""}{(() => { const n = tracked.filter(x => x.sport === s.sport && x.now.state === "in").length; return n ? ` · ${n} live now` : ""; })()}</span></div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(3,minmax(0,1fr))", gap: 6, marginTop: 7 }}>
@@ -5459,7 +5459,6 @@ function PracticeTab({ onSlip }) {
               <div style={{ height: 4, background: "rgba(167,80,255,.18)", marginTop: 3 }}><div style={{ width: `${w}%`, height: 4, background: q.clv == null ? T.faint : q.clv >= 0 ? NEON.green : NEON.red }}/></div>
               <div style={{ fontSize: 11, color: q.clv == null ? T.faint : q.clv >= 0 ? NEON.green : NEON.red, marginTop: 3, ...oneLine }}>{q.clv == null ? "no closes yet" : `CLV ${prPct(q.clv)}`}</div></div>; })}
           </div>
-          {s.rec.suspect > 0 && <div style={{ fontSize: 10.5, color: NEON.gold, marginTop: 6, lineHeight: 1.5 }}>{s.rec.suspect} logged at a bad listing (a 10%+ gap: a book with the sides backward or a stale price), left out of the proof and the record.</div>}
         </div>)}
       </div>
     </Panel>
@@ -5467,10 +5466,10 @@ function PracticeTab({ onSlip }) {
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>{[["picks", `PICKS · ${picks.length}`], ["live", `LIVE · ${live.length}`], ["news", `NEWS · ${news.length}`]].map(([k, t]) => chip(view === k, t, () => { setView(k); setMore(60); }))}</div>
       <div style={{ display: "flex", gap: 6, overflowX: "auto", marginTop: 8, paddingBottom: 2 }}>{sports.map(x => chip(sp === x, x, () => { setSp(x); setMore(60); }, NEON.teal))}</div>
       <div style={{ marginTop: 10 }}>
-        {view === "picks" && (picks.length ? picks.slice(0, more).map((x, i) => row(`p${i}`, x.suspect ? NEON.gold : prResC(x.res),
+        {view === "picks" && (picks.length ? picks.slice(0, more).map((x, i) => row(`p${i}`, prResC(x.res),
           <><span style={{ fontSize: 12.5, color: T.ink, ...oneLine }}><b>{x.bet}</b> {fmtAm(x.odds)}{x.book ? ` · ${x.book}` : ""}</span>{resTag(x.res, x.u, x.status === "closed" ? "GRADING" : "PENDING")}</>,
           `${x.sport} · ${x.away} @ ${x.home}${x.score ? ` · final ${x.score[0]}-${x.score[1]}` : ""} · ${x.day} ${x.time}`,
-          <>gap {prPct(x.gap)}{x.model != null ? ` · model ${(x.model * 100).toFixed(0)}%` : ""}{x.stake != null ? ` · stake ${x.stake}u` : ""} · close {x.closeFair != null ? `${(x.closeFair * 100).toFixed(1)}% fair` : "–"} · <span style={{ color: x.clv == null ? T.dim : x.clv >= 0 ? NEON.green : NEON.red }}>CLV {prPct(x.clv)}</span> · taken {prWhen(x.at)}{x.suspect && <span style={{ color: NEON.gold }}> · bad listing, not counted</span>}</>))
+          <>gap {prPct(x.gap)}{x.model != null ? ` · model ${(x.model * 100).toFixed(0)}%` : ""}{x.stake != null ? ` · stake ${x.stake}u` : ""} · close {x.closeFair != null ? `${(x.closeFair * 100).toFixed(1)}% fair` : "–"} · <span style={{ color: x.clv == null ? T.dim : x.clv >= 0 ? NEON.green : NEON.red }}>CLV {prPct(x.clv)}</span> · taken {prWhen(x.at)}</>))
           : <div style={{ fontSize: 12, color: T.dim }}>No practice picks{sp !== "All" ? ` in ${sp}` : ""} in the last {d.days} days.</div>)}
         {view === "live" && (live.length ? live.slice(0, more).map((x, i) => { const n = x.now, leg = n.leg, on = leg && inCart.has(pickKey(leg)), tg = n.state === "in" ? nowTag[n.now] : null;
           const c = n.state === "in" ? (tg ? tg[1] : NEON.teal) : n.state === "pre" ? T.chrome : T.faint;
