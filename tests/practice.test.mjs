@@ -81,7 +81,7 @@ const nhlS = P.sports.find(s => s.sport === "NHL"), cbbS = P.sports.find(s => s.
 check("practice: a bad listing is left out everywhere (not listed, not in the record or proof)", !P.picks.some(x => x.sport === "NHL") && nhlS.rec.n === 0 && nhlS.rec.pending === 0 && nhlS.proof.ML.n === 0 && !("suspect" in nhlS.rec), nhlS);
 check("practice: the real one counts (W, CLV +2.8%, 49 to go)", cbbS.rec.w === 1 && cbbS.proof.ML.n === 1 && cbbS.proof.ML.clv === 0.028 && cbbS.proof.ML.need === 49, cbbS);
 check("practice: pending picks are pending", P.picks.find(x => x.sport === "CFB").status === "pending" && P.total.pending === 1);
-check("practice: live edges and news come along", P.live.length === 1 && P.live[0].bet === "Under 5.5" && nhlS.live.w === 1 && P.news.length === 1);
+check("practice: live edges and news come along; a Kalshi-era live edge is listed but not counted (Dec 14)", P.live.length === 1 && P.live[0].bet === "Under 5.5" && P.live[0].old === true && nhlS.live.n === 0 && nhlS.live.w === 0 && P.news.length === 1);
 
 // ---- only the allowed logins see it ----
 const fout = join(mkdtempSync(join(tmpdir(), "bbpa-")), "api.mjs");

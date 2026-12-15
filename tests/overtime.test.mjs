@@ -81,11 +81,16 @@ check("situation: OKST ball 12 yards from the goal, 1st & 10", st.poss === "away
 const cfbBase = { L: 29, muH: 30, muA: 30, otP: 0.5 };
 const noBall = E.livePrice(cfbBase, { ...fbRow, sit: undefined }, "CFB"), ball = E.livePrice(cfbBase, fbRow, "CFB");
 check("live: OKST in the red zone tied with 5:00 left is the favourite", ball.bets[1].wc > noBall.bets[1].wc + 0.08 && ball.info.adj.some(a => /OKST ball/.test(a)), { with: ball.bets[1].wc, without: noBall.bets[1].wc, adj: ball.info.adj });
-const snap = { spr: { home: [[3.5, 0.40, 0.42], [6.5, 0.25, 0.27]], away: [[3.5, 0.47, 0.49], [6.5, 0.30, 0.32]] }, tot: [[61.5, 0.55, 0.57], [64.5, 0.47, 0.49], [67.5, 0.35, 0.37]] };
-const lines = E.livePrice(cfbBase, fbRow, "CFB", { snap });
+// Dec 14: live lines come from the books' live prices (never Kalshi's ladder): OKST -3.5 and 64.5 at the books
+const at = new Date().toISOString(), lb = (sp, tot, ml) => ({ ml: { away: ml[0], home: ml[1] }, sp: { away: [sp, -110], home: [-sp, -110] }, tot: { line: tot, over: -110, under: -110 }, at, u: at });
+const { consensus } = await import("../src/odds.js");
+const liveC = consensus({ fanduel: lb(-3.5, 64.5, [-160, 135]), betrivers: lb(-3.5, 64.5, [-155, 130]), bet365: lb(-3.5, 64.5, [-165, 140]) });
+const lines = E.livePrice(cfbBase, fbRow, "CFB", { books: liveC });
 const spA = lines.bets.find(b => b.key === "sp-away"), tot = lines.bets.find(b => b.key === "tot-over");
-check("live lines: the spread is OKST -3.5 (Kalshi's strike nearest 50 cents)", lines.mkt.awaySpread === -3.5 && spA.line === -3.5 && spA.minEdge === E.LIVE_EDGE, lines.mkt);
+check("live lines: the spread is OKST -3.5 (the books' live line)", lines.mkt.awaySpread === -3.5 && spA.line === -3.5 && spA.minEdge === E.LIVE_EDGE, lines.mkt);
 check("live lines: the total is 64.5", lines.mkt.total === 64.5 && tot.line === 64.5 && tot.wc > 0 && tot.wc < 1, lines.mkt);
+check("live lines: each bet carries the books' live fair chance and best live price", spA.bookFair > 0.45 && spA.bookFair < 0.55 && spA.bookOdds === -110 && lines.bets.find(b => b.key === "ml-away").bookOdds === -155, spA);
+check("live lines: a Kalshi snapshot alone prices no spread or total (books only)", !E.livePrice(cfbBase, fbRow, "CFB", { snap: { spr: { home: [[3.5, 0.4, 0.42]], away: [] }, tot: [[64.5, 0.47, 0.49]] } }).bets.some(b => b.market !== "ML"));
 check("live lines: cover chances on both sides add to 1", Math.abs(spA.wc + lines.bets.find(b => b.key === "sp-home").wc - 1) < 1e-9);
 const nbaRow = { state: "in", period: 4, clock: 240, display: "4:00", detail: "4:00 - 4th", homeId: "8", awayId: "20", away: { abbr: "PHI", score: "100" }, home: { abbr: "DET", score: "100" } };
 const box = { fouls: { a: 20, h: 15 }, trouble: { away: ["Embiid (5)", "Maxey (5)"], home: [] }, injuries: [{ side: "home", text: "Cunningham injured on the play" }], run: { a: 2, h: 10, since: "Q4 7:00" } };

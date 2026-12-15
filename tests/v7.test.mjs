@@ -27,7 +27,7 @@ const s1 = parseAN(F.soccer[0], at);
 check("AN: soccer keeps the draw price", Object.values(s1.books).some(b => b.ml && Number.isFinite(b.ml.draw)));
 check("AN: games already started or over are skipped", parseAN({ ...F.nba[0], status: "inprogress" }) === null && parseAN({ ...F.nba[0], status: "complete" }) === null);
 check("AN: the board parser keeps games with books only", parseANBoard({ games: [F.nba[0], { ...F.nba[1], markets: {} }] }, at).length === 1);
-check("AN: league URLs carry the division filter where needed and the date", /scoreboard\/ncaab\?.*division=D1/.test(anBooksUrl("CBB", "20261212")) && /date=20261212/.test(anBooksUrl("NBA", "20261212")) && anBooksUrl("Tennis") === null);
+check("AN: league URLs carry the division filter where needed and the date", /scoreboard\/ncaab\?.*division=D1/.test(anBooksUrl("CBB", "20261212")) && /date=20261212/.test(anBooksUrl("NBA", "20261212")) && /scoreboard\/tennis\?/.test(anBooksUrl("Tennis")) && anBooksUrl("Golf") === null);
 const c1 = consensus(e1.books, { now: Date.parse(at) + 60e3, maxAge: 45 * 60e3 });
 check("AN books give a fair price from 6+ books and a best price with its book", c1.fair.ml.n >= 6 && c1.best.homeML.book && c1.best.awayML.book, c1.fair.ml);
 // merging two sources: the other source's books stay while they're under 6 hours old
