@@ -15,6 +15,8 @@ export const ODDS_API = "https://api.the-odds-api.com/v4";
 export const ODDS_KEYS = {
   NFL: ["americanfootball_nfl"], CFB: ["americanfootball_ncaaf"], NBA: ["basketball_nba"], WNBA: ["basketball_wnba"],
   CBB: ["basketball_ncaab"], CBBW: ["basketball_wncaab"], NHL: ["icehockey_nhl"], MLB: ["baseball_mlb"],
+  // Tennis (Dec 14): no Odds API key (its tennis keys are per tournament); its books come from Action Network alone
+  Tennis: [],
   Soccer: ["soccer_epl", "soccer_spain_la_liga", "soccer_germany_bundesliga", "soccer_italy_serie_a", "soccer_france_ligue_one", "soccer_usa_mls", "soccer_mexico_ligamx", "soccer_uefa_champs_league", "soccer_uefa_europa_league"],
 };
 // v7 (2026-12-12): the free plan can't keep ten books fresh (each sport came round about every 3 days), so The Odds API
@@ -181,15 +183,19 @@ export function nameScore(a, b) {
 }
 // match Odds API events to ESPN games ({ id, date, home: { name }, away: { name } }): both teams named alike (either
 // way round, for neutral sites) and starting within 3 hours of each other
-export function matchEvents(events, games) {
+// opts.strict (tennis): both surnames must match too, since first names repeat across a draw ("Alexander Zverev" and
+// "Alexander Bublik" share half their words)
+const surnameOf = s => { const w = words(s); return w[w.length - 1] || ""; };
+export function matchEvents(events, games, opts = {}) {
   const out = {}, used = new Set();
+  const sc = (x, y) => (opts.strict && surnameOf(x) !== surnameOf(y) ? 0 : nameScore(x, y));
   for (const g of games) {
     let best = null;
     for (const e of events) {
       if (used.has(e.oid)) continue;
       const dt = Math.abs(Date.parse(e.t) - Date.parse(g.date));
       if (!(dt <= 3 * 3600e3)) continue;
-      const same = Math.min(nameScore(e.home, g.home?.name), nameScore(e.away, g.away?.name)), swap = Math.min(nameScore(e.home, g.away?.name), nameScore(e.away, g.home?.name));
+      const same = Math.min(sc(e.home, g.home?.name), sc(e.away, g.away?.name)), swap = Math.min(sc(e.home, g.away?.name), sc(e.away, g.home?.name));
       const s = Math.max(same, swap);
       if (s >= 0.5 && (!best || s > best.s || (s === best.s && dt < best.dt))) best = { e, s, dt, swapped: swap > same };
     }
@@ -226,7 +232,7 @@ export function pace({ remaining, now = Date.now(), resetAt = null, nKeys, reser
 // book id; each book lists moneyline (home / away / draw), spread and total outcomes. The same book in several states
 // (DraftKings NJ and NC, FanDuel NY and NJ...) counts once, and the aggregates (Consensus, SIConsensus) are not books.
 // "Open" (id 30) is the opening line. Prices carry no update time, so each one is stamped with when it was pulled.
-export const AN_LEAGUE = { NFL: ["nfl"], CFB: ["ncaaf", "division=FBS"], NBA: ["nba"], WNBA: ["wnba"], CBB: ["ncaab", "division=D1"], CBBW: ["ncaaw", "division=D1"], NHL: ["nhl"], MLB: ["mlb"], Soccer: ["soccer"] };
+export const AN_LEAGUE = { NFL: ["nfl"], CFB: ["ncaaf", "division=FBS"], NBA: ["nba"], WNBA: ["wnba"], CBB: ["ncaab", "division=D1"], CBBW: ["ncaaw", "division=D1"], NHL: ["nhl"], MLB: ["mlb"], Soccer: ["soccer"], Tennis: ["tennis"] };
 export const AN_BOOKS = {
   68: ["draftkings", "DraftKings"], 3118: ["draftkings", "DraftKings"], 69: ["fanduel", "FanDuel"], 1006: ["fanduel", "FanDuel"],
   71: ["betrivers", "BetRivers"], 972: ["betrivers", "BetRivers"], 13: ["williamhill_us", "Caesars"], 49: ["williamhill_us", "Caesars"], 123: ["williamhill_us", "Caesars"], 1005: ["williamhill_us", "Caesars"],
@@ -238,8 +244,10 @@ export const AN_KEYS = new Set(Object.values(AN_BOOKS).map(([k]) => k));
 const AN_IDS = [...Object.keys(AN_BOOKS), AN_OPEN].join(",");
 export const anBooksUrl = (sport, yyyymmdd) => { const c = AN_LEAGUE[sport]; return c ? `https://api.actionnetwork.com/web/v2/scoreboard/${c[0]}?bookIds=${AN_IDS}&periods=event${yyyymmdd ? `&date=${yyyymmdd}` : ""}${c[1] ? "&" + c[1] : ""}` : null; };
 // one book's outcomes -> { ml, sp, tot } in the Odds API shape (null when a market is missing or not posted)
-function anBook(ev) {
-  const ok = o => o && Number.isFinite(o.odds) && !o.is_live && (!o.line_status || o.line_status === "normal");
+// live (Dec 14): the books' in-game prices, flagged is_live. Only "normal" ones: a live "opener" is the first in-game
+// line, not the current one.
+function anBook(ev, live = false) {
+  const ok = o => o && Number.isFinite(o.odds) && (live ? o.is_live === true && o.line_status === "normal" : !o.is_live && (!o.line_status || o.line_status === "normal"));
   const by = (list, side) => (list || []).find(o => o.side === side && ok(o));
   const o = {};
   const h = by(ev.moneyline, "home"), a = by(ev.moneyline, "away"), d = by(ev.moneyline, "draw");
@@ -251,20 +259,33 @@ function anBook(ev) {
   return o.ml || o.sp || o.tot ? o : null;
 }
 // one Action Network game -> { oid, t, home, away, books, open } (books keyed like the Odds API's, stamped `at`)
-export function parseAN(g, at = new Date().toISOString()) {
-  if (!g || g.status !== "scheduled") return null;
-  const team = id => (g.teams || []).find(t => t.id === id);
-  const H = team(g.home_team_id), A = team(g.away_team_id);
+export function parseAN(g, at = new Date().toISOString(), live = false) {
+  if (!g || (live ? !/^in_?progress$/.test(g.status) : g.status !== "scheduled")) return null;
+  // team sports list teams; tennis lists "competitors" (players), each marked home or away (Dec 14)
+  const team = id => (g.teams || []).find(t => t.id === id), player = side => { const c = (g.competitors || []).find(x => x.side === side); return c?.player?.full_name ? { full_name: c.player.full_name } : null; };
+  const H = g.competitors ? player("home") : team(g.home_team_id), A = g.competitors ? player("away") : team(g.away_team_id);
   if (!H || !A) return null;
   const books = {};
   for (const [id, m] of Object.entries(g.markets || {})) {
     const map = AN_BOOKS[id]; if (!map || books[map[0]]) continue;          // first listing of a book wins
-    const b = anBook(m?.event || {}); if (b) books[map[0]] = { title: map[1], ...b, u: at, at, src: "an" };
+    const b = anBook(m?.event || {}, live); if (b) books[map[0]] = { title: map[1], ...b, u: at, at, src: live ? "an-live" : "an" };
   }
+  if (live) return { oid: `an${g.id}`, t: g.start_time, home: H.full_name, away: A.full_name, books };
   const op = anBook(g.markets?.[AN_OPEN]?.event || {});
   return { oid: `an${g.id}`, t: g.start_time, home: H.full_name, away: A.full_name, books, open: op ? { awaySpread: op.sp ? op.sp.away[0] : null, total: op.tot ? op.tot.line : null, homeML: op.ml?.home ?? null, awayML: op.ml?.away ?? null } : null };
 }
-export const parseANBoard = (j, at) => (j?.games || []).map(g => parseAN(g, at)).filter(e => e && Object.keys(e.books).length);
+export const parseANBoard = (j, at) => (j?.games || j?.competitions || []).map(g => parseAN(g, at)).filter(e => e && Object.keys(e.books).length);
+// games in progress: each book's live price (data/odds/live/<SPORT>.json, rewritten every run)
+export const parseANLiveBoard = (j, at) => (j?.games || j?.competitions || []).map(g => parseAN(g, at, true)).filter(e => e && Object.keys(e.books).length);
+// one bet's live quote from the live books' consensus: the books' fair chance and the best price, at the bet's own line
+// (spreads and totals only when the bet is at the books' live line). null when the books don't price it.
+export function liveQuote(c, b) {
+  const F = c?.fair || {}, B = c?.best || {};
+  if (b.market === "ML") { const f = F.ml?.[b.side], q = B[`${b.side}ML`]; return f > 0 && q?.price != null ? { fair: f, price: q.price, book: q.book, n: F.ml.n } : null; }
+  if (b.market === "SPR" && F.sp && B.line === F.sp.line) { const L = b.side === "away" ? F.sp.line : -F.sp.line; if (Math.abs((b.line ?? NaN) - L) > 0.01) return null; const f = b.side === "home" ? F.sp.home : 1 - F.sp.home, q = b.side === "home" ? B.homeSpread : B.awaySpread; return q?.price != null ? { fair: f, price: q.price, book: q.book, n: F.sp.n } : null; }
+  if (b.market === "TOT" && F.tot && B.total === F.tot.line && Math.abs((b.line ?? NaN) - F.tot.line) < 0.01) { const f = b.side === "over" ? F.tot.over : 1 - F.tot.over, q = b.side === "over" ? B.over : B.under; return q?.price != null ? { fair: f, price: q.price, book: q.book, n: F.tot.n } : null; }
+  return null;
+}
 // books from another source that are still worth keeping beside a new pull (stale ones drop after 6 hours)
 export const keepOthers = (books, mine, now = Date.now()) => Object.fromEntries(Object.entries(books || {}).filter(([k, b]) => !mine.has(k) && (b.at || b.u) && now - Date.parse(b.at || b.u) < 6 * 3600e3));
 

@@ -104,8 +104,9 @@ for (const sp of T.SPORT_KEYS) {
   try {
     if (T.isIndiv(sp)) { const r = await T.fetchIndiv(sp); T.trackIndiv(r); logged[sp] = r.list.filter(m => m.known).length; continue; }
     const data = await T.fetchSlate(sp, { all: true, live: true });   // every game on the board, plus games in progress
-    // v7 live practice: games in progress re-priced from the score and clock against Kalshi's live ask (trackLive)
+    // v7 live practice: games in progress re-priced from the score and clock against the books' live prices (trackLive)
     if (data.live?.length) {
+      await T.loadLiveOdds(sp).catch(() => null);
       const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" }).replace(/-/g, "");
       let lgs = []; try { lgs = await T.leaguesOn(sp, today); } catch (_) { lgs = []; }
       const bs = await pool(lgs, 4, lg => T.board(sp, lg, today).catch(() => null));
@@ -275,7 +276,7 @@ writeFileSync(join(ROOT, "data", "kalshi", "now.json"), JSON.stringify({ updated
   writeFileSync(join(ROOT, "data", "alerts.json"), JSON.stringify({ updated: now, stale, news, feed, picks, practice, newsGrade }));
   if (feed.length) console.log(`books feed stale: ${feed.map(f => `${f.sport} ${f.mins ?? "never"} min`).join(", ")}`);
   console.log(`news graded: ${JSON.stringify(newsGrade)}`);
-  console.log(`alerts: ${picks.length} official picks, ${practice.length} practice picks, ${stale.length} price gaps at the books or Kalshi (${stale.filter(x => x.proven).length} in proven markets), ${news.length} key injury flips (${news.filter(n => n.unmoved).length} not priced in yet)`);
+  console.log(`alerts: ${picks.length} official picks, ${practice.length} practice picks, ${stale.length} price gaps at the books (${stale.filter(x => x.proven).length} in proven markets), ${news.length} key injury flips (${news.filter(n => n.unmoved).length} not priced in yet)`);
 }
 
 // ---- 4. the archive: every finished game, every sport and league, call or no call ----

@@ -36,7 +36,9 @@ export function compilePractice(games, { learned = {}, news = {}, now = Date.now
     }
     for (const e of g.livePrac || []) {
       if (!(e.at >= cut)) continue;
-      live.push({ ...game, at: e.at, bet: betName(g, e), market: e.market, side: e.side, line: e.line ?? null, odds: e.odds ?? null, ask: e.ask ?? null, model: r3(e.wc), edge: e.edge ?? null,
+      // Dec 14: live edges are measured against the books' live prices (src "books"); the earlier ones, against Kalshi,
+      // stay listed but don't count
+      live.push({ ...game, at: e.at, bet: betName(g, e), market: e.market, side: e.side, line: e.line ?? null, odds: e.odds ?? null, ask: e.ask ?? null, book: e.book || null, fair: r3(e.fair), old: e.src !== "books", model: r3(e.wc), edge: e.edge ?? null,
         clock: e.clock || "", period: e.period ?? null, at_score: e.score || null, res: e.res || null, u: r2(e.u) });
     }
   }
@@ -59,7 +61,7 @@ export function compilePractice(games, { learned = {}, news = {}, now = Date.now
   }
   // the engine's own count (learned.json) for comparison: it counts official v7 bets too (none so far)
   for (const [sp, L] of Object.entries(learned?.sports || {})) if (L?.clv7?.all?.n) for (const m of MK) { const q = S(sp).proof[m]; if (L.clv7[m]?.n != null) q.engine = { n: L.clv7[m].n, clv: L.clv7[m].mean ?? null }; }
-  for (const x of live) { const s = S(x.sport).live; if (!x.res) s.pending++; else { s.n++; if (x.res === "W") s.w++; else if (x.res === "L") s.l++; s.units += x.u || 0; } }
+  for (const x of live) { const s = S(x.sport).live; if (x.old) continue; if (!x.res) s.pending++; else { s.n++; if (x.res === "W") s.w++; else if (x.res === "L") s.l++; s.units += x.u || 0; } }
   for (const s of Object.values(sports)) { s.rec.units = r2(s.rec.units); s.live.units = r2(s.live.units); }
 
   // injury-news alerts: each one logged once and graded like a practice pick (alerts.js gradeNews)
