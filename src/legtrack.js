@@ -111,7 +111,10 @@ export function legProgress(leg, row, F) {
     const pp = leg.prop || {}; if (!F || !pp.stat || PROP_STATS[pp.stat]?.manual) return null;
     // either player ("A or B" to score): the best of them counts
     const names = propPlayers(pp.player), svs = names.map(n => statValue(leg.sport, pp.stat, F.players, n)).filter(x => x.found && x.value != null);
-    const sv = names.length > 1 ? (svs.length ? { found: true, value: Math.max(...svs.map(x => x.value)) } : { found: false }) : statValue(leg.sport, pp.stat, F.players, pp.player); if (!sv.found || sv.value == null) return null;
+    let sv = names.length > 1 ? (svs.length ? { found: true, value: Math.max(...svs.map(x => x.value)) } : { found: false }) : statValue(leg.sport, pp.stat, F.players, pp.player);
+    // Dec 14: during the game, a player the box score doesn't list yet (no catch, no carry, no shot) has 0 so far: the
+    // line shows from the start. After the final, missing stays missing (graded as a player who didn't play)
+    if (!sv.found || sv.value == null) { if (row.state !== "in") return null; sv = { found: true, value: 0, none: true }; }
     const yes = PROP_STATS[pp.stat].yes && pp.line == null, target = yes ? 1 : Number(pp.line);
     if (!Number.isFinite(target)) return null;
     if (pp.side === "under" || pp.side === "no") { const ok = yes ? sv.value < 1 : sv.value < target; return { kind: "count", value: sv.value, target, unit: "", under: true, ok, done: false, win: ok, text: ok ? `${sv.value} so far, under ${target}` : `${sv.value}, over ${target}` }; }

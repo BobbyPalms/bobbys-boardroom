@@ -5,6 +5,7 @@ import { join, dirname } from "path";
 import { fileURLToPath } from "url";
 import { parseTicket, gradeProp, propLabel } from "../src/ticket.js";
 import { settleSlip } from "../src/bets.js";
+import { legProgress } from "../src/legtrack.js";
 let pass = 0, fail = 0;
 const check = (n, c, d) => { if (c) pass++; else { fail++; console.log("  FAIL:", n, d === undefined ? "" : JSON.stringify(d).slice(0, 500)); } };
 const dir = join(dirname(fileURLToPath(import.meta.url)), "fixtures/tickets"), G = "Pittsburgh Steelers @ Jacksonville Jaguars";
@@ -33,5 +34,13 @@ const sl = { stake: 50, outside: { dec: 13.2226, fee: 1.5 }, legs: [{ res: "W" }
 check("won: $661.13 back on $51.50 charged = +$609.63", settleSlip(sl).profit === 609.63, settleSlip(sl));
 check("lost: the whole $51.50", settleSlip({ ...sl, legs: [{ res: "L" }, { res: "W" }, { res: "W" }, { res: "W" }] }).profit === -51.5);
 check("no fee: unchanged", settleSlip({ stake: 50, outside: { dec: 13.2226 }, legs: [{ res: "W" }] }).profit === 611.13);
+// live tracking: Metcalf with no catch yet isn't in the receiving box: 0 of 39.5 so far, not a missing line
+const mLeg = { market: "prop", sport: "NFL", prop: { player: "DK Metcalf", stat: "rec_yds", side: "over", line: 39.5 } };
+const early = { players: box({ rec: [{ name: "Jaylen Warren", stats: ["1", "6", "0"] }], rush: [] }) };
+const lp = legProgress(mLeg, { state: "in" }, early);
+check("live: no catch yet = 0 / 39.5 (the line shows from kickoff)", lp && lp.kind === "count" && lp.value === 0 && lp.target === 39.5 && lp.done === false, lp);
+check("live: once he's in the box, his yards count", legProgress(mLeg, { state: "in" }, { players: box({ rec: [{ name: "DK Metcalf", stats: ["2", "27", "0"] }], rush: [] }) })?.value === 27);
+check("after the final, missing stays missing (graded as didn't play)", legProgress(mLeg, { state: "post" }, early) === null);
+check("live: the either-player TD with neither in the box yet = 0 / 1", legProgress({ market: "prop", sport: "NFL", prop: leg.prop }, { state: "in" }, { players: box({ rec: [], rush: [] }) })?.value === 0);
 console.log(`ticket_fd: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
