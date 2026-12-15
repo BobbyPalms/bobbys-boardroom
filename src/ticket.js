@@ -5,7 +5,9 @@
 
 // ---------- which book ----------
 export const OUT_BOOKS = ["FanDuel", "DraftKings", "BetMGM", "Caesars", "ESPN BET", "Fanatics", "bet365", "Hard Rock Bet", "BetRivers", "Bally Bet", "PrizePicks", "Underdog", "Other"];
-const BOOK_RX = [["FanDuel", /fan\s?duel|\bfd\b/i], ["DraftKings", /draft\s?kings|\bdk\b/i], ["BetMGM", /bet\s?mgm|\bmgm\b/i], ["Caesars", /caesars/i], ["ESPN BET", /espn\s?bet/i], ["Fanatics", /fanatics/i],
+// Dec 14: FanDuel's screenshots never say "FanDuel"; its own words do (Bet Protect, Rewards points, Total Charged). "DK"
+// alone is not DraftKings: it's also a name (DK Metcalf)
+const BOOK_RX = [["FanDuel", /fan\s?duel|\bfd\b|bet protect|pts pending|total charged/i], ["DraftKings", /draft\s?kings|\bdk\s?(sportsbook|crowns?)\b/i], ["BetMGM", /bet\s?mgm|\bmgm\b/i], ["Caesars", /caesars/i], ["ESPN BET", /espn\s?bet/i], ["Fanatics", /fanatics/i],
   ["bet365", /bet\s?365/i], ["Hard Rock Bet", /hard\s?rock/i], ["BetRivers", /bet\s?rivers/i], ["Bally Bet", /bally/i], ["PrizePicks", /prize\s?picks/i], ["Underdog", /underdog/i]];
 export const detectBook = text => (BOOK_RX.find(([, rx]) => rx.test(text || "")) || ["Other"])[0];
 
@@ -83,15 +85,27 @@ export function parseProp(text, sport = null) {
   { const w = who.split(" "); for (let k = 1; k <= w.length / 2; k++) if (w.length % k === 0 && w.join(" ") === Array(w.length / k).fill(w.slice(0, k).join(" ")).join(" ")) { who = w.slice(0, k).join(" "); break; } }
   { const parts = who.split(" "); const h = Math.floor(parts.length / 2); if (parts.length >= 4 && parts.slice(0, h).join(" ") === parts.slice(h).join(" ")) who = parts.slice(0, h).join(" "); }
   if (!who || who.length < 3) { const after = t.slice(at + wlen).replace(/[+-]\d{3,}/g, " ").replace(/\b(over|under|yes|no)\b.*$/i, " ").replace(/\s[-–]\s|[|:]/g, " ").trim(); who = after; }
+  // FanDuel's second line names the player: "DK METCALF - ALT RECEIVING YDS" (kept in the first line's casing)
+  { const fm = t.match(/\|\s*([a-z.' ]{3,40}?)\s[-–]\s/i); if (fm && !/either|player|total|game/i.test(fm[1])) { const nm = fm[1].trim(), i = t.toLowerCase().indexOf(nm.toLowerCase()); who = i >= 0 && i < t.indexOf("|") ? t.slice(i, i + nm.length) : nm; } }
+  // "DK Metcalf or Jaylen Warren · Either player - anytime touchdown scorer": wins if either does (graded that way)
+  who = who.replace(/\beither( player)?\b|\bplayers?\b/ig, " ").replace(/\b(yards?|yds|receiving|rushing|passing|points|rebounds|assists)\b/ig, " ").replace(/\s+/g, " ").trim();
+  { const w = who.split(" "), h = w.length / 2; if (w.length >= 2 && Number.isInteger(h) && w.slice(0, h).join(" ").toLowerCase() === w.slice(h).join(" ").toLowerCase()) who = w.slice(0, h).join(" "); }
   return { player: who.replace(/\s+/g, " ").trim().slice(0, 60), stat, side: side || "over", line };
 }
+// "A or B" -> ["A", "B"] (an either-player prop), else [name]
+export const propPlayers = name => String(name || "").split(/\s+or\s+/i).map(x => x.trim()).filter(Boolean);
 
 // ---------- the whole ticket ----------
 const MONEY = "\\$\\s?([\\d,]+(?:\\.\\d{1,2})?)";
 const moneyAfter = (text, words) => { const m = String(text).match(new RegExp(`(?:${words})\\s*:?\\s*${MONEY}`, "i")); return m ? parseFloat(m[1].replace(/,/g, "")) : null; };
 const isMatchup = l => /\S\s+(@|vs\.?|v\.?|at)\s+\S/i.test(l) && !/\b(over|under)\s?\d/i.test(l) && !/[+-]\d+(\.\d+)?\s*$/.test(l.trim());
 const oddsIn = l => { const m = [...String(l).matchAll(/(?:^|[\s(])([+-]\d{3,5})(?=$|[\s)])/g)].map(x => parseInt(x[1], 10)).filter(v => Math.abs(v) >= 100); return m.length ? m[m.length - 1] : null; };
-const JUNK = /^(bet ?slip|my bets|open|settled|cash ?out|share|bet placed|placed|ticket|receipt|id[:#]?|bet id|done|reuse selections|keep picks|edit|close|back|\d{1,2}:\d{2}( ?[ap]m)?|.*\b(?:am|pm)\b.*\b(?:et|est|edt)\b.*)$/i;
+const JUNK = /^(bet ?slip|my bets|open|settled|cash ?out|share|bet placed|placed|ticket|receipt|id[:#]?|bet id|done|reuse selections|keep picks|edit|close|back|\d{1,2}:\d{2}( ?[ap]m)?|.*\b(?:am|pm)\b.*\b(?:et|est|edt)\b.*|.*\b(?:rewards|pts pending|bet protect|profit boost|odds boost)\b.*|\(inc\..*)$/i;
+// screenshot icons the reader turns into stray marks ("©", "®", "@", "a}") at a line's ends
+const ICON = "(?:[©®@•·|{}\\[\\]<>»«]+|[a-z][}\\])])";
+const unicon = l => l.replace(new RegExp(`^(?:${ICON}\\s+)+`, "i"), "").replace(new RegExp(`(?:\\s+${ICON})+$`, "i"), "").replace(/\s+/g, " ").trim();
+// FanDuel's collapsed summary ("Steelers Moneyline, Over 37.5 Total Points, DK Metcalf...") repeats the legs listed below
+const SUMMARY = l => (l.match(/,/g) || []).length >= 2 || /(\.\.\.|…)\s*$/.test(l);
 // text -> { book, stake, payout, toWin, odds, sgp, legs: [{ kind: "team" | "prop", text, matchup, odds, prop }] }
 // Legs end at their game line ("Knicks @ Heat"); a same-game parlay lists several legs above one game line. Inside a game's
 // lines, each selection ("Over 27.5", "Chiefs -3.5", "25+ Points", "Moneyline") starts a leg, and the market line under
@@ -101,14 +115,20 @@ const MARKET_ONLY = /^(moneyline|money line|ml|to win|match result|1x2|winner)(\
 const DESC = /\b(points|total|spread|alt|line|rebounds|assists|yards|receptions|touchdown|td|goals|shots|saves|hits|runs|rbis?|strikeouts|threes|3-pointers|o\/u|player|props?|handicap|run line|puck line)\b/i;
 const ODDS_ONLY = /^[+-]\d{3,5}$/;
 export function parseTicket(text, { sport = null } = {}) {
-  const raw = String(text || "").replace(/\r/g, ""), lines = raw.split("\n").map(l => l.replace(/\s+/g, " ").trim()).filter(l => l && !JUNK.test(l));
+  const raw = String(text || "").replace(/\r/g, ""), lines = raw.split("\n").map(l => unicon(l.replace(/\s+/g, " ").trim())).filter(l => l && !JUNK.test(l) && !SUMMARY(l));
   const book = detectBook(raw);
-  const stake = moneyAfter(raw, "total wager|wager|total stake|stake|bet amount|risk|amount wagered|bet");
-  const payout = moneyAfter(raw, "total payout|potential payout|total return|potential return|payout|to pay|returns?|paid");
+  let stake = moneyAfter(raw, "total wager|wager|total stake|stake|bet amount|risk|amount wagered|bet");
+  let payout = moneyAfter(raw, "total payout|potential payout|total return|potential return|payout|to pay|returns?|paid");
   const toWin = moneyAfter(raw, "to win|potential win(?:nings)?|win amount");
+  // FanDuel: "$50.00 $661.13" over "TOTAL CHARGED: $51.50 TOTAL PAYOUT": the bet, then the payout; "total charged" is the
+  // bet plus Bet Protect's fee
+  let stake2 = null, payout2 = null;
+  { const L = raw.split("\n").map(l => l.trim()).filter(Boolean); for (let i = 0; i < L.length - 1; i++) { const m = L[i].match(/^\$\s?([\d,]+\.\d{2})\s+\$\s?([\d,]+\.\d{2})$/); if (m && /payout|to win|return/i.test(L[i + 1])) { stake2 = parseFloat(m[1].replace(/,/g, "")); payout2 = parseFloat(m[2].replace(/,/g, "")); break; } } }
+  const charged = moneyAfter(raw, "total charged"), protect = /bet protect/i.test(raw), boosted = /profit boost|odds boost|boost(ed)?\b/i.test(raw);
+  if (stake2 != null) { stake = stake2; payout = payout2; }
   const sgp = /same game parlay|\bsgp\b|sgpx|parlay\+(?!\d)|sgpmax/i.test(raw);
   const HEAD = /^(same game parlay|sgp\S*|\d+ ?(leg|pick)s?( (same game )?parlay)?|parlay|straight( bet)?|single|player props?|bet slip)\b/i;
-  const legs = [];
+  const legs = [], seenGames = [];
   let block = [];
   const flush = matchup => {
     const out = []; let cur = null, orphan = null;
@@ -117,7 +137,7 @@ export function parseTicket(text, { sport = null } = {}) {
       if (ODDS_ONLY.test(l)) { if (cur && cur.odds == null) cur.odds = parseInt(l, 10); continue; }
       if (MARKET_ONLY.test(l)) { const o = oddsIn(l); out.push(cur = { lines: [`${orphan || ""} ML`.trim()], odds: o, ml: true }); orphan = null; continue; }
       if (SEL.test(l.replace(/(?:^|\s)[+-]\d{3,5}(?=\s|$)/g, " "))) {
-        const named = /[a-z]{3,}/i.test(l.replace(/\b(over|under|o|u)\b|\d+(\.\d+)?|\+|-|anytime|to score|draw/ig, ""));
+        const named = /[a-z]{3,}/i.test(l.replace(/\b(over|under|o|u)\b|\d+(\.\d+)?|\+|-|anytime|to score|draw|either|players?|touchdowns?|td|scorer|goal ?scorer|first|last|alt\b/ig, ""));
         out.push(cur = { lines: [named || !orphan ? l : `${orphan} ${l}`], odds: oddsIn(l) }); orphan = null; continue;
       }
       if (cur && cur.lines.length === 1 && (DESC.test(l) || cur.lines[0].split(" ").some(w => w.length > 3 && l.includes(w)))) { cur.lines.push(l); if (cur.odds == null) cur.odds = oddsIn(l); continue; }
@@ -132,21 +152,29 @@ export function parseTicket(text, { sport = null } = {}) {
       else {
         const tot = clean.match(/\b(over|under)\s?\d+(\.\d+)?/i);
         const t = tot && gameTotal && matchup ? `${matchup.replace(/\s(@|vs\.?|v\.?|at)\s/i, " / ")} ${tot[0]}` : clean;
-        legs.push({ kind: "team", text: t, matchup: matchup || null, odds: c.odds ?? null });
+        legs.push({ kind: "team", text: t, matchup: matchup || null, odds: c.odds ?? null, ...(tot && gameTotal && !matchup ? { _tot: tot[0] } : {}) });
       }
     }
   };
   for (const l of lines) {
-    if (/(total wager|wager|stake|bet amount|payout|to win|to pay|returns?)\b.*\$/i.test(l)) { if (block.length) flush(null); continue; }
-    if (isMatchup(l)) { flush(l); continue; }
+    if (/(total wager|wager|stake|bet amount|payout|to win|to pay|returns?|charged)\b.*\$|\$\s?\d[\d,]*\.\d{2}|^(total payout|total charged)/i.test(l)) { if (block.length) flush(null); continue; }
+    if (isMatchup(l)) { seenGames.push(l.replace(/\s+\d{1,2}:\d{2}\s?[ap]m(\s?[ecmp][sd]?t)?\s*$/i, "").trim()); flush(l.replace(/\s+\d{1,2}:\d{2}\s?[ap]m(\s?[ecmp][sd]?t)?\s*$/i, "").trim()); continue; }
     block.push(l);
   }
   if (block.length) flush(null);
+  // one game on the ticket (a same-game parlay, or FanDuel listing the game above its legs): every leg is in it
+  const games = [...new Set([...legs.map(l => l.matchup), ...seenGames].filter(Boolean))];
+  if (games.length === 1) for (const l of legs) { if (!l.matchup) l.matchup = games[0]; if (l._tot) l.text = `${games[0].replace(/\s(@|vs\.?|v\.?|at)\s/i, " / ")} ${l._tot}`; }
+  for (const l of legs) delete l._tot;
   // the ticket's own price: stake and payout (or to-win), else the odds printed at the top
   const dec = stake > 0 && payout > stake ? payout / stake : stake > 0 && toWin > 0 ? 1 + toWin / stake : null;
   const top = lines.slice(0, 4).map(oddsIn).find(o => o != null);
   const odds = dec ? (dec >= 2 ? Math.round((dec - 1) * 100) : Math.round(-100 / (dec - 1))) : top ?? null;
-  return { book, stake, payout: payout ?? (stake && toWin ? +(stake + toWin).toFixed(2) : null), toWin: toWin ?? (stake && payout ? +(payout - stake).toFixed(2) : null), odds, dec: dec || null, sgp, legs: legs.slice(0, 20), lines };
+  // a boosted price: the payout's price beats the odds printed at the top (FanDuel strikes the old one through)
+  const listed = top != null && odds != null && Math.abs(top - odds) > Math.max(5, Math.abs(top) * 0.03) ? top : null;
+  const fee = charged != null && stake != null && charged > stake && charged - stake <= stake * 0.25 ? Math.round((charged - stake) * 100) / 100 : null;
+  return { book, stake, payout: payout ?? (stake && toWin ? +(stake + toWin).toFixed(2) : null), toWin: toWin ?? (stake && payout ? +(payout - stake).toFixed(2) : null), odds, dec: dec || null, sgp, legs: legs.slice(0, 20), lines,
+    ...(fee != null ? { fee, charged } : {}), ...(protect ? { protect: true } : {}), ...(listed != null && (boosted || odds > listed) ? { listed } : {}) };
 }
 
 // ---------- grading a prop from the box score ----------
@@ -196,6 +224,17 @@ export function statValue(sport, stat, players, name) {
 // one prop leg -> "W" / "L" / "P" (void: the player didn't play), or null (can't tell: settle by hand)
 export function gradeProp(leg, players) {
   const p = leg?.prop; if (!p || !p.stat || PROP_STATS[p.stat]?.manual) return null;
+  // either player ("DK Metcalf or Jaylen Warren" to score): wins if either does; loses only when every one played and
+  // none did; nobody in the box score = void; one missing and the other didn't score = settle by hand
+  const names = propPlayers(p.player);
+  if (names.length > 1) {
+    if (!PROP_STATS[p.stat].yes || p.line != null) return null;
+    const v = names.map(n => statValue(leg.sport, p.stat, players, n));
+    if (v.some(x => x.found && x.value >= 1)) return p.side === "no" ? "L" : "W";
+    if (v.every(x => !x.found)) return "P";
+    if (v.every(x => x.found && x.value != null)) return p.side === "no" ? "W" : "L";
+    return null;
+  }
   const sv = statValue(leg.sport, p.stat, players, p.player);
   if (!sv.found) return "P";                                    // not in the box score: books void a player who didn't play
   if (sv.value == null) return null;

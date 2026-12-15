@@ -196,7 +196,11 @@ function cleanKalshi(k) {
 function cleanOutside(o) {
   if (!o || typeof o !== "object") return null;
   const book = OUT_BOOKS.includes(o.book) ? o.book : "Other", dec = Number(o.dec), payout = Number(o.payout);
-  return { book, dec: dec > 1.001 && dec < 100000 ? Math.round(dec * 10000) / 10000 : null, payout: payout > 0 && payout < 1e8 ? Math.round(payout * 100) / 100 : null, sgp: o.sgp === true, uploaded: new Date().toISOString() };
+  // Dec 14: a fee charged on top of the bet (FanDuel's Bet Protect: "total charged $51.50" on a $50 bet), Bet Protect
+  // itself (a one-leg miss comes back as a bonus bet: noted, not counted as cash), and the price before a profit boost
+  const fee = Number(o.fee), listed = Number(o.listed);
+  return { book, dec: dec > 1.001 && dec < 100000 ? Math.round(dec * 10000) / 10000 : null, payout: payout > 0 && payout < 1e8 ? Math.round(payout * 100) / 100 : null, sgp: o.sgp === true, uploaded: new Date().toISOString(),
+    ...(fee > 0 && fee < 1e5 ? { fee: Math.round(fee * 100) / 100 } : {}), ...(o.protect === true ? { protect: true } : {}), ...(Number.isInteger(listed) && Math.abs(listed) >= 100 && Math.abs(listed) < 1e6 ? { listed } : {}) };
 }
 function cleanProp(p) {
   if (!p || typeof p !== "object") return null;

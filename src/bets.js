@@ -125,16 +125,16 @@ export function gradeLeg(leg, row) {
 }
 // a slip: any losing leg loses it; pushed legs drop out (the parlay pays on what's left); all pushed refunds the stake
 export function settleSlip(slip) {
-  const legs = slip.legs || [];
-  if (legs.some(l => l.res === "L")) return { status: "lost", profit: -slip.stake, dec: null };
+  const legs = slip.legs || [], fee = slip.outside?.fee > 0 ? slip.outside.fee : 0;     // a fee charged on top (Bet Protect) is lost either way
+  if (legs.some(l => l.res === "L")) return { status: "lost", profit: -Math.round((slip.stake + fee) * 100) / 100, dec: null };
   if (legs.some(l => l.res !== "W" && l.res !== "P")) return { status: "pending", profit: null, dec: null };
   const live = legs.filter(l => l.res === "W");
-  if (!live.length) return { status: "push", profit: 0, dec: 1 };
+  if (!live.length) return { status: "push", profit: -fee, dec: 1 };
   // a Kalshi combo (or an outside ticket's own price, e.g. a same-game parlay) pays at its own price when every leg wins;
   // with a pushed leg, an outside ticket pays on the legs that still have their own odds, else at its price less nothing
   const own = slip.kalshi?.dec > 1 ? slip.kalshi.dec : slip.outside?.dec > 1 ? slip.outside.dec : null;
   const dec = own && live.length === legs.length ? own : live.every(l => l.odds != null) ? live.reduce((a, l) => a * amToDec(l.odds), 1) : own || 1;
-  return { status: "won", profit: Math.round(slip.stake * (dec - 1) * 100) / 100, dec };
+  return { status: "won", profit: Math.round((slip.stake * (dec - 1) - fee) * 100) / 100, dec };
 }
 
 // ---------- a bettor's numbers ----------
@@ -149,7 +149,7 @@ export function bettorStats(slips) {
     const kind = (x.legs || []).length > 1 ? s.parlays : s.straights, o = outcome(x);
     if (o === "push") { s.P++; continue; }
     s.staked += x.stake;
-    const loss = x.status === "cashed" ? -x.profit : x.stake;
+    const loss = x.status === "cashed" || x.outside?.fee ? -x.profit : x.stake;
     if (o === "won") { s.W++; kind.W++; s.won += x.profit; if (!s.best || x.profit > s.best.profit) s.best = { profit: x.profit, odds: x.odds, id: x.id }; }
     else { s.L++; kind.L++; s.lost += loss; }
     for (const sp of new Set((x.legs || []).map(l => l.sport))) { const b = (s.bySport[sp] = s.bySport[sp] || { W: 0, L: 0, net: 0 }); b[o === "won" ? "W" : "L"]++; b.net += o === "won" ? x.profit : -loss; }
@@ -183,7 +183,7 @@ export function boardFun(people, now = Date.now()) {
   const out = people.map(p => {
     const done = p.slips.filter(x => ["won", "lost", "push", "cashed"].includes(x.status)).sort((a, b) => String(a.settled || a.created).localeCompare(String(b.settled || b.created)));
     const res = x => (x.status === "cashed" ? (x.profit > 0 ? "W" : x.profit < 0 ? "L" : "P") : x.status === "won" ? "W" : x.status === "lost" ? "L" : "P");
-    const pl = x => (x.status === "push" ? 0 : x.status === "lost" ? -x.stake : x.profit || 0);
+    const pl = x => (x.status === "push" ? 0 : x.status === "lost" ? (x.profit ?? -x.stake) : x.profit || 0);
     let run = 0, best = null, longOdds = null, streak = 0, maxStreak = 0, parlayW = 0, bigParlay = null, staked = 0, weekNet = 0, weekBets = 0;
     const series = [0];
     for (const x of done) {

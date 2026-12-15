@@ -6289,7 +6289,7 @@ function OutsideTicket({ onSaved }) {
       const res = await T0.recognize(cv, "eng", { logger: m => m.status === "recognizing text" && setStage(`Reading the ticket… ${Math.round((m.progress || 0) * 100)}%`) });
       const text = res?.data?.text || ""; setRawText(text);
       const d = parseTicket(text);
-      setT({ book: d.book, stake: d.stake != null ? String(d.stake) : "", payout: d.payout != null ? String(d.payout) : "", sgp: d.sgp, legs: d.legs.length ? d.legs.map((l, i) => ({ id: i + 1, ...l, game: l.matchup || "", odds: l.odds != null ? fmtAm(l.odds) : "" })) : [{ id: 1, kind: "team", text: "", odds: "" }] });
+      setT({ book: d.book, stake: d.stake != null ? String(d.stake) : "", payout: d.payout != null ? String(d.payout) : "", sgp: d.sgp, fee: d.fee != null ? String(d.fee) : "", protect: !!d.protect, listed: d.listed ?? null, legs: d.legs.length ? d.legs.map((l, i) => ({ id: i + 1, ...l, game: l.matchup || "", odds: l.odds != null ? fmtAm(l.odds) : "" })) : [{ id: 1, kind: "team", text: "", odds: "" }] });
       setStage(d.legs.length ? null : "Couldn't find the picks on it: type them in below.");
     } catch (e) { setErr(e.message || String(e)); setStage(null); }
   };
@@ -6301,7 +6301,7 @@ function OutsideTicket({ onSaved }) {
   const save = async () => {
     setBusy(true); setErr(null);
     try {
-      const body = { stake: stakeN, outside: { book: t.book, dec, payout: payN || null, sgp: !!t.sgp }, legs: legs.map(({ L, m }) => ({ pick: L.kind === "prop" ? `${L.prop.player} ${L.prop.stat}` : L.text, sport: m.sport, league: m.league, eventId: m.eventId, date: m.date, market: m.market, side: m.side, line: m.line, odds: L.odds ? readOdds(L.odds) : "", ...(m.prop ? { prop: m.prop } : {}) })) };
+      const body = { stake: stakeN, outside: { book: t.book, dec, payout: payN || null, sgp: !!t.sgp, ...(Number(t.fee) > 0 ? { fee: Number(t.fee) } : {}), ...(t.protect ? { protect: true } : {}), ...(t.listed != null ? { listed: t.listed } : {}) }, legs: legs.map(({ L, m }) => ({ pick: L.kind === "prop" ? `${L.prop.player} ${L.prop.stat}` : L.text, sport: m.sport, league: m.league, eventId: m.eventId, date: m.date, market: m.market, side: m.side, line: m.line, odds: L.odds ? readOdds(L.odds) : "", ...(m.prop ? { prop: m.prop } : {}) })) };
       await api("POST", "slips", body);
       setT(null); setOpen(false); setRawText(""); onSaved && onSaved(`${t.book} ticket added: it's tracked, graded and tailable like any other.`);
     } catch (e) { setErr(e.message); } finally { setBusy(false); }
@@ -6324,7 +6324,12 @@ function OutsideTicket({ onSaved }) {
         <label style={{ fontSize: 10, color: T.faint, letterSpacing: 1 }}>TOTAL PAYOUT ($)<input inputMode="decimal" value={t.payout} onChange={e => setT({ ...t, payout: e.target.value })} placeholder="stake + winnings" style={{ ...small, marginTop: 3 }}/></label>
       </div>
       <label style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 8, fontSize: 12, color: T.dim }}><input type="checkbox" checked={!!t.sgp} onChange={e => setT({ ...t, sgp: e.target.checked })}/> Same-game parlay (priced by the payout, not the legs)</label>
-      {dec && <div style={{ fontSize: 11, color: T.faint, marginTop: 4 }}>Ticket price {fmtAm(dec >= 2 ? Math.round((dec - 1) * 100) : Math.round(-100 / (dec - 1)))} from the payout.</div>}
+      {dec && <div style={{ fontSize: 11, color: T.faint, marginTop: 4, lineHeight: 1.5 }}>Ticket price {fmtAm(dec >= 2 ? Math.round((dec - 1) * 100) : Math.round(-100 / (dec - 1)))} from the payout{t.listed != null ? ` (boosted from ${fmtAm(t.listed)})` : ""}.</div>}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,130px),1fr))", gap: 8, marginTop: 8 }}>
+        <label style={{ fontSize: 10, color: T.faint, letterSpacing: 1 }}>FEE ON TOP ($)<input inputMode="decimal" value={t.fee || ""} onChange={e => setT({ ...t, fee: e.target.value })} placeholder="0 (e.g. Bet Protect)" style={{ ...small, marginTop: 3 }}/></label>
+        <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 12, color: T.dim, alignSelf: "end", paddingBottom: 8 }}><input type="checkbox" checked={!!t.protect} onChange={e => setT({ ...t, protect: e.target.checked })}/> Bet Protect</label>
+      </div>
+      {(Number(t.fee) > 0 || t.protect) && <div style={{ fontSize: 10.5, color: T.faint, marginTop: 4, lineHeight: 1.5 }}>{Number(t.fee) > 0 ? `Total charged ${cash(stakeN + Number(t.fee))}: the ${cash(Number(t.fee))} fee is counted as part of the bet (a win nets ${payN ? cash(payN - stakeN - Number(t.fee)) : "the payout less the bet and fee"}, a loss costs ${cash(stakeN + Number(t.fee))}). ` : ""}{t.protect ? "Bet Protect: if just one leg misses, the book returns the bet as a bonus bet. That's noted on the ticket, not counted as cash." : ""}</div>}
       {legs.map(({ L, m }, i) => <div key={L.id} style={{ marginTop: 10, padding: "10px", border: `1px solid ${m ? T.line : NEON.red + "88"}`, background: "rgba(9,2,17,.45)" }}>
         <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto auto", gap: 6, alignItems: "center" }}>
           <span style={{ fontSize: 10, color: T.faint, letterSpacing: 1 }}>PICK {i + 1}</span>
@@ -6396,7 +6401,7 @@ function SlipCard({ sl, canTakeBack, onTakeBack, top = null, liveRows = null, fo
     {top}
     <div style={{ display: "grid", gridTemplateColumns: "auto minmax(0,1fr) auto", gap: 10, alignItems: "baseline" }}>
       <span style={{ fontFamily: F.d, fontSize: 11, letterSpacing: 1.5, color: isLive ? NEON.red : c, whiteSpace: "nowrap" }}>{isLive ? <><span style={{ animation: "blink 1.6s infinite" }}>●</span> LIVE</> : sl.status === "cashed" ? "CASHED OUT" : sl.status.toUpperCase()}</span>
-      <span style={{ minWidth: 0, overflowWrap: "anywhere", fontSize: 11, color: T.dim }}>{sl.legs.length > 1 ? `${sl.legs.length}-leg parlay` : "straight"} · {new Date(sl.created).toLocaleDateString("en-US", { timeZone: "America/New_York", month: "short", day: "numeric" })}{sl.kalshi ? <span style={{ color: NEON.teal }}> · KALSHI{sl.kalshi.env === "demo" ? " DEMO" : ""}{sl.kalshi.imported ? " APP" : ""}</span> : null}{sl.outside ? <span style={{ color: NEON.gold }}> · {String(sl.outside.book || "OUTSIDE").toUpperCase()}{sl.outside.sgp ? " SGP" : ""}{sl.legs.some(l => l.late) ? " · added after start" : ""}</span> : null}</span>
+      <span style={{ minWidth: 0, overflowWrap: "anywhere", fontSize: 11, color: T.dim }}>{sl.legs.length > 1 ? `${sl.legs.length}-leg parlay` : "straight"} · {new Date(sl.created).toLocaleDateString("en-US", { timeZone: "America/New_York", month: "short", day: "numeric" })}{sl.kalshi ? <span style={{ color: NEON.teal }}> · KALSHI{sl.kalshi.env === "demo" ? " DEMO" : ""}{sl.kalshi.imported ? " APP" : ""}</span> : null}{sl.outside ? <span style={{ color: NEON.gold }}> · {String(sl.outside.book || "OUTSIDE").toUpperCase()}{sl.outside.sgp ? " SGP" : ""}{sl.outside.listed != null ? ` · boosted from ${oddsAs(sl.outside.listed, oddsPref())}` : ""}{sl.outside.fee ? ` · charged ${cash(sl.stake + sl.outside.fee)} (${cash(sl.outside.fee)} fee)` : ""}{sl.outside.protect ? " · Bet Protect" : ""}{sl.legs.some(l => l.late) ? " · added after start" : ""}</span> : null}</span>
       <span style={{ fontFamily: F.d, fontSize: 13, color: "#fff", whiteSpace: "nowrap" }}>{oddsAs(sl.odds, oddsPref())}</span>
     </div>
     <div style={{ marginTop: 8 }}>
