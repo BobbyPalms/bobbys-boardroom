@@ -217,7 +217,7 @@ writeFileSync(join(ROOT, "data", "kalshi", "now.json"), JSON.stringify({ updated
     const k = `${sp}|${eid}`; if (k in CONS) return CONS[k];
     const f = (ODDS[sp] = ODDS[sp] || readJ(`data/odds/${sp}.json`) || { games: {} }).games?.[eid];
     if (!f || !(nowMs - Date.parse(f.at || 0) <= FRESH)) return (CONS[k] = null);   // the books' prices have to be fresh
-    const fb = freshBooks(f.books, 45 * 60e3, nowMs), c = Object.keys(fb).length ? consensus(fb, { now: nowMs, maxAge: 45 * 60e3 }) : null;
+    const fb = freshBooks(f.books, 45 * 60e3, nowMs), c = Object.keys(fb).length ? consensus(fb, { now: nowMs, maxAge: 45 * 60e3, trust: true, hist: f.hist || null }) : null;   // trusted prices only (Dec 16)
     return (CONS[k] = c ? { c, f, titles: Object.fromEntries(Object.entries(fb).map(([bk, b]) => [bk, b.title || bk])) } : null);
   };
   for (const [key, sp, day, time, snap, eid, aAbbr, hAbbr, league, date, aName, hName] of kalshiSeen) {

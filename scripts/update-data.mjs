@@ -548,6 +548,14 @@ async function storeOdds(sp, events, mine, label, opts = {}) {
     if (opts.skip && keep[id] && opts.skip(keep[id])) continue;     // another source already prices this game well
     const fl = storeEvent(m.e, m.swapped).books;            // this source's books, flipped to ESPN's home/away
     const books = { ...keepOthers(keep[id]?.books, mine), ...Object.fromEntries(Object.entries(fl).map(([k, b]) => [k, { ...b, at: b.at || at }])) };
+    // Dec 16: when each book last changed each price (the feeds don't say), so a book that hasn't moved while the market
+    // did can be told from a fresh one (odds.js priceTrust)
+    const prevB = keep[id]?.books || {};
+    for (const [k, b] of Object.entries(books)) {
+      const p = prevB[k], chg = {};
+      for (const mk of ["ml", "sp", "tot"]) if (b[mk]) chg[mk] = p?.[mk] && JSON.stringify(p[mk]) === JSON.stringify(b[mk]) ? (p.chg?.[mk] || p.at || b.at || at) : (b.at || at);
+      books[k] = { ...b, chg };
+    }
     const y = storeEvent({ oid: m.e.oid, t: m.e.t, books }, false), c = y.cons || {};
     // the opening line: Action Network's "Open" book, else the books' consensus the first time we saw the game
     const op = m.e.open ? (m.swapped ? { awaySpread: m.e.open.awaySpread != null ? -m.e.open.awaySpread : null, total: m.e.open.total, homeML: m.e.open.awayML, awayML: m.e.open.homeML } : m.e.open) : null;

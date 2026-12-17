@@ -1523,6 +1523,7 @@ function tennisV7(m, pA, sport = "Tennis") {
     Object.assign(b, v7Gap(b, { mkt: mk }, sport)); const x = b.fair == null ? { why: "No fair price from the books", practice: false } : pickBarV7(b, sport); b.bar = x ? x.why : null; b.practice = !!x?.practice;
     out.bets.push(b);
   }
+  twoWayBar(out.bets);
   const byGap = (a, b) => (b.mev ?? -9) - (a.mev ?? -9) || b.ev - a.ev;
   const pos = out.bets.filter(b => b.mev > 0 && !b.bar).sort(byGap), prac = out.bets.filter(b => b.mev > 0 && b.practice).sort(byGap);
   if (!out.bets.length) out.gate = "No moneyline posted yet";
@@ -1791,7 +1792,7 @@ function slateGameToMatchData(g, sport) {
     ...(m.fair ? { fair: m.fair, src: m.src || null, sharpBooks: m.sharpBooks || [] } : {}),
   };
   md.priced = mkt; md.dq = sourced; md.used = used; md.missing = missing;          // the rundown reads these
-  md.books = m.books ? { list: m.books, best: m.best || {}, n: m.nBooks, at: m.booksAt, stale: !!m.booksStale, fair: m.fairDisplay || null, sharp: m.sharpBooks || [], cons: m.cons || null } : null;
+  md.books = m.books ? { list: m.books, best: m.best || {}, n: m.nBooks, at: m.booksAt, stale: !!m.booksStale, fair: m.fairDisplay || null, sharp: m.sharpBooks || [], cons: m.cons || null, skipped: m.skipped || null } : null;
   return { md, mkt, dq: sourced, missing, used, usable: rated(md.away) && rated(md.home) && sourced >= 4, neutral: g.neutral === true };
 }
 // ---- pricing: sim projection -> probabilities -> EV --------------------------
@@ -1932,6 +1933,18 @@ const V7 = { mlFloor: 0.30, minGap: 0.02, maxGap: 0.10, minBooks: 6, minBooksSha
 // it's never a pick, and the entries logged at one before the bad-listing check (odds.js saneBooks) are left out of the
 // closing-line proof. Decided from the gap at the time of the bet, never from how it closed.
 const v7Suspect = e => e && e.v === 7 && Number.isFinite(e.ev) && e.ev > V7.maxGap;
+// Dec 16: both sides of one market priced 2%+ over the books' fair at the same moment can't both be real: one price is
+// stale (together they'd win whatever happens). Neither side is a pick or a practice pick until it clears.
+function twoWayBar(bets) {
+  const by = {};
+  for (const b of bets) if (b.mev >= V7.minGap && b.mev <= V7.maxGap) (by[b.market] = by[b.market] || new Set()).add(b.side);
+  for (const b of bets) if (by[b.market]?.size > 1 && b.mev >= V7.minGap) { b.bar = `Both sides of this ${b.market === "ML" ? "moneyline" : b.market === "SPR" ? "spread" : "total"} beat the books' fair price at once, so one of the prices is stale: not a bet until it clears`; b.practice = false; b.twoWay = true; }
+  return bets;
+}
+// Dec 16: the later of two v7 entries on opposite sides of one market of one game (logged before the one-side rule):
+// one of the two prices was stale, and the later one is the one the rule now never logs. Left out of the proof. A bad
+// listing (v7Suspect) never counted, so it doesn't block the other side.
+const v7Dups = entries => { const first = {}, out = new Set(); for (const e of [...(entries || [])].filter(e => e.v === 7 && !v7Suspect(e)).sort((a, b) => (a.at || 0) - (b.at || 0))) { if (first[e.market] == null) first[e.market] = e.side; else if (first[e.market] !== e.side) out.add(e); } return out; };
 // a fair price stands on 6+ fresh books, or on 4+ when Pinnacle or Circa (a sharp book) is one of them (Dec 13: soccer's
 // other leagues have only BeSoccer's five US books, and Pinnacle is pulled for them right before a gap is bet)
 const V7_SHARP = new Set(["pinnacle", "circasports"]);
@@ -2040,8 +2053,10 @@ function booksMarket(sport, g) {
   const all = booksConsensus(b.books, { maxAge: BOOK_FRESH });
   if (!all) return null;
   // v7: the fair price and the best price come from fresh books only (a stale Pinnacle line would otherwise lead the fair)
-  const fb = freshBooks(b.books, BOOK_FRESH), c = Object.keys(fb).length ? booksConsensus(fb, { maxAge: BOOK_FRESH }) : null;
-  const show = { books: b.books, best: (c || all).best, nBooks: all.n, nFresh: c ? c.n : 0, booksAt: b.at || null, sharpBooks: (c || all).sharp, fairDisplay: (c || all).fair || null, cons: c || all };
+  // Dec 16: trusted prices only (odds.js priceTrust): a book that hasn't moved while the market did, or a smaller book's
+  // line off the market that no major book confirms, is passed over for the next best price
+  const fb = freshBooks(b.books, BOOK_FRESH), c = Object.keys(fb).length ? booksConsensus(fb, { maxAge: BOOK_FRESH, trust: true, hist: b.hist || null }) : null;
+  const show = { books: b.books, best: (c || all).best, nBooks: all.n, nFresh: c ? c.n : 0, booksAt: b.at || null, sharpBooks: (c || all).sharp, fairDisplay: (c || all).fair || null, cons: c || all, skipped: c?.skipped || null };
   if (!c || !(Date.now() - Date.parse(b.at || 0) <= BOOK_FRESH)) return { ...e, ...show, booksStale: true };
   const B = c.best || {}, F = c.fair || {}, px = (x, d) => x?.price ?? d;
   const same = (x, y) => x != null && y != null && Math.abs(x - y) < 0.01, o = b.open || {};
@@ -2309,6 +2324,7 @@ function rankSlate(rawGames, sport) {
     r.bets.forEach(b => { b.v5bar = b.ev > 0 ? pickBar(b, sport) : null; });                // the old bar, kept for the record
     // v7: price gaps only (see pickBarV7); the stake is a quarter Kelly at the books' fair chance
     r.bets.forEach(b => { Object.assign(b, v7Gap(b, r, sport)); const x = pickBarV7(b, sport); b.bar = x ? x.why : null; b.practice = !!x?.practice; if (b.mev != null) b.score = Math.max(0, b.mev) * 100 * f; });
+    twoWayBar(r.bets);                                                   // both sides over the books' fair at once: neither
     const byGap = (a, b) => (b.mev ?? -9) - (a.mev ?? -9) || b.ev - a.ev;
     const pos = r.bets.filter(b => b.mev > 0 && !b.bar).sort(byGap), prac = r.bets.filter(b => b.mev > 0 && b.practice).sort(byGap);
     r.gate = null; r.practice = null;
@@ -2511,7 +2527,9 @@ function trackUpsert(rec) {
   if (old && (old.result || startedET(old))) return false;                     // never overwrite a graded game
   if (old && old.source === "slate" && rec.source === "deep") return false;   // keep the priced slate snapshot
   const entries = [...(old?.entries || [])], e = entryOf(rec);
-  if (e && !entries.some(x => x.key === e.key)) entries.push(e);
+  // Dec 16: one side per market per game. A v7 bet on the other side of a market already logged would need both prices
+  // above the books' fair at once, which only a stale price gives (Longwood +195 Parx, Elon -155 bet365: 94.7%)
+  if (e && !entries.some(x => x.key === e.key) && !(e.v === 7 && entries.some(x => x.v === 7 && !v7Suspect(x) && x.market === e.market && x.side !== e.side))) entries.push(e);
   if (entries.length) rec.entries = entries;
   rec.first = old?.first || (rec.mkt ? { at: rec.at, mkt: rec.mkt } : undefined);
   if (!rec.first) delete rec.first;
@@ -2745,7 +2763,7 @@ function v7Learn(games, sport) {
   const doneG = Object.values(games).filter(g => g.sport === sport && g.result);
   const cal = {};
   for (const mk of ["ML", "SPR", "TOT"]) { const xs = doneG.flatMap(g => (g.plays || []).filter(p => p.market === mk && p.odds != null && p.wc > 0 && p.wc < 1 && (p.res === "W" || p.res === "L")).map(p => [p.wc, p.res === "W" ? 1 : 0])); const c = fitPlatt(xs); if (c) cal[mk] = c; }
-  const c7 = clvStats(doneG.map(g => ({ ...g, entries: (g.entries || []).filter(e => e.v === 7 && !v7Suspect(e)) })));
+  const c7 = clvStats(doneG.map(g => { const d = v7Dups(g.entries); return { ...g, entries: (g.entries || []).filter(e => e.v === 7 && !v7Suspect(e) && !d.has(e)) }; }));
   const clv7 = Object.fromEntries(["all", "ML", "SPR", "TOT"].map(k => [k, c7[k].n ? { n: c7[k].n, mean: +c7[k].mean.toFixed(4), se: +c7[k].se.toFixed(4), beat: +c7[k].beat.toFixed(3) } : { n: 0 }]));
   // live practice counts the books-based edges only (Dec 14); the earlier ones were measured against Kalshi and stay on
   // the records, uncounted
@@ -2883,7 +2901,7 @@ async function fetchFinals(sport, games) {
   return n;
 }
 // The background tracker (scripts/track.mjs, run by the GitHub data job) drives these. The page never logs or grades.
-export const engine = { tennisV7, v7Suspect, noteKalshi, kalshiCall, matchOutsideLeg, algoCallV7, callLines, V7, pickBarV7, v7Gap, v7Fair, calP, fitPlatt, gradeV7, runSimulations, priceGame, liveState, LEAGUE, learnFrom, buildPlan, fetchMatchup, driverLine, poolSide, powerLeague, RESULTS, _powerFits, startBlend, makeBet, reportCard, candidates, pickBar, fairPrices, V5, V4_KEEP, techAnswers, voteBet, kalshiAsk, kalshiOdds, blendPrior, blendWeights, setKalshiBook, eloFor, RESULTS_: () => RESULTS, livePrice, liveBase, LIVE_EDGE, kalshi401 };   // for the tests
+export const engine = { twoWayBar, v7Dups, tennisV7, v7Suspect, noteKalshi, kalshiCall, matchOutsideLeg, algoCallV7, callLines, V7, pickBarV7, v7Gap, v7Fair, calP, fitPlatt, gradeV7, runSimulations, priceGame, liveState, LEAGUE, learnFrom, buildPlan, fetchMatchup, driverLine, poolSide, powerLeague, RESULTS, _powerFits, startBlend, makeBet, reportCard, candidates, pickBar, fairPrices, V5, V4_KEEP, techAnswers, voteBet, kalshiAsk, kalshiOdds, blendPrior, blendWeights, setKalshiBook, eloFor, RESULTS_: () => RESULTS, livePrice, liveBase, LIVE_EDGE, kalshi401 };   // for the tests
 export const tracker = { loadLiveOdds, liveBooksFor, trackLive, regradeDraws, clvOf, closeChance, clvStats, kellyUnits, entryOf, snapRecord, booksMarket, KELLY, CLV_MIN, pickBar, candidates, makeBet, setLearned: (sp, x) => { LEARNED[sp] = x; }, BOOKS_SET: (sp, g) => { BOOKS[sp] = g; }, fetchSlate, rankSlate, trackSlate, fetchIndiv, trackIndiv, fetchFinals, trackLoad, trackSave, refreshLearned, trackStats, startedET, isIndiv, isField, SPORT_KEYS, TRACK_LS,
   reconstructCall, trackKey, trackUpsert, trackGrade, board, leaguesOn, indivFinal, etISO, LEAGUE, setKalshiBook };
 // <<< SLATE ENGINE
@@ -4782,6 +4800,10 @@ function BooksPanel({md,AWAY_C,HOME_C}){
     </div>
     {fr.ml&&<div style={{fontSize:12,color:T.ink,marginBottom:10,lineHeight:1.6}}><span style={{color:T.dim}}>FAIR (margin out, sharp books weighted most): </span>
       {A} {pc1(fr.ml.away)} · {H} {pc1(fr.ml.home)}{fr.ml.draw!=null?` · draw ${pc1(fr.ml.draw)}`:""}{fr.sp?` · line ${A} ${fl(fr.sp.line)}`:""}{fr.tot?` · total ${fr.tot.line}`:""} <span style={{color:T.faint}}>({fr.ml.src})</span></div>}
+    {B.skipped?.length>0&&<div style={{fontSize:11,color:T.dim,marginBottom:10,lineHeight:1.6,padding:"7px 9px",borderLeft:`3px solid ${NEON.gold}`,background:"rgba(14,4,26,.5)"}}>
+      <b style={{fontFamily:F.d,fontSize:9.5,letterSpacing:1.5,color:NEON.gold}}>PASSED OVER</b> <span>prices the engine doesn't trust, so the best price is the next book's:</span>
+      {B.skipped.slice(0,8).map((x,i)=><div key={i} style={{overflowWrap:"anywhere"}}>{x.book} {x.market==="ml"?`${x.side==="away"?A:x.side==="home"?H:"draw"} ML`:x.market==="sp"?`${x.side==="away"?A:H} spread`:x.side} {fa(x.price)}: {x.why}</div>)}
+    </div>}
     {B.stale&&<div style={{fontSize:11,color:NEON.gold,marginBottom:10}}>These prices are more than 45 minutes old, so the engine isn't using them (it keeps ESPN's line). They refresh as often as the Odds API plan allows.</div>}
     <div style={{overflowX:"auto"}}>
       <table style={{width:"100%",borderCollapse:"collapse",minWidth:460}}>
@@ -5552,10 +5574,10 @@ function PracticeTab({ onSlip }) {
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>{[["picks", `PICKS · ${picks.length}`], ["live", `LIVE · ${live.length}`], ["news", `NEWS · ${news.length}`]].map(([k, t]) => chip(view === k, t, () => { setView(k); setMore(60); }))}</div>
       <div style={{ display: "flex", gap: 6, overflowX: "auto", marginTop: 8, paddingBottom: 2 }}>{sports.map(x => chip(sp === x, x, () => { setSp(x); setMore(60); }, NEON.teal))}</div>
       <div style={{ marginTop: 10 }}>
-        {view === "picks" && (picks.length ? picks.slice(0, more).map((x, i) => row(`p${i}`, prResC(x.res),
-          <><span style={{ fontSize: 12.5, color: T.ink, ...oneLine }}><b>{x.bet}</b> {fmtAm(x.odds)}{x.book ? ` · ${x.book}` : ""}</span>{resTag(x.res, x.u, x.status === "closed" ? "GRADING" : "PENDING")}</>,
+        {view === "picks" && (picks.length ? picks.slice(0, more).map((x, i) => row(`p${i}`, x.twoSided ? NEON.gold : prResC(x.res),
+          <><span style={{ fontSize: 12.5, color: x.twoSided ? T.dim : T.ink, ...oneLine }}><b>{x.bet}</b> {fmtAm(x.odds)}{x.book ? ` · ${x.book}` : ""}</span>{x.twoSided ? <span style={{ fontFamily: F.d, fontSize: 9.5, letterSpacing: 1, color: NEON.gold, whiteSpace: "nowrap" }}>NOT COUNTED</span> : resTag(x.res, x.u, x.status === "closed" ? "GRADING" : "PENDING")}</>,
           `${x.sport} · ${x.away} @ ${x.home}${x.score ? ` · final ${x.score[0]}-${x.score[1]}` : ""} · ${x.day} ${x.time}`,
-          <>gap {prPct(x.gap)}{x.model != null ? ` · model ${(x.model * 100).toFixed(0)}%` : ""}{x.stake != null ? ` · stake ${x.stake}u` : ""} · close {x.closeFair != null ? `${(x.closeFair * 100).toFixed(1)}% fair` : "–"} · <span style={{ color: x.clv == null ? T.dim : x.clv >= 0 ? NEON.green : NEON.red }}>CLV {prPct(x.clv)}</span> · taken {prWhen(x.at)}</>))
+          <>gap {prPct(x.gap)}{x.model != null ? ` · model ${(x.model * 100).toFixed(0)}%` : ""}{x.stake != null ? ` · stake ${x.stake}u` : ""} · close {x.closeFair != null ? `${(x.closeFair * 100).toFixed(1)}% fair` : "–"} · <span style={{ color: x.clv == null ? T.dim : x.clv >= 0 ? NEON.green : NEON.red }}>CLV {prPct(x.clv)}</span> · taken {prWhen(x.at)}{x.twoSided && <span style={{ color: NEON.gold }}> · the other side of this game was logged first, so one of the two prices was stale: not counted</span>}</>))
           : <div style={{ fontSize: 12, color: T.dim }}>No practice picks{sp !== "All" ? ` in ${sp}` : ""} in the last {d.days} days.</div>)}
         {view === "live" && (live.length ? live.slice(0, more).map((x, i) => { const n = x.now, leg = n.leg, on = leg && inCart.has(pickKey(leg)), tg = n.state === "in" ? nowTag[n.now] : null;
           const c = n.state === "in" ? (tg ? tg[1] : NEON.teal) : n.state === "pre" ? T.chrome : T.faint;

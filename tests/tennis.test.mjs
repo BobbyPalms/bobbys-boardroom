@@ -38,14 +38,15 @@ globalThis.localStorage = { getItem: k => mem.get(k) ?? null, setItem: (k, v) =>
 await build({ entryPoints: [join(root, "src/boardroom.jsx")], bundle: true, platform: "node", format: "esm", outfile: out, jsx: "automatic", loader: { ".jsx": "jsx" }, define: { "process.env.NODE_ENV": '"production"', __BUILD__: '"test"' }, logLevel: "error" });
 const { engine: E, tracker: T } = await import(out);
 const at = new Date().toISOString(), B = (away, home) => ({ ml: { away, home }, at, u: at });
-// seven books: de Minaur (away, player a) about 37% fair; one book at +175 is a 2% gap on him
-const books = { draftkings: B(150, -180), fanduel: B(145, -175), betmgm: B(155, -190), bet365: B(150, -182), williamhill_us: B(148, -178), fanatics: B(175, -205), betrivers: B(150, -180) };
+// seven books: de Minaur (away, player a) about 37% fair; BetMGM at +175 is a 2% gap on him
+// (a major book, BetMGM: since Dec 16 a smaller book's off-market price needs a major book to confirm it)
+const books = { draftkings: B(150, -180), fanduel: B(145, -175), betmgm: B(175, -205), bet365: B(150, -182), williamhill_us: B(148, -178), fanatics: B(155, -190), betrivers: B(150, -180) };
 T.BOOKS_SET("Tennis", { e1: { books, at } });
 const match = { id: "e1", a: { id: "1", name: "Alex de Minaur" }, b: { id: "2", name: "Alexander Zverev" }, date: "2027-01-05T02:00:00Z", known: true };
 const c = consensus(books), fa = c.fair.ml.away;
 const V = E.tennisV7(match, fa + 0.01, "Tennis");
 const away = V.bets.find(b => b.side === "away");
-check("tennis v7: both moneylines priced at the best book", V.bets.length === 2 && away.odds === 175 && /Fanatics|fanatics/.test(away.label), V.bets.map(b => b.label));
+check("tennis v7: both moneylines priced at the best book", V.bets.length === 2 && away.odds === 175 && /betmgm|BetMGM/.test(away.label), V.bets.map(b => b.label));
 check("tennis v7: the gap is measured against the books' fair price (+175 at a 37% fair = 2%)", away.mev >= 0.02 && away.mev < 0.03 && away.fairN === 7 && Math.abs(away.fair - fa) < 1e-9, away);
 check("tennis v7: no closing-line proof yet, so it's a practice pick", V.status === "pass" && V.practice?.key === "ml-away" && V.grade === "PRACTICE" && /Practice pick/.test(away.bar), V);
 const against = E.tennisV7(match, fa - 0.10, "Tennis");

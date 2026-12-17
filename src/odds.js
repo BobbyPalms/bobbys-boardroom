@@ -117,10 +117,42 @@ export function saneBooks(books) {
   return { books: out, dropped };
 }
 
+// ─── trusted prices (Dec 16) ──────────────────────────────────────────────────────────────────────────────────
+// A price gap is only worth taking at a price that is really there. Two things make a price that isn't: a book that has
+// not moved while the market did (the feeds give no per-book update time, so a slow book's old price looks as fresh as
+// the rest), and a smaller book's line that is off the market as a whole. v7 had logged both sides of the same game
+// (Longwood +195 at Parx and Elon -155 at bet365 add to 94.7%: betting both wins whatever happens), which only stale
+// prices can do. So, when a side's best price is picked (opts.trust), a book's price is skipped when:
+//  1. PRICE AGE: the book has not changed that price since a time when the books' fair chance for that side was 1.5+
+//     points higher than now (b.chg: when each book's price last changed, stamped by the data job on every pull; the
+//     game's fair-price history: opts.hist). The market moved away from the side and the book did not follow.
+//  2. A SMALLER BOOK, UNCONFIRMED: a book outside the major market makers (MAJOR) counts only when a major book also
+//     prices that side 1%+ over the books' fair (the market is really loose there), or the book's own two-way line agrees
+//     with the books' fair within 1.5 points (only its margin is lower on this side, not its whole line shifted).
+// The best price then falls back to the next book on that side that passes; out.skipped says what was passed over.
+export const MAJOR = new Set(["draftkings", "fanduel", "betmgm", "williamhill_us", "bet365", "pinnacle", "circasports"]);
+export const TRUST = { staleMove: 0.015, confirmGap: 0.01, lineAgree: 0.015 };
+// the books' fair chance for one side at a moment, from the game's history ([at, home, away, draw?], oldest first)
+const histAt = (hist, t, side) => { if (!hist?.length || !t) return null; const ms = Date.parse(t); let h = null; for (const e of hist) { if (Date.parse(e[0]) <= ms) h = e; else break; } h = h || hist[0]; const v = side === "home" ? h[1] : side === "away" ? h[2] : h[3]; return Number.isFinite(v) ? v : null; };
+export function priceTrust(k, b, market, side, F, majorsBest, hist) {
+  const fairS = market === "ml" ? F?.ml?.[side] : market === "sp" ? (F?.sp ? (side === "home" ? F.sp.home : 1 - F.sp.home) : null) : (F?.tot ? (side === "over" ? F.tot.over : 1 - F.tot.over) : null);
+  if (!(fairS > 0)) return null;
+  // 1. price age (moneylines: the fair-price history is kept for them)
+  if (market === "ml" && b.chg?.ml) { const then = histAt(hist, b.chg.ml, side); if (then != null && then - fairS >= TRUST.staleMove) return `hasn't moved since the fair chance was ${(then * 100).toFixed(1)}% (now ${(fairS * 100).toFixed(1)}%)`; }
+  if (MAJOR.has(k)) return null;
+  // 2. a smaller book: confirmed by a major, or its own line agrees with the market
+  if (majorsBest != null && fairS * amToDec(majorsBest) - 1 >= TRUST.confirmGap) return null;
+  const own = market === "ml" ? (Number.isFinite(b.ml.home) && Number.isFinite(b.ml.away) ? (Number.isFinite(b.ml.draw) ? devig([b.ml.home, b.ml.away, b.ml.draw]) : devig([b.ml.home, b.ml.away])) : null)
+    : market === "sp" ? devig([b.sp.home[1], b.sp.away[1]]) : devig([b.tot.over, b.tot.under]);
+  if (!own) return "a smaller book's price no major book confirms";
+  const ownS = market === "ml" ? own[side === "home" ? 0 : side === "away" ? 1 : 2] : market === "sp" ? own[side === "home" ? 0 : 1] : own[side === "over" ? 0 : 1];
+  return Math.abs(ownS - fairS) <= TRUST.lineAgree ? null : `a smaller book's line ${(Math.abs(ownS - fairS) * 100).toFixed(1)} points off the market that no major book confirms`;
+}
+
 // the books together. fair: margin-free chances, sharp books weighted most, at the sharp line (fair.src names the
 // sharpest book in it). The consensus prices (median line, median price) are kept for display; best: the best price on
 // each side among fresh books, with the book offering it. Bad listings are left out first (saneBooks; out.dropped).
-export function consensus(books, { now = Date.now(), maxAge = 0 } = {}) {
+export function consensus(books, { now = Date.now(), maxAge = 0, trust = false, hist = null } = {}) {
   const S = saneBooks(books);
   const B = Object.entries(S.books);
   if (!B.length) return null;
@@ -163,12 +195,25 @@ export function consensus(books, { now = Date.now(), maxAge = 0 } = {}) {
   if (Object.keys(fair).length) out.fair = fair;
   // best price per side among fresh books (moneylines; spreads and totals at the fair line, else the consensus line)
   const best = {};
-  const pick = (list, get) => { let w = null; for (const [k, b] of list) { if (!fresh(b, now, maxAge)) continue; const v = get(b); if (Number.isFinite(v) && (!w || amToDec(v) > amToDec(w.price))) w = { price: v, book: b.title || k, key: k }; } return w; };
+  // with opts.trust, prices that fail priceTrust are passed over (best price first) and listed in out.skipped
+  const skipped = [];
+  const pick = (list, get, market, side) => {
+    const cand = list.filter(([, b]) => fresh(b, now, maxAge) && Number.isFinite(get(b))).sort((x, y) => amToDec(get(y[1])) - amToDec(get(x[1])));
+    if (!trust) { const t = cand[0]; return t ? { price: get(t[1]), book: t[1].title || t[0], key: t[0] } : null; }
+    const mj = cand.find(([k]) => MAJOR.has(k)), majorsBest = mj ? get(mj[1]) : null;
+    for (const [k, b] of cand) {
+      const why = priceTrust(k, b, market, side, fair, majorsBest, hist);
+      if (!why) return { price: get(b), book: b.title || k, key: k };
+      skipped.push({ market, side, book: b.title || k, key: k, price: get(b), why });
+    }
+    return null;
+  };
   const spL = fair.sp?.line ?? out.awaySpread, toL = fair.tot?.line ?? out.total;
-  if (ml.length) { best.homeML = pick(ml, b => b.ml.home); best.awayML = pick(ml, b => b.ml.away); if (out.drawML != null) best.drawML = pick(ml, b => b.ml.draw); }
-  if (sp.length) { const at = sp.filter(([, b]) => b.sp.away[0] === spL); best.line = spL; best.awaySpread = pick(at, b => b.sp.away[1]); best.homeSpread = pick(at, b => b.sp.home[1]); }
-  if (tot.length) { const at = tot.filter(([, b]) => b.tot.line === toL); best.total = toL; best.over = pick(at, b => b.tot.over); best.under = pick(at, b => b.tot.under); }
+  if (ml.length) { best.homeML = pick(ml, b => b.ml.home, "ml", "home"); best.awayML = pick(ml, b => b.ml.away, "ml", "away"); if (out.drawML != null) best.drawML = pick(ml, b => b.ml.draw, "ml", "draw"); }
+  if (sp.length) { const at = sp.filter(([, b]) => b.sp.away[0] === spL); best.line = spL; best.awaySpread = pick(at, b => b.sp.away[1], "sp", "away"); best.homeSpread = pick(at, b => b.sp.home[1], "sp", "home"); }
+  if (tot.length) { const at = tot.filter(([, b]) => b.tot.line === toL); best.total = toL; best.over = pick(at, b => b.tot.over, "tot", "over"); best.under = pick(at, b => b.tot.under, "tot", "under"); }
   out.best = best;
+  if (skipped.length) out.skipped = skipped;
   return out;
 }
 
