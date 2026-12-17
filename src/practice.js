@@ -26,13 +26,16 @@ export function compilePractice(games, { learned = {}, news = {}, now = Date.now
     if (!g || !g.sport) continue;
     const game = { sport: g.sport, key: g.key, day: g.day, time: g.time || "", away: g.away?.abbr || g.away?.name || "", home: g.home?.abbr || g.home?.name || "", awayName: g.away?.name || "", homeName: g.home?.name || "",
       score: g.result ? [g.result.as, g.result.hs] : null };
+    // Dec 16: the later of two entries on opposite sides of one market (one price was stale): flagged, not counted
+    const firstSide = {}, dup = new Set();
+    for (const e of [...(g.entries || [])].filter(e => e.v === 7 && !(Number.isFinite(e.ev) && e.ev > MAX_GAP)).sort((x, y) => (x.at || 0) - (y.at || 0))) { if (firstSide[e.market] == null) firstSide[e.market] = e.side; else if (firstSide[e.market] !== e.side) dup.add(e); }
     for (const e of g.entries || []) {
       if (!(e.v === 7 && e.practice) || !(e.at >= cut)) continue;
       if (Number.isFinite(e.ev) && e.ev > MAX_GAP) continue;      // a bad listing (10%+ gap) was never a real pick: left out everywhere
       const pl = (g.plays || []).find(p => p.key === e.key);
       picks.push({ ...game, at: e.at, bet: betName(g, e), market: e.market, side: e.side, line: e.line ?? null, odds: e.odds, book: e.book || (e.venue === "kalshi" ? "Kalshi" : null),
         gap: r3(e.ev), stake: e.stake ?? null, model: r3(pl?.mp), closeFair: r3(e.pc), clv: r3(e.clv), res: e.res || null, u: r2(e.u),
-        status: e.res ? "graded" : g.result ? "closed" : "pending" });
+        status: e.res ? "graded" : g.result ? "closed" : "pending", ...(dup.has(e) ? { twoSided: true } : {}) });
     }
     for (const e of g.livePrac || []) {
       if (!(e.at >= cut)) continue;
@@ -47,10 +50,11 @@ export function compilePractice(games, { learned = {}, news = {}, now = Date.now
   // per sport: the closing-line proof per market (suspect entries left out, as learnFrom does), the practice record,
   // and live practice
   const sports = {};
-  const S = sp => (sports[sp] = sports[sp] || { sport: sp, proof: Object.fromEntries(MK.map(m => [m, { n: 0, clv: null, beat: null, need: 50 }])), rec: { n: 0, w: 0, l: 0, p: 0, units: 0, pending: 0 }, live: { n: 0, w: 0, l: 0, units: 0, pending: 0 } });
+  const S = sp => (sports[sp] = sports[sp] || { sport: sp, proof: Object.fromEntries(MK.map(m => [m, { n: 0, clv: null, beat: null, need: 50 }])), rec: { n: 0, w: 0, l: 0, p: 0, units: 0, pending: 0, twoSided: 0 }, live: { n: 0, w: 0, l: 0, units: 0, pending: 0 } });
   const acc = {};
   for (const p of picks) {
     const s = S(p.sport);
+    if (p.twoSided) { s.rec.twoSided++; continue; }                // listed, but out of the record and the proof
     if (!p.res) { s.rec.pending++; } else { s.rec.n++; if (p.res === "W") s.rec.w++; else if (p.res === "L") s.rec.l++; else s.rec.p++; s.rec.units += p.u || 0; }
     if (p.clv != null) { const k = `${p.sport}|${p.market}`; (acc[k] = acc[k] || []).push(p.clv); }
   }
