@@ -103,8 +103,7 @@ check("not allowed: anyone else, or nobody", !(await canPractice("someone@exampl
 { const h = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode("hashed@example.test")))].map(b => b.toString(16).padStart(2, "0")).join("");
   check("PRACTICE_HASHES (a Pages secret of SHA-256 hashes) lets that login in, and no one else", await canPractice("Hashed@Example.test", { PRACTICE_HASHES: `aa, ${h}` }) && !(await canPractice("other@example.test", { PRACTICE_HASHES: h }))); }
 check("PRACTICE_VIEWERS adds several logins without a code change", await canPractice("friend@x.test", { PRACTICE_VIEWERS: "a@b.test, Friend@x.test" }));
-const built = [...readFileSync(join(root, "functions/api/[[path]].js"), "utf8").matchAll(/PRACTICE_HASHES = new Set\(\[([^\]]*)\]/g)][0]?.[1].split(",").map(x => x.trim().replace(/"/g, "")).filter(Boolean) || [];
-check("the built-in allow-list holds only SHA-256 hashes, never an address", built.length >= 1 && built.every(h => /^[0-9a-f]{64}$/.test(h)), built);
+check("no login is listed in the API code (the allow-list lives in Pages secrets)", !/[0-9a-f]{64}/.test(readFileSync(join(root, "functions/api/[[path]].js"), "utf8")));
 const tracked = spawnSync("git", ["ls-files", "src", "functions", "tests", "scripts"], { cwd: root, encoding: "utf8" }).stdout.split("\n").filter(Boolean);
 const leaks = tracked.filter(f => /@(gmail|googlemail|outlook|hotmail|yahoo|icloud|me)\.(com|net|org)\b/i.test(readFileSync(join(root, f), "utf8")));
 check("no tracked source or test file carries a personal email address", tracked.length > 20 && !leaks.length, leaks);

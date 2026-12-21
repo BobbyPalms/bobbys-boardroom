@@ -28,16 +28,15 @@ import { sportOfSeries, priceToAm, importKey, signHeaders, syncPayload, API_ROOT
 import PRACTICE from "../../lib/practice-data.js";
 import { ENGINE_SETTINGS, DEFAULTS, cleanSettings, changedSettings } from "../../src/settings.js";
 
-// ---------- the Practice tab: only for the logins listed here ----------
-// The repo is public, so the allowed logins are kept as SHA-256 hashes of the lower-cased email, never the address.
-// PRACTICE_VIEWERS (a Cloudflare environment variable, comma-separated emails) can add more without a code change.
-const PRACTICE_HASHES = new Set(["removed"]);
+// ---------- the Practice tab: only for the logins in the Pages secrets ----------
+// The repo is public, so no login is listed in the code: the Pages secrets PRACTICE_HASHES (SHA-256 hashes of the
+// lower-cased email) and PRACTICE_VIEWERS (comma-separated emails) hold the allowed logins.
 const sha256hex = async s => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))].map(b => b.toString(16).padStart(2, "0")).join("");
 export async function canPractice(email, env = {}) {
   const e = String(email || "").trim().toLowerCase(); if (!e) return false;
   if (String(env.PRACTICE_VIEWERS || "").split(",").map(x => x.trim().toLowerCase()).filter(Boolean).includes(e)) return true;
   const h = await sha256hex(e);
-  return PRACTICE_HASHES.has(h) || String(env.PRACTICE_HASHES || "").split(",").map(x => x.trim().toLowerCase()).includes(h);   // PRACTICE_HASHES: a Pages secret
+  return String(env.PRACTICE_HASHES || "").split(",").map(x => x.trim().toLowerCase()).includes(h);   // PRACTICE_HASHES: a Pages secret
 }
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
