@@ -1900,17 +1900,7 @@ export const V5 = { minEv: 0.02, mlFloor: 0.30, benchMin: 100, benchZ: 1.645 };
 export const v5On = sport => !V4_KEEP.has(sport);
 // no-vig probabilities for every side of one market, in the order given
 export const fairPrices = (sport, odds) => { const q = odds.map(o => 1 / decOdds(o)); if (!v5On(sport)) { const s = q.reduce((t, v) => t + v, 0); return q.map(v => v / s); } return devigPower(q); };
-// why a +EV bet is not an official pick under v5 (null = it is one)
 export const CLV_MIN = 50;   // default only (kept for tests); the bench and proof read V7.clvMin, which the hub can change
-export function pickBar(b, sport) {
-  if (!v5On(sport)) return null;
-  if (LEARNED[sport]?.clvOff?.includes(b.market)) { const c = LEARNED[sport].clv?.[b.market]; return `${b.market === "SPR" ? "Spreads" : b.market === "TOT" ? "Totals" : "Moneylines"} are off for this sport: our entries lose to the closing line (${c ? `${(c.mean * 100).toFixed(1)}% over ${c.n} bets` : "negative"})`; }
-  if (LEARNED[sport]?.bench?.includes(b.market)) return `${b.market === "SPR" ? "Spreads" : b.market === "TOT" ? "Totals" : "Moneylines"} are benched for this sport: the sim's side has been losing there`;
-  if (b.market === "ML" && b.fair < V5.mlFloor) return `Longshot: the market gives this side ${(b.fair * 100).toFixed(0)}%, under the ${V5.mlFloor * 100}% floor`;
-  if (b.ev < V5.minEv) return `EV ${(b.ev * 100).toFixed(1)}% is under the ${V5.minEv * 100}% bar`;
-  if (b.vote && !b.vote.ok) return `The techniques don't agree: ${b.vote.agree} of ${b.vote.n} rate this bet above its price`;
-  return null;
-}
 
 // ─── Engine v7 (2026-12-12): bet price gaps, prove them on the closing line ─────────────────────────────────────
 // Evidence [S] from this site's graded log, Nov 3 - Dec 12 (every play the engine rated +EV):
@@ -2315,7 +2305,6 @@ export function rankSlate(rawGames, sport) {
     r.bets.forEach(b => { b.vote = voteBet(r, b, sport); });
     const f = DQ_FACTOR[Math.max(0, Math.min(6, r.dq))];
     r.bets.forEach(b => { b.score = b.kelly * 100 * f; });
-    r.bets.forEach(b => { b.v5bar = b.ev > 0 ? pickBar(b, sport) : null; });                // the old bar, kept for the record
     // v7: price gaps only (see pickBarV7); the stake is a quarter Kelly at the books' fair chance
     r.bets.forEach(b => { Object.assign(b, v7Gap(b, r, sport)); const x = pickBarV7(b, sport); b.bar = x ? x.why : null; b.practice = !!x?.practice; if (b.mev != null) b.score = Math.max(0, b.mev) * 100 * f; });
     twoWayBar(r.bets);                                                   // both sides over the books' fair at once: neither
@@ -2822,7 +2811,7 @@ export function learnFrom(games, sport) {
   // closing line value per market: a market whose entries clearly lose to the close (50+ graded entries and even the
   // optimistic end of the 90% range below zero) gets no official picks until that changes
   const cs = clvStats(Object.values(games).filter(g => g.sport === sport && g.result)), clvOff = [];
-  for (const mk of ["ML", "SPR", "TOT"]) { const c = cs[mk]; if (c.n >= V7.clvMin && c.mean + 1.645 * c.se < 0) clvOff.push(mk); }
+  for (const mk of ["ML", "SPR", "TOT"]) { const c = cs[mk]; if (c.n >= V7.clvMin && c.mean + 1.645 * c.se < 0) clvOff.push(mk); }   // display/test only since v7 (the v5 bar that read it is gone)
   const clv = Object.fromEntries(["all", "ML", "SPR", "TOT"].map(k => [k, cs[k].n ? { n: cs[k].n, mean: +cs[k].mean.toFixed(4), se: +cs[k].se.toFixed(4), beat: +cs[k].beat.toFixed(3) } : { n: 0 }]));
   const { cal, clv7, livePrac } = v7Learn(games, sport);
   return { s, h, n, bw, nMl: ml.length, teams, card, blend, clv, cal, clv7, livePrac, ...(v5On(sport) ? { bench, lines, clvOff } : {}) };
@@ -2897,7 +2886,7 @@ export async function fetchFinals(sport, games) {
   return n;
 }
 // The background tracker (scripts/track.mjs, run by the GitHub data job) drives these. The page never logs or grades.
-export const tracker = { applySettings, loadLiveOdds, liveBooksFor, trackLive, regradeDraws, clvOf, closeChance, clvStats, kellyUnits, entryOf, snapRecord, booksMarket, KELLY, CLV_MIN, pickBar, candidates, makeBet, setLearned: (sp, x) => { LEARNED[sp] = x; }, BOOKS_SET: (sp, g) => { BOOKS[sp] = g; }, fetchSlate, rankSlate, trackSlate, fetchIndiv, trackIndiv, fetchFinals, trackLoad, trackSave, refreshLearned, trackStats, startedET, isIndiv, isField, SPORT_KEYS, TRACK_LS,
+export const tracker = { applySettings, loadLiveOdds, liveBooksFor, trackLive, regradeDraws, clvOf, closeChance, clvStats, kellyUnits, entryOf, snapRecord, booksMarket, KELLY, CLV_MIN, candidates, makeBet, setLearned: (sp, x) => { LEARNED[sp] = x; }, BOOKS_SET: (sp, g) => { BOOKS[sp] = g; }, fetchSlate, rankSlate, trackSlate, fetchIndiv, trackIndiv, fetchFinals, trackLoad, trackSave, refreshLearned, trackStats, startedET, isIndiv, isField, SPORT_KEYS, TRACK_LS,
   reconstructCall, trackKey, trackUpsert, trackGrade, board, leaguesOn, indivFinal, etISO, LEAGUE, setKalshiBook };
 // tennis / MMA have no summary route: the board row is the report
 export function indivFinal(sport, row) {

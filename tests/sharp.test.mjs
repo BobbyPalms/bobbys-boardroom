@@ -7,7 +7,7 @@ import { tmpdir } from "os";
 import { join, dirname } from "path";
 import { fileURLToPath } from "url";
 import { consensus, devig, BOOKS, SHARP, oddsUrl } from "../src/odds.js";
-import { parseInjuries, diffInjuries, severity, staleSides, kalshiCost, newsCheck, midAt } from "../src/alerts.js";
+import { parseInjuries, diffInjuries, severity } from "../src/alerts.js";
 import { withCareer, CAREER_K, athleteCareerUrl } from "../src/routes.js";
 let pass = 0, fail = 0;
 const check = (n, c, d) => { if (c) pass++; else { fail++; console.log("  FAIL:", n, d === undefined ? "" : JSON.stringify(d).slice(0, 400)); } };
@@ -80,9 +80,6 @@ const cs = T.clvStats(mk(60, -0.03));
 check("CLV stats: mean, standard error, share beating the close", near(cs.SPR.mean, -0.03, 1e-9) && cs.SPR.n === 60 && cs.SPR.se > 0 && cs.SPR.beat === 0, cs.SPR);
 check("a market clearly losing to the close is switched off", cs.SPR.n >= T.CLV_MIN && cs.SPR.mean + 1.645 * cs.SPR.se < 0);
 T.setLearned("NBA", { clvOff: ["SPR"], clv: { SPR: { n: 60, mean: -0.03 } } });
-check("pick bar: off markets get no official picks", /closing line/.test(T.pickBar({ market: "SPR", ev: 0.05, fair: 0.5 }, "NBA") || ""), T.pickBar({ market: "SPR", ev: 0.05, fair: 0.5 }, "NBA"));
-check("pick bar: other markets unaffected", T.pickBar({ market: "ML", ev: 0.05, fair: 0.5 }, "NBA") === null);
-check("v4 sports (CBBW, NHL) untouched by the switch", T.pickBar({ market: "SPR", ev: 0.05, fair: 0.5 }, "NHL") === null);
 
 // three-way moneylines: a draw loses a bet on either team (it used to be graded a push)
 mem.clear();
@@ -119,13 +116,6 @@ check("out -> doubtful is not", diffInjuries({ "4065648": ["Doubtful"] }, rows, 
   check("a full list (25): a player falling off the bottom is not 'back', and keeps his status", !d.flips.some(f => f.pid === "99") && d.snap["99"]?.[0] === "Out", d.flips.slice(0, 2));
   check("...and reappearing at the same status isn't a flip", diffInjuries(d.snap, [{ pid: "99", status: "Out", abbr: "BOS", name: "Starter", pos: "QB", teamId: "2", team: "Boston" }, ...full.slice(1)], "t2").flips.length === 0); }
 check("off the report (back) is a flip", diffInjuries({ "99": ["Out", "BOS", "X", "C", "2", "Boston"] }, [], "t").flips[0]?.to === "off the report (available)");
-check("Kalshi cost includes the fee", near(kalshiCost(0.5), 0.5175));
-const ss = staleSides({ ml: { home: [0.6, 0.62], away: [0.37, 0.39] } }, { home: 0.66, away: 0.34 });
-check("stale price: Kalshi home 62¢ (+fee 63.6%) vs fair 66% -> alert; away isn't", ss.length === 1 && ss[0].side === "home" && near(ss[0].edge, 0.66 - kalshiCost(0.62)), ss);
-const hist = [["2026-12-01T00:00:00Z", 0.6, 0.4, null], ["2026-12-01T00:30:00Z", 0.61, 0.39, null]];
-check("Kalshi mid at a moment from the history", midAt(hist, "home", Date.parse("2026-12-01T00:10:00Z")) === 0.6 && midAt(hist, "home", Date.parse("2026-12-01T01:00:00Z")) === 0.61);
-const nc = newsCheck({ reported: "2026-12-01T00:10:00Z", at: "2026-12-01T00:12:00Z" }, { hist }, "home", Date.parse("2026-12-01T00:40:00Z"));
-check("news check: moved 1¢ since the report -> not priced in", nc.unmoved && nc.move === 0.01 && nc.mins === 30, nc);
 
 // ---- 5. career stats ----
 const season = { rating: 80, why: "s", n: 10 }, career = { rating: 70, why: "c", n: 90 };

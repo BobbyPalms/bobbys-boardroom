@@ -1,6 +1,5 @@
 // PRICE ALERTS, checked every data run (about every 5 minutes). Sportsbooks decide; Kalshi is shown, never used.
 //  1. Price gaps at the books (bookGaps): the best price at a fresh book beats the books' fair price by the v7 gap.
-//     (kalshiGaps / staleSides, Kalshi's ask below fair, are display only and feed no alert.)
 //  2. News before prices: a key player's injury status flips (ESPN's league injury reports) and the books' fair price
 //     for that team's next game hasn't moved since (newsBooks). The edge lives in the minutes before the market reacts.
 // Both are alerts, not picks: they say where the price is behind the information, and how far.
@@ -40,69 +39,8 @@ export function diffInjuries(prev, rows, at, cap = REPORT_CAP) {
   return { snap: cur, flips };
 }
 
-// Kalshi's cost of one side, fee included (7% x p x (1 - p) per contract)
-export const kalshiCost = ask => (ask > 0 && ask < 1 ? ask + 0.07 * ask * (1 - ask) : null);
-// one game: Kalshi's moneyline asks against the sharp fair chances -> the sides where Kalshi is cheaper than fair by at
-// least `min` (default 1.5 points)
-export function staleSides(snap, fair, min = 0.015) {
-  if (!snap?.ml || !fair) return [];
-  const out = [];
-  for (const [side, f] of [["home", fair.home], ["away", fair.away], ["tie", fair.draw]]) {
-    const q = snap.ml[side], ask = q?.[1], cost = kalshiCost(ask);
-    if (cost == null || !Number.isFinite(f)) continue;
-    const edge = f - cost;
-    if (edge >= min) out.push({ side: side === "tie" ? "draw" : side, ask, cost: Math.round(cost * 1000) / 1000, fair: Math.round(f * 1000) / 1000, edge: Math.round(edge * 1000) / 1000, ev: Math.round((f / cost - 1) * 1000) / 1000 });
-  }
-  return out;
-}
-// Kalshi's mid for a side at a moment, from the logged history ([at, homeMid, awayMid, tieMid], oldest first)
-export function midAt(hist, side, t) {
-  const i = side === "home" ? 1 : side === "away" ? 2 : 3;
-  let v = null;
-  for (const h of hist || []) { if (Date.parse(h[0]) <= t) v = h[i]; else break; }
-  return v;
-}
-// a flip against the team's next game on Kalshi: its price when the report changed and now; "unmoved" when it has
-// moved less than `min` (2 cents) since
-export function newsCheck(flip, row, side, now = Date.now(), min = 0.02) {
-  const t = Date.parse(flip.reported || flip.at) || Date.parse(flip.at), hist = row?.hist || [];
-  const before = midAt(hist, side, t), last = hist.length ? hist[hist.length - 1][side === "home" ? 1 : 2] : null;
-  if (before == null || last == null) return null;
-  const move = Math.round((last - before) * 100) / 100;
-  return { before, now: last, move, unmoved: Math.abs(move) < min, mins: Math.round((now - t) / 60e3) };
-}
-
-// ─── v7 price alerts (2026-12-13) ──────────────────────────────────────────────────────────────────────────────
-// The old alert needed a sharp book (Pinnacle, Circa, CRIS) in the fair price, and the free books feed almost never has
-// one, so it never fired. Now it uses the engine's own v7 standard: a fair price from 6+ fresh books (or 4+ with Pinnacle
-// or Circa), and Kalshi's ask with its fee at least 2% under it in expected return, on a moneyline side the market gives
-// 30%+, or a spread or total at the fair line where Kalshi lists that exact line. Display only: Kalshi decides no alert.
 export { V7_ALERT };   // the thresholds live in v7.js (kept here for older callers)
 const enough = enoughBooks;
-// Kalshi's ask for one bet ({market: ML|SPR|TOT, side, line}) from a game snapshot (same reading as the page's kalshiAsk)
-export function kalshiBetAsk(snap, b) {
-  if (!snap) return null;
-  if (b.market === "ML") { const q = snap.ml?.[b.side === "draw" ? "tie" : b.side]; return q ? q[1] : null; }
-  const at = (ladder, k) => (ladder || []).find(x => Math.abs(x[0] - k) < 1e-9);
-  if (b.market === "TOT") { const r = at(snap.tot, b.line); if (!r) return null; return b.side === "over" ? r[2] : r[1] != null ? +(1 - r[1]).toFixed(2) : null; }
-  if (b.market === "SPR") { const k = Math.abs(b.line), fav = b.line < 0 ? b.side : b.side === "home" ? "away" : "home", r = at(snap.spr?.[fav], k); if (!r) return null; return b.line < 0 ? r[2] : r[1] != null ? +(1 - r[1]).toFixed(2) : null; }
-  return null;
-}
-// every v7 price gap at Kalshi for one game: c = consensus() of the fresh books
-export function kalshiGaps(snap, c) {
-  const F = c?.fair; if (!snap || !F) return [];
-  const out = [], push = (b, p, n) => {
-    const ask = kalshiBetAsk(snap, b), cost = kalshiCost(ask);
-    if (cost == null || !(p > 0) || !(ask > 0.02 && ask < 0.98)) return;
-    const ev = p / cost - 1;
-    if (ev >= V7_ALERT.minGap && ev <= V7_ALERT.maxGap) out.push({ ...b, ask, cost: Math.round(cost * 1000) / 1000, fair: Math.round(p * 1000) / 1000, edge: Math.round((p - cost) * 1000) / 1000, ev: Math.round(ev * 1000) / 1000, books: n });
-  };
-  if (F.ml && enough(F.ml.n, c.sharp)) for (const s of ["home", "away", "draw"]) if (F.ml[s] >= V7_ALERT.floor) push({ market: "ML", side: s, line: null }, F.ml[s], F.ml.n);
-  if (F.sp && enough(F.sp.n, c.sharp)) { const L = F.sp.line; push({ market: "SPR", side: "away", line: L }, 1 - F.sp.home, F.sp.n); push({ market: "SPR", side: "home", line: -L }, F.sp.home, F.sp.n); }
-  if (F.tot && enough(F.tot.n, c.sharp)) { push({ market: "TOT", side: "over", line: F.tot.line }, F.tot.over, F.tot.n); push({ market: "TOT", side: "under", line: F.tot.line }, 1 - F.tot.over, F.tot.n); }
-  return out;
-}
-
 // ─── Dec 13: watch the books ─────────────────────────────────────────────────────────────────────────────────────
 // The goal is beating the sportsbooks. A price alert is any bet whose best price at a fresh book beats the books' fair
 // price by 2%+: the same price gap a v7 pick is made from. Books only (Dec 14): Kalshi is for betting and tailing, never

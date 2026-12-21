@@ -37,13 +37,7 @@ check("candidates CBBW: moneyline fair unchanged (proportional)", Math.abs(fairO
 check("candidates NHL: total fair unchanged (proportional)", Math.abs(fairOf("NHL", "tot-over") - prop([-105, -115])[0]) < 1e-12);
 check("candidates NBA: moneyline fair is the power price", Math.abs(fairOf("NBA", "ml-away") - p2[1]) < 1e-12);
 
-// pickBar
 const bet = (o) => ({ market: "ML", fair: 0.30, ev: 0.05, ...o });
-check("bar: CBBW never gated", E.pickBar(bet({ fair: 0.1, ev: 0.001 }), "CBBW") === null && E.pickBar(bet({ fair: 0.1, ev: 0.001 }), "NHL") === null);
-check("bar: NBA longshot under 30% is gated", /Longshot/.test(E.pickBar(bet({ fair: 0.22 }), "NBA") || ""));
-check("bar: NBA EV under 2% is gated", /EV/.test(E.pickBar(bet({ ev: 0.015 }), "NBA") || ""));
-check("bar: NBA 30% side at 5% EV passes", E.pickBar(bet({}), "NBA") === null);
-check("bar: a spread is not held to the moneyline floor", E.pickBar({ market: "SPR", fair: 0.2, ev: 0.03 }, "CBB") === null);
 
 // learnFrom bench: the sim's side of totals loses 60% of 150 lines
 const games = {};

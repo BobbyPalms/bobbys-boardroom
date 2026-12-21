@@ -111,8 +111,6 @@ const rec = { tech: { sim: { p: { h: 0.3, a: 0.7 } }, elo: { p: { h: 0.32, a: 0.
 const vb = E.voteBet(rec, { ...shop }, "NBA");
 check("vote: Kalshi never votes (books only)", vb.votes.every(x => x.key !== "kal") && vb.n === 3, vb);
 check("vote: two of three over the price is a pass", vb.agree === 2 && vb.ok, vb);
-check("bar: a bet the techniques don't back is not a pick", /don't agree/.test(E.pickBar({ market: "ML", fair: 0.5, ev: 0.05, vote: { ok: false, agree: 1, n: 4 } }, "NBA") || ""));
-check("bar: CBBW and NHL ignore the vote", E.pickBar({ market: "ML", fair: 0.5, ev: 0.05, vote: { ok: false, agree: 0, n: 4 } }, "CBBW") === null);
 const pr = E.blendPrior("NBA");
 check("prior: books lead (Kalshi out), sim at its learned weight, Elo / Pythagorean / sharp vote only", pr.mkt === 1 && pr.kal === 0 && pr.sim > 0 && pr.sim < 0.2 && pr.elo === 0 && pr.pyth === 0 && pr.sharp === 0, pr);
 // techAnswers with Kalshi from the tracker's book
