@@ -28,11 +28,29 @@ const out = join(mkdtempSync(join(tmpdir(), "bblv-")), "engine.mjs"), mem = new 
 globalThis.localStorage = { getItem: k => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)), removeItem: k => mem.delete(k), key: () => null, length: 0 };
 await build({ entryPoints: [join(root, "src/boardroom.jsx")], bundle: true, platform: "node", format: "esm", outfile: out, jsx: "automatic", loader: { ".jsx": "jsx" }, define: { "process.env.NODE_ENV": '"production"', __BUILD__: '"test"' }, logLevel: "error" });
 const { engine: E, tracker: T } = await import(out);
-const src = readFileSync(join(root, "src/boardroom.jsx"), "utf8");
-check("trackLive measures against the books' live fair price, never Kalshi's ask", /const lv = liveBooksFor\(sport, row\.id\)/.test(src) && !/kalshiAsk\(kal, b\)/.test(src) && /src: "books"/.test(src));
-check("live practice tallies count the books-based edges only", /\.filter\(e => e\.src === "books"\)\.map\(e => \(\{ e, done: !!g\.result \}\)\)/.test(src));
-check("the board's edge line is books only", /const edgeLine = col =>/.test(src) && /vs books/.test(src));
-check("live books older than 12 minutes are not used", /LIVE_FRESH = 12 \* 60e3/.test(src));
+// the books' live prices: used while under 12 minutes old, not after (fake feed, hand-picked ages)
+const feed = (sport, ageMin) => { const at = new Date(Date.now() - ageMin * 60e3).toISOString(), b = (h, a) => ({ title: "b", at, u: at, ml: { home: h, away: a } });
+  globalThis.fetch = async () => new Response(JSON.stringify({ at, games: { "500": { at, books: { dk: b(-300, 250), fd: b(-290, 245), mgm: b(-310, 255) } } } }), { status: 200 }); return T.loadLiveOdds(sport); };
+await feed("LF1", 11); check("live books 11 minutes old are used", T.liveBooksFor("LF1", 500)?.n === 3, T.liveBooksFor("LF1", 500));
+await feed("LF2", 13); check("live books 13 minutes old are not used", T.liveBooksFor("LF2", 500) === null);
+check("a game with no live books gets none", T.liveBooksFor("LF1", 999) === null);
+
+// trackLive end to end: home up 30 at the half, books price the home side at -300/-290/-310. The edge is logged from the
+// books (best home price -290 at fd, fair about 0.72 by hand: 0.75 / (0.75 + 0.2857)), never from a Kalshi price.
+{ mem.clear();
+  const now = new Date().toISOString(), day = new Date(now).toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+  const tm = (abbr, name) => ({ abbr, name, gpg: 114, ga: 114, gp: 20, rec: "10-10" });
+  const g0 = { id: "500", date: now, state: "in", away: tm("AAA", "Away Hoops"), home: tm("BBB", "Home Hoops"), mkt: { homeML: -110, awayML: -110, awaySpread: 0.5, total: 228 } };
+  const key = `NBA|${day}|AAA@BBB`;
+  T.trackUpsert({ key, sport: "NBA", day, time: "7:00 PM", source: "slate", at: Date.now(), away: { abbr: "AAA" }, home: { abbr: "BBB" }, p: { h: 0.5, a: 0.5 }, mkt: {}, plays: [], pick: null });
+  await feed("NBA", 1);
+  const row = { id: "500", state: "in", period: 2, clock: 0, display: "Halftime", detail: "Halftime", away: { abbr: "AAA", score: "40" }, home: { abbr: "BBB", score: "70" } };
+  const n = T.trackLive({ live: [g0] }, "NBA", [row]);
+  const lp = T.trackLoad().games[key].livePrac || [], h = lp.find(e => e.key === "ml-home");
+  check("trackLive logs the live edge from the books: best live price, books source, no Kalshi fields", n >= 1 && h && h.src === "books" && h.odds === -290 && h.fair > 0.70 && h.fair < 0.75 && h.edge >= E.LIVE_EDGE && !("ask" in h) && lp.every(e => e.src === "books"), lp);
+  check("a second run does not log the same edge twice", T.trackLive({ live: [g0] }, "NBA", [row]) === 0 || T.trackLoad().games[key].livePrac.filter(e => e.key === "ml-home").length === 1);
+  const st = T.trackStats(T.trackLoad().games, "NBA");
+  check("live practice counts nothing until the game is graded", st.livePrac.n === 0 && st.livePrac.pending === lp.length, st.livePrac); }
 // v7Learn: a Kalshi-era live edge is kept on the record but not counted
 const games = {};
 for (let i = 0; i < 3; i++) games[`NBA|2026-12-1${i}|A@B${i}`] = { sport: "NBA", day: `2026-12-1${i}`, away: { abbr: "A" }, home: { abbr: `B${i}` }, result: { as: 1, hs: 2 }, plays: [], entries: [],

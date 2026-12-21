@@ -48,7 +48,7 @@ check("engine market: the fair (sharp) line and the best price at it", m.awaySpr
 T.BOOKS_SET("NFL", { "9": { at: new Date(Date.now() - 3 * 3600e3).toISOString(), books } });
 const ms = T.booksMarket("NFL", g);
 check("stale books (3 h old): ESPN's line kept, not used for the fair price", ms.booksStale === true && ms.awaySpread === 5.5 && !ms.fair, ms);
-check("live games keep the live path", T.booksMarket("NFL", { ...g, state: "in" }) === null);
+check("live and finished games keep their own path (no pre-game books market)", T.booksMarket("NFL", { ...g, state: "in" }) === null && T.booksMarket("NFL", { ...g, state: "post" }) === null);
 
 // ---- 2. closing line value ----
 const close = { sport: "NFL", mkt: { homeML: -220, awayML: 190, awaySpread: 3.5, total: 47, so: [-110, -110], to: [-110, -110], fair: { ml: [0.66, 0.34, 0], sp: [3.5, 0.5], tot: [47, 0.5], src: "pinnacle" } }, kal: { ml: { home: [0.64, 0.66], away: [0.33, 0.35] } } };

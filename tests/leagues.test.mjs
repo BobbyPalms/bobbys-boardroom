@@ -87,7 +87,7 @@ for (const sp of ["BASE", "HOOPS", "GRID", "PUCK", "AFL", "RUGBY", "RUGBYL", "LA
   const tot = res ? res.avgHome + res.avgAway : NaN;
   check(`${sp}: two even teams simulate, home side a modest favourite, total near the league level`, res && res.homeWin > 45 && res.homeWin < 75 && Math.abs(tot - 2 * L) < 0.35 * 2 * L, err || { h: res.homeWin, tot, L });
   const S = team("Strong", "STR", L * 1.25, L * 0.8), W = team("Weak", "WEA", L * 0.8, L * 1.25);
-  const big = E.runSimulations(S, W, sp, { away: W, home: S, league: { gpg: L }, matchInfo: {}, live: null }, 4000, { live: null });
+  const big = E.runSimulations(S, W, sp, { away: W, home: S, league: { gpg: L }, matchInfo: {}, live: null }, 20000, { live: null }); // 20k sims: BASE mean 71.4, SD 0.32 (measured, 200 runs), so 70 is 4.4 SD under
   check(`${sp}: a much stronger home side wins most of the time`, big.homeWin > 70, big.homeWin);
 }
 

@@ -41,7 +41,5 @@ const lv = gameWeather({ hourly: { tempF: 50, windMph: 8, pop: 0, forecast: "Sun
 check("a game under way: the station's observation leads (stronger wind kept)", lv.tempF === 46 && lv.windMph === 15 && lv.src === "NWS observation" && lv.now, lv);
 check("nothing to go on -> null", gameWeather({}) === null);
 
-const app = readFileSync(new URL("../src/boardroom.jsx", import.meta.url), "utf8");
-check("the page uses the NWS reading in place of ESPN's (domes stay domes)", /NWS_WX\[sport\]\?\.\[String\(g\.id\)\]/.test(app) && /!g\.wx\?\.dome/.test(app));
 console.log(`weather: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

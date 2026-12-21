@@ -191,12 +191,19 @@ mem.clear();
   try { await E.kalshiCall(rec, "GET", "portfolio/balance"); check("Kalshi: the next call is signed on Kalshi's clock straight away", seen.length === 1); } catch (e) { check("Kalshi: next call", false, e.message); }
   globalThis.fetch = realFetch; }
 
-// the slate uses v7 everywhere (static check of the wiring)
-const app = readFileSync(join(root, "src/boardroom.jsx"), "utf8");
-check("rankSlate prices every bet with v7 and picks by the gap", /Object\.assign\(b, v7Gap\(b, r, sport\)\)/.test(app) && /r\.practice = prac\[0\]/.test(app));
-check("the bottom ticker shows official picks and price gaps at the books, and taps put them on the slip", /function BetTicker\(/.test(app) && /<BetTicker\/>/.test(app) && /cartToggle\(it\.leg\)/.test(app) && /prefers-reduced-motion: reduce/.test(app) && /PRICE GAP/.test(app));
-check("the board no longer lights a model edge up as a bet; live edges read as practice", /hot = false;/.test(app) && /LIVE PRACTICE/.test(app));
-check("Kalshi never prices a bet: its price is only noted beside the book's", /r\.bets = r\.bets\.map\(b => noteKalshi\(b, r\.kal\)\);/.test(app) && !/shopKalshi/.test(app));
-check("the record keeps practice apart from the official pick", /\.\.\.\(r\.practice \? \{ practice: r\.practice\.key \} : \{\}\)/.test(app));
+// the slate: rankSlate prices every bet against the books and picks by the gap. Eight fresh books, seven at -110/-110 and
+// one (BetMGM) at +110/-130 on the home side. Hand work: home fair is about 0.495 (seven halves and one 0.457), so +110
+// is a gap of 0.495 x 2.1 - 1 = about +4%: under the 10% bad-listing bar, over the 2% bar, and no market is proven yet.
+{ T.setLearned("NBA", null); mem.clear();
+  const fresh = new Date().toISOString(), bk = (h, a, title = "b") => ({ title, at: fresh, u: fresh, ml: { home: h, away: a } });
+  const books = { dk: bk(-110, -110), fd: bk(-110, -110), cz: bk(-110, -110), br: bk(-110, -110), px: bk(-110, -110), es: bk(-110, -110), fn: bk(-110, -110), williamhill_us: bk(110, -130, "BetMGM") };
+  T.BOOKS_SET("NBA", { 77: { books, at: fresh } });
+  const tm = (abbr, name) => ({ abbr, name, gpg: 114, ga: 114, gp: 20, rec: "10-10" });
+  const slate = T.rankSlate([{ id: "77", date: new Date(Date.now() + 3600e3).toISOString(), state: "pre", away: tm("AAA", "Away Hoops"), home: tm("BBB", "Home Hoops"), mkt: { homeML: -110, awayML: -110, awaySpread: 0, total: 228 } }], "NBA");
+  const r = slate.rows[0], hm = r.bets.find(b => b.key === "ml-home");
+  check("rankSlate: the bet is priced at the best book and its gap read against the books' fair (about +4%)", hm && hm.odds === 110 && hm.book === "BetMGM" && hm.mev > 0.03 && hm.mev < 0.05 && hm.fairN === 8, hm && { odds: hm.odds, book: hm.book, mev: hm.mev, n: hm.fairN });
+  check("rankSlate: with no closing-line proof the gap is a practice pick, never the official one", r.status === "pass" && r.practice?.key === "ml-home" && slate.best === null && slate.counts.bet === 0, { status: r.status, practice: r.practice?.key });
+  check("rankSlate: Kalshi does not price the bet (no Kalshi venue or price on it)", hm.venue !== "kalshi" && !("kOdds" in hm), hm);
+  check("the record keeps the practice pick apart from the official pick", T.entryOf({ key: "k", sport: "NBA", day: "2099-01-01", pick: null, practice: r.practice.key, plays: [{ ...hm, key: "ml-home" }] })?.practice === true); }
 console.log(`v7: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
