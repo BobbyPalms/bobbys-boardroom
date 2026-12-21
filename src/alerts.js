@@ -1,9 +1,11 @@
-// PRICE ALERTS: the two fastest edges there are, checked every data run (about every 5 minutes).
-//  1. Stale prices: Kalshi's ask (fee included) below the sharp books' fair chance. The sharp books (Pinnacle first)
-//     react to news and money first; an exchange price that hasn't caught up is worth more than it costs.
-//  2. News before prices: a key player's injury status flips (ESPN's league injury reports) and Kalshi's price on that
-//     team's next game hasn't moved since. The edge lives in the minutes before the market reacts.
+// PRICE ALERTS, checked every data run (about every 5 minutes). Sportsbooks decide; Kalshi is shown, never used.
+//  1. Price gaps at the books (bookGaps): the best price at a fresh book beats the books' fair price by the v7 gap.
+//     (kalshiGaps / staleSides, Kalshi's ask below fair, are display only and feed no alert.)
+//  2. News before prices: a key player's injury status flips (ESPN's league injury reports) and the books' fair price
+//     for that team's next game hasn't moved since (newsBooks). The edge lives in the minutes before the market reacts.
 // Both are alerts, not picks: they say where the price is behind the information, and how far.
+import { V7_ALERT, enoughBooks, twoWayMarkets, proofOf } from "./v7.js";
+import { amToDec } from "./bets.js";
 
 const BAD = { out: 3, "injured reserve": 3, suspension: 3, "out for season": 3, doubtful: 2, questionable: 1, "day-to-day": 1, probable: 0, active: 0 };
 export const severity = s => { const k = String(s || "").toLowerCase().trim(); if (!k || k === "removed") return 0; for (const [w, v] of Object.entries(BAD)) if (k.includes(w)) return v; return 1; };
@@ -74,9 +76,9 @@ export function newsCheck(flip, row, side, now = Date.now(), min = 0.02) {
 // The old alert needed a sharp book (Pinnacle, Circa, CRIS) in the fair price, and the free books feed almost never has
 // one, so it never fired. Now it uses the engine's own v7 standard: a fair price from 6+ fresh books (or 4+ with Pinnacle
 // or Circa), and Kalshi's ask with its fee at least 2% under it in expected return, on a moneyline side the market gives
-// 30%+, or a spread or total at the fair line where Kalshi lists that exact line.
-export const V7_ALERT = { minGap: 0.02, maxGap: 0.10, floor: 0.30, minBooks: 6, minBooksSharp: 4, sharp: ["pinnacle", "circasports"] };
-const enough = (n, sharp) => n >= V7_ALERT.minBooks || (n >= V7_ALERT.minBooksSharp && (sharp || []).some(k => V7_ALERT.sharp.includes(k)));
+// 30%+, or a spread or total at the fair line where Kalshi lists that exact line. Display only: Kalshi decides no alert.
+export { V7_ALERT };   // the thresholds live in v7.js (kept here for older callers)
+const enough = enoughBooks;
 // Kalshi's ask for one bet ({market: ML|SPR|TOT, side, line}) from a game snapshot (same reading as the page's kalshiAsk)
 export function kalshiBetAsk(snap, b) {
   if (!snap) return null;
@@ -105,14 +107,13 @@ export function kalshiGaps(snap, c) {
 // The goal is beating the sportsbooks. A price alert is any bet whose best price at a fresh book beats the books' fair
 // price by 2%+: the same price gap a v7 pick is made from. Books only (Dec 14): Kalshi is for betting and tailing, never
 // a reason to bet. c = consensus() of the fresh books; snap is accepted and ignored (older callers pass it).
-const amDec = a => (a > 0 ? 1 + a / 100 : 1 + 100 / -a);
 export function bookGaps(c, snap = null, titles = {}) {
   const F = c?.fair, B = c?.best || {}; if (!F) return [];
   const out = [];
   const one = (b, p, n, best) => {
     if (!(p > 0)) return;
     const cands = [];
-    if (best?.price != null) cands.push({ venue: titles[best.book] || best.book, price: best.price, ev: p * amDec(best.price) - 1 });
+    if (best?.price != null) cands.push({ venue: titles[best.book] || best.book, price: best.price, ev: p * amToDec(best.price) - 1 });
     const top = cands.sort((x, y) => y.ev - x.ev)[0];
     // over 10% is a bad listing, not value (see odds.js saneBooks): never an alert
     if (top && top.ev >= V7_ALERT.minGap && top.ev <= V7_ALERT.maxGap) out.push({ ...b, venue: top.venue, price: top.price, ...(top.ask != null ? { ask: top.ask } : {}), fair: Math.round(p * 1000) / 1000, ev: Math.round(top.ev * 1000) / 1000, books: n });
@@ -120,7 +121,8 @@ export function bookGaps(c, snap = null, titles = {}) {
   if (F.ml && enough(F.ml.n, c.sharp)) for (const [s, k] of [["home", "homeML"], ["away", "awayML"], ["draw", "drawML"]]) if (F.ml[s] >= V7_ALERT.floor) one({ market: "ML", side: s, line: null }, F.ml[s], F.ml.n, B[k]);
   if (F.sp && enough(F.sp.n, c.sharp) && B.line === F.sp.line) { one({ market: "SPR", side: "away", line: F.sp.line }, 1 - F.sp.home, F.sp.n, B.awaySpread); one({ market: "SPR", side: "home", line: -F.sp.line }, F.sp.home, F.sp.n, B.homeSpread); }
   if (F.tot && enough(F.tot.n, c.sharp) && B.total === F.tot.line) { one({ market: "TOT", side: "over", line: F.tot.line }, F.tot.over, F.tot.n, B.over); one({ market: "TOT", side: "under", line: F.tot.line }, 1 - F.tot.over, F.tot.n, B.under); }
-  return out;
+  const two = twoWayMarkets(out, x => x.ev);   // both sides of one market over the gap: one price is stale, alert neither
+  return out.filter(x => !two.has(x.market));
 }
 
 // ─── news alerts, graded (Dec 13) ───────────────────────────────────────────────────────────────────────────────
@@ -128,7 +130,7 @@ export function bookGaps(c, snap = null, titles = {}) {
 // each news alert is now logged once and graded like a practice pick: did the BOOKS' fair price move the way the news
 // points (a key player out makes his team less likely to win), and what did betting the side the news favours, at the
 // best book price when the alert showed, do on the closing line and on the result. Off the ticker until it has proven
-// itself (50 graded, closing-line value >= 0).
+// itself (proofOf in v7.js: V7.clvMin graded, closing-line value >= 0, and its 95% lower bound above zero).
 // the books' fair chance for one side at a moment, from the odds file's history ([at, home, away, draw], oldest first)
 export function fairAt(hist, side, t) {
   const i = side === "home" ? 1 : side === "away" ? 2 : 3;
@@ -151,8 +153,8 @@ export function gradeNews(e, result, closeFair) {
   if (!result || e.price == null) return null;
   const { as, hs } = result, d = e.bet === "home" ? hs - as : as - hs;
   const res = d > 0 ? "W" : d < 0 ? "L" : e.sport === "Soccer" ? "L" : "P";
-  const u = res === "W" ? amDec(e.price) - 1 : res === "L" ? -1 : 0;
-  const clv = closeFair > 0 ? Math.round((closeFair * amDec(e.price) - 1) * 1000) / 1000 : null;
+  const u = res === "W" ? amToDec(e.price) - 1 : res === "L" ? -1 : 0;
+  const clv = closeFair > 0 ? Math.round((closeFair * amToDec(e.price) - 1) * 1000) / 1000 : null;
   return { res, u: Math.round(u * 100) / 100, clv };
 }
 export function newsStats(log) {
@@ -161,5 +163,5 @@ export function newsStats(log) {
   const moved = g.filter(e => e.closeFair != null && e.fairAt != null), way = moved.filter(e => (e.closeFair - e.fairAt) > 0.005);
   const part = f => { const x = g.filter(f), xw = x.filter(e => e.clv != null); return { n: x.length, units: Math.round(x.reduce((t, e) => t + (e.u || 0), 0) * 100) / 100, clv: xw.length ? Math.round(xw.reduce((t, e) => t + e.clv, 0) / xw.length * 1000) / 1000 : null }; };
   return { n: g.length, units: Math.round(g.reduce((t, e) => t + (e.u || 0), 0) * 100) / 100, clv: mean == null ? null : Math.round(mean * 1000) / 1000,
-    movedWay: moved.length ? Math.round(way.length / moved.length * 100) : null, unmoved: part(e => e.unmoved), moved: part(e => !e.unmoved), proven: g.length >= 50 && mean != null && mean >= 0 };
+    movedWay: moved.length ? Math.round(way.length / moved.length * 100) : null, unmoved: part(e => e.unmoved), moved: part(e => !e.unmoved), proven: proofOf(w).proven };
 }

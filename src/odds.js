@@ -11,6 +11,7 @@
 // the truth fastest; the retail books (DraftKings, FanDuel, BetMGM...) are the prices to bet into. The fair line is the
 // sharpest book's line. The price to bet at is the best one on offer among books whose price is fresh.
 
+import { V7, bookFreshMs } from "./v7.js";
 export const ODDS_API = "https://api.the-odds-api.com/v4";
 export const ODDS_KEYS = {
   NFL: ["americanfootball_nfl"], CFB: ["americanfootball_ncaaf"], NBA: ["basketball_nba"], WNBA: ["basketball_wnba"],
@@ -350,7 +351,7 @@ export const oddsKeyFor = (sport, league) => (sport === "Soccer" ? SOCCER_ODDS_K
 // spreads and totals cost a credit each, so they're only pulled when that market has a gap too (pushes ignored here).
 // minBooks 4: a gap against 4 or 5 books (BeSoccer's leagues) is worth a Pinnacle pull, because Pinnacle is what can
 // make it a v7 price (4+ books with a sharp one count, see v7Fair)
-export function gapMarketsSoon(g, { now = Date.now(), within = 75 * 60e3, maxAge = 45 * 60e3, minGap = 0.02, floor = 0.30, minBooks = 4 } = {}) {
+export function gapMarketsSoon(g, { now = Date.now(), within = 75 * 60e3, maxAge = bookFreshMs(), minGap = V7.minGap, floor = V7.mlFloor, minBooks = V7.minBooksSharp } = {}) {
   const t = Date.parse(g?.t || ""); if (!(t > now && t - now <= within)) return [];
   const fb = freshBooks(g.books, maxAge, now); if (Object.keys(fb).length < minBooks) return [];
   const c = consensus(fb, { now, maxAge }), F = c?.fair || {}, B = c?.best || {}, out = [];

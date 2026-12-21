@@ -54,6 +54,8 @@ globalThis.fetch = async url => {
 const run = () => spawnSync(process.execPath, ["--import", mock, join(dir, "scripts/track.mjs")], { cwd: dir, encoding: "utf8", timeout: 240000 });
 const load = () => { const g = {}; const D = join(dir, "data/track"); if (existsSync(D)) for (const sp of readdirSync(D)) for (const f of readdirSync(join(D, sp))) Object.assign(g, JSON.parse(readFileSync(join(D, sp, f), "utf8")).games); return g; };
 
+mkdirSync(join(dir, "data"), { recursive: true });
+writeFileSync(join(dir, "data/settings.json"), "{ not json");        // an unreadable settings file means the defaults, never a crash
 const r1 = run();
 check("run 1 succeeds", r1.status === 0, (r1.stderr || r1.stdout || "").slice(-600));
 let g = load();

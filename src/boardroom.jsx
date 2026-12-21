@@ -16,6 +16,7 @@ import { snapGame, kalshiProbs, impliedMargin, impliedLine } from "./kalshilog.j
 import { MU_FAMILY, matchupReport, teamCell } from "./matchups.js";
 import { WEATHER_SPORTS } from "./weather.js";
 import { practiceRow, practiceNow } from "./practice.js";
+import { V7, applySettings, bookFreshMs, gapOf, isSuspect, dupsOf, opposesLogged, twoWayMarkets, proofEntries, proofOf, provenOf, enoughBooks as enoughSharp } from "./v7.js";
 import { ODDS_KEYS, consensus as booksConsensus, freshBooks, liveQuote } from "./odds.js";
 import { depthUrl, parseDepth, buildRoster, rosterPower, lineGrade, DEPTH_SPORTS, ROSTER_FAM } from "./roster.js";
 import { ROUTES, scoreboardUrl, standingsUrl, summaryUrl, parseStandings, leagueAvg, parseScoreboard, parseSummary, injuryNote, finalsFrom, espnSeason, ymd, etDayLabel, makeBoards, pool, sportsDay, sportsDayISO, fieldBoard, leagueName, seasonStartYear, FIELD_SPORTS } from "./routes.js";
@@ -1492,7 +1493,7 @@ const SPREAD_SD = Object.fromEntries(Object.entries(LEAGUE).map(([sp, P]) => {
 }));
 
 
-// ─── TENNIS + MMA: Elo from every match / fight on record (no odds on these routes: model picks) ──────────
+// ─── TENNIS + MMA: Elo from every match / fight on record (tennis is priced off the books, see tennisV7; MMA has no odds on its route: model picks) ──────────
 async function loadRatings(sport) {
   const F = await dataFile(`ratings/${sport}.json`), R = {};
   for (const [id, [name, r, nm, last]] of Object.entries(F?.players || {})) R[id] = { name, r, n: nm, last };
@@ -1921,34 +1922,32 @@ function pickBar(b, sport) {
 //  • Underdogs longer than +250 lost 178 of the 267 units; the model said 14%, the market 12.5%, they won 9.2%. The
 //    v5 floor never reached the v4 sports (CBB/CBBW/NHL): 16 such picks since Nov 28, 0 wins, -16 units.
 //  • Closing-line value was negative in all seven priced sports (298 bets, about -3.4%, 25% beat the close).
-// So a v7 pick is a PRICE GAP: the best price on offer (a book, or Kalshi with its fee) beats the fair price of at least
+// So a v7 pick is a PRICE GAP: the best price at any book beats the fair price of at least
 // V7.minBooks fresh books by V7.minGap, on a moneyline side the market gives 30%+, with the model (recalibrated on the
 // graded log, see calP) not against it. A market turns official only once its v7 entries have proven themselves on the
-// closing line (V7.clvMin bets, mean CLV >= 0); until then the same bet is a PRACTICE pick: logged with its entry, graded
+// closing line (V7.clvMin bets, mean CLV >= 0 and its 95% lower bound above zero, see v7.js proofOf); until then the same bet is a PRACTICE pick: logged with its entry, graded
 // and scored on the close, but not an official pick. Every sport runs v7 (the v4/v5/v6 pricing stays as it was).
-// The aim is beating the sportsbooks: the fair price is the books', and the pick is the best price at any book (or Kalshi,
-// one more place to bet and where friends watch and tail; it is never required).
-const V7 = { mlFloor: 0.30, minGap: 0.02, maxGap: 0.10, minBooks: 6, minBooksSharp: 4, modelTol: 0.02, clvMin: 50, stakeCap: 1 };
+// The aim is beating the sportsbooks: the fair price is the books', and the pick is the best price at any book. Kalshi's
+// price for the same bet is attached for display only (where friends watch and tail); it never makes or changes a pick.
+// (the thresholds, V7, live in v7.js: one place, changeable from the hub through data/settings.json)
 // Dec 13: a price gap over 10% isn't value, it's a bad listing (a book with the sides backward, a stale or in-play price):
 // it's never a pick, and the entries logged at one before the bad-listing check (odds.js saneBooks) are left out of the
 // closing-line proof. Decided from the gap at the time of the bet, never from how it closed.
-const v7Suspect = e => e && e.v === 7 && Number.isFinite(e.ev) && e.ev > V7.maxGap;
+const v7Suspect = isSuspect;
 // Dec 16: both sides of one market priced 2%+ over the books' fair at the same moment can't both be real: one price is
 // stale (together they'd win whatever happens). Neither side is a pick or a practice pick until it clears.
 function twoWayBar(bets) {
-  const by = {};
-  for (const b of bets) if (b.mev >= V7.minGap && b.mev <= V7.maxGap) (by[b.market] = by[b.market] || new Set()).add(b.side);
-  for (const b of bets) if (by[b.market]?.size > 1 && b.mev >= V7.minGap) { b.bar = `Both sides of this ${b.market === "ML" ? "moneyline" : b.market === "SPR" ? "spread" : "total"} beat the books' fair price at once, so one of the prices is stale: not a bet until it clears`; b.practice = false; b.twoWay = true; }
+  const two = twoWayMarkets(bets);
+  for (const b of bets) if (two.has(b.market) && b.mev >= V7.minGap) { b.bar = `Both sides of this ${b.market === "ML" ? "moneyline" : b.market === "SPR" ? "spread" : "total"} beat the books' fair price at once, so one of the prices is stale: not a bet until it clears`; b.practice = false; b.twoWay = true; }
   return bets;
 }
 // Dec 16: the later of two v7 entries on opposite sides of one market of one game (logged before the one-side rule):
 // one of the two prices was stale, and the later one is the one the rule now never logs. Left out of the proof. A bad
 // listing (v7Suspect) never counted, so it doesn't block the other side.
-const v7Dups = entries => { const first = {}, out = new Set(); for (const e of [...(entries || [])].filter(e => e.v === 7 && !v7Suspect(e)).sort((a, b) => (a.at || 0) - (b.at || 0))) { if (first[e.market] == null) first[e.market] = e.side; else if (first[e.market] !== e.side) out.add(e); } return out; };
+const v7Dups = dupsOf;
 // a fair price stands on 6+ fresh books, or on 4+ when Pinnacle or Circa (a sharp book) is one of them (Dec 13: soccer's
 // other leagues have only BeSoccer's five US books, and Pinnacle is pulled for them right before a gap is bet)
-const V7_SHARP = new Set(["pinnacle", "circasports"]);
-const enoughBooks = (n, m) => n >= V7.minBooks || (n >= V7.minBooksSharp && (m?.sharpBooks || []).some(k => V7_SHARP.has(k)));
+const enoughBooks = (n, m) => enoughSharp(n, m?.sharpBooks);
 const MK_NAME = { ML: "Moneylines", SPR: "Spreads", TOT: "Totals" };
 // recalibrated model chance (Platt scaling per sport and market, learned from graded plays; identity until 200 of them)
 const calP = (sport, market, p) => { const c = LEARNED[sport]?.cal?.[market]; if (!c || !(p > 0 && p < 1)) return p; const z = c.a + c.b * Math.log(p / (1 - p)); return 1 / (1 + Math.exp(-z)); };
@@ -1992,18 +1991,17 @@ function pickBarV7(b, sport) {
   if (b.modelP < b.fair - V7.modelTol) return hard(`The model (recalibrated) gives ${(b.modelP * 100).toFixed(0)}% against a ${(b.fair * 100).toFixed(0)}% fair price: it's against this side`);
   if (LEARNED[sport]?.bench?.includes(b.market)) return hard(`${MK_NAME[b.market]} are benched for this sport: the sim's side has been losing there`);
   const c = LEARNED[sport]?.clv7?.[b.market];
-  if (!(c && c.n >= V7.clvMin && c.mean >= 0)) return { why: `Practice pick: ${MK_NAME[b.market].toLowerCase()} here turn official after ${V7.clvMin} v7 bets beat the closing line on average (${c?.n ? `${c.n} so far, ${(c.mean * 100).toFixed(1)}%` : "none yet"})`, practice: true };
+  if (!provenOf(c)) return { why: `Practice pick: ${MK_NAME[b.market].toLowerCase()} here turn official after ${V7.clvMin} v7 bets beat the closing line on average, with the 95% lower bound above zero (${c?.n ? `${c.n} so far, ${(c.mean * 100).toFixed(1)}%` : "none yet"})`, practice: true };
   // Dec 13: the goal is to beat the books, so the pick is the best price at any book (Kalshi is one more place to bet,
   // and where friends watch and tail): no Kalshi requirement. The pick names the book with the price.
   return null;
 }
 
 // ─── Engine v6: the blender (src/blender.js) ─────────────────────────────────────────────────────────────
-// Every game gets each technique's own answer (books, Kalshi, the 10K sim, Elo, Pythagorean, sharp money), pooled with
+// Every game gets each technique's own answer (books, the 10K sim, Elo, Pythagorean, sharp money), pooled with
 // per-sport weights learned from graded games (the books lead until another technique beats them on new games). The
-// moneyline is priced off the pooled number; every bet is also priced at Kalshi's ask (fee included) and taken there when
-// it pays more, since that is where the bet goes; and the techniques vote: a pick needs most of them to rate it above
-// the price paid. Women's college hoops and the NHL show and log the blender but keep their v4 picks.
+// moneyline is priced off the pooled number; since Dec 14 every bet is priced at the best book (Kalshi's ask, fee in, is
+// attached for display only); and the techniques vote: a pick needs most of them to rate it above the price paid. Women's college hoops and the NHL show and log the blender but keep their v4 picks.
 let KALSHI_NOW = {}, KALSHI_BOOK = null;
 const setKalshiBook = b => { KALSHI_BOOK = b || null; };
 // game-time weather from the National Weather Service (data/weather/<SPORT>.json, by ESPN event id; built by the data
@@ -2046,18 +2044,17 @@ async function loadOdds(sport) {
 // and "shopping" it would invent value. Fresh: the fair chance comes from the sharp-weighted books, the line from the
 // sharpest book, and the price to bet at is the best one on offer (Kalshi's price is shown beside it, never used: noteKalshi).
 // Not fresh: the panel still shows the books (marked with their time) and the engine keeps ESPN's line.
-const BOOK_FRESH = 45 * 60e3;
 function booksMarket(sport, g) {
   const b = g?.id ? BOOKS[sport]?.[String(g.id)] : null, e = g?.mkt || {};
   if (!b?.books || g.state === "in" || g.state === "post") return null;
-  const all = booksConsensus(b.books, { maxAge: BOOK_FRESH });
+  const all = booksConsensus(b.books, { maxAge: bookFreshMs() });
   if (!all) return null;
   // v7: the fair price and the best price come from fresh books only (a stale Pinnacle line would otherwise lead the fair)
   // Dec 16: trusted prices only (odds.js priceTrust): a book that hasn't moved while the market did, or a smaller book's
   // line off the market that no major book confirms, is passed over for the next best price
-  const fb = freshBooks(b.books, BOOK_FRESH), c = Object.keys(fb).length ? booksConsensus(fb, { maxAge: BOOK_FRESH, trust: true, hist: b.hist || null }) : null;
+  const fb = freshBooks(b.books, bookFreshMs()), c = Object.keys(fb).length ? booksConsensus(fb, { maxAge: bookFreshMs(), trust: true, hist: b.hist || null }) : null;
   const show = { books: b.books, best: (c || all).best, nBooks: all.n, nFresh: c ? c.n : 0, booksAt: b.at || null, sharpBooks: (c || all).sharp, fairDisplay: (c || all).fair || null, cons: c || all, skipped: c?.skipped || null };
-  if (!c || !(Date.now() - Date.parse(b.at || 0) <= BOOK_FRESH)) return { ...e, ...show, booksStale: true };
+  if (!c || !(Date.now() - Date.parse(b.at || 0) <= bookFreshMs())) return { ...e, ...show, booksStale: true };
   const B = c.best || {}, F = c.fair || {}, px = (x, d) => x?.price ?? d;
   const same = (x, y) => x != null && y != null && Math.abs(x - y) < 0.01, o = b.open || {};
   const spL = B.line ?? c.awaySpread ?? e.awaySpread, toL = B.total ?? c.total ?? e.total;
@@ -2131,9 +2128,9 @@ function noteKalshi(b, snap) {
   const ask = kalshiAsk(snap, b), o = kalshiOdds(ask);
   return ask != null ? { ...b, kAsk: ask, kOdds: o } : b;
 }
-// the vote on one bet: each technique says whether it rates the bet above the price paid (Kalshi sits out when the bet is
-// bought from it). Moneylines: every technique; spreads (point sports): the sim, Elo's margin, Kalshi's ladder, sharp
-// money; totals: the sim and Kalshi.
+// the vote on one bet: each technique says whether it rates the bet above the price paid. Moneylines: every technique in
+// VOTERS (sim, Elo, Pythagorean, sharp money); spreads (point sports): the sim, Elo's margin and sharp money; totals: the
+// sim. Kalshi does not vote (the "kal" and venue checks are for entries logged before Dec 14).
 function voteBet(rec, b, sport) {
   const be = b.be, ans = rec.tech || {}, votes = [];
   const add = (key, p) => { if (p != null && Number.isFinite(p)) votes.push({ key, p, agree: p > be + 0.005, against: p < be - 0.005 }); };
@@ -2360,7 +2357,6 @@ function rankSlate(rawGames, sport) {
 // the game still to play, on top of the current score, overtime settled the sport's own way. The board compares the
 // result with Kalshi's live price; a live edge needs 5 points (pre-game: 3), because the score and clock are all the
 // model knows (no injuries, fouls, momentum or who has the ball).
-const LIVE_EDGE = 5;
 function liveBase(games, sport) {
   const P = LEAGUE[sport], out = [];
   if (!P || P.fam === "indiv" || P.fam === "field") return out;
@@ -2402,7 +2398,7 @@ function livePrice(base, row, sport, ctx = {}) {
   if (box && BASKET_MIN[sport]) for (const side of ["away", "home"]) if (box.trouble[side].length) bump(side, -0.5 * box.trouble[side].length, `foul trouble ${box.trouble[side].join(", ")}`);
   const px = priceGame({ L: base.L, muH, muA, otP: base.otP, live: lv }, sport, 1);
   const pH = px.ml.pH, pA = px.ml.pA;
-  const mk = (key, market, side, p, line = null) => ({ key, market, side, line, wc: p, live: true, minEdge: LIVE_EDGE });
+  const mk = (key, market, side, p, line = null) => ({ key, market, side, line, wc: p, live: true, minEdge: V7.liveEdge });
   const bets = [mk("ml-home", "ML", "home", pH), mk("ml-away", "ML", "away", pA), ...(px.ml.pD != null ? [mk("ml-draw", "ML", "draw", px.ml.pD)] : [])];
   const mkt = {};
   // spreads and totals at the books' live lines (Dec 14: the live books, never Kalshi's ladder); each bet carries the
@@ -2520,7 +2516,7 @@ function startedET(g) {
 // seen carry over. Closing line value compares each entry with the close (trackGrade).
 function entryOf(rec) {
   const k = rec.pick || rec.practice, pk = k ? (rec.plays || []).find(p => p.key === k) : null;
-  return pk && pk.odds != null ? { v: 7, ...(rec.pick ? {} : { practice: true }), key: pk.key, market: pk.market, side: pk.side, line: pk.line ?? null, odds: pk.odds, ev: r3(pk.ev), edge: pk.edge != null ? Math.round(pk.edge * 10) / 10 : null, stake: pk.stake ?? null, ...(pk.venue ? { venue: pk.venue } : {}), ...(pk.book ? { book: pk.book } : {}), at: Date.now() } : null;
+  return pk && pk.odds != null ? { v: 7, ...(rec.pick ? {} : { practice: true }), key: pk.key, market: pk.market, side: pk.side, line: pk.line ?? null, odds: pk.odds, ev: r3(pk.ev), ...(pk.mev != null ? { mev: r3(pk.mev) } : {}), edge: pk.edge != null ? Math.round(pk.edge * 10) / 10 : null, stake: pk.stake ?? null, ...(pk.venue ? { venue: pk.venue } : {}), ...(pk.book ? { book: pk.book } : {}), at: Date.now() } : null;
 }
 function trackUpsert(rec) {
   const st = trackLoad(), old = st.games[rec.key];
@@ -2529,7 +2525,7 @@ function trackUpsert(rec) {
   const entries = [...(old?.entries || [])], e = entryOf(rec);
   // Dec 16: one side per market per game. A v7 bet on the other side of a market already logged would need both prices
   // above the books' fair at once, which only a stale price gives (Longwood +195 Parx, Elon -155 bet365: 94.7%)
-  if (e && !entries.some(x => x.key === e.key) && !(e.v === 7 && entries.some(x => x.v === 7 && !v7Suspect(x) && x.market === e.market && x.side !== e.side))) entries.push(e);
+  if (e && !entries.some(x => x.key === e.key) && !opposesLogged(entries, e)) entries.push(e);
   if (entries.length) rec.entries = entries;
   rec.first = old?.first || (rec.mkt ? { at: rec.at, mkt: rec.mkt } : undefined);
   if (!rec.first) delete rec.first;
@@ -2658,7 +2654,7 @@ function trackGrade(key, as, hs) {
 }
 // v7: live practice. Each run, every game in progress is re-priced from the score and clock (livePrice) and compared with
 // the books' live fair price (Dec 14: the books' in-game prices from Action Network, never Kalshi). The first time a side
-// shows a live model edge of LIVE_EDGE+ points over the books' live fair it is logged on the game's record (livePrac,
+// shows a live model edge of V7.liveEdge+ points over the books' live fair it is logged on the game's record (livePrac,
 // src "books") at the best live book price, and graded on the final with the rest. Practice only: never a pick. The
 // live prices are up to one run (~5 min) old, so these are a test of the in-game model, not prices you could still get.
 function trackLive(data, sport, rows) {
@@ -2678,7 +2674,7 @@ function trackLive(data, sport, rows) {
     for (const b of lp.bets) {
       if (have.has(b.key) || b.bookFair == null || b.bookOdds == null) continue;
       const edge = (b.wc - b.bookFair) * 100, gap = b.bookFair * decOdds(b.bookOdds) - 1;
-      if (edge < LIVE_EDGE || gap > V7.maxGap) continue;                     // 10%+ over the books' own fair = a bad listing
+      if (edge < V7.liveEdge || gap > V7.maxGap) continue;                     // 10%+ over the books' own fair = a bad listing
       (g.livePrac = g.livePrac || []).push({ at: Date.now(), key: b.key, market: b.market, side: b.side, line: b.line ?? null, wc: r3(b.wc), fair: r3(b.bookFair), odds: b.bookOdds, book: b.book || null, books: b.bookN || null, edge: +edge.toFixed(1),
         clock: row.display || "", period: row.period ?? null, score: [Number(row.away?.score), Number(row.home?.score)], src: "books" });
       n++;
@@ -2720,7 +2716,7 @@ function trackStats(games, sport) {
   const B = [[0.5, 0.55], [0.55, 0.6], [0.6, 0.65], [0.65, 1.01]];
   out.clv = clvStats(done);
   out.kelly = kellyUnits(done);
-  // v7: live practice bets (a live model edge of LIVE_EDGE+ over Kalshi's ask), graded at Kalshi's price with the fee
+  // v7: live practice edges (a live model edge of V7.liveEdge+ over the books' live fair; the ones before Dec 14 were measured against Kalshi), graded on the final
   const lp = done.flatMap(g => (g.livePrac || []).filter(e => e.res));
   out.livePrac = { n: lp.length, w: lp.filter(e => e.res === "W").length, l: lp.filter(e => e.res === "L").length, units: +lp.reduce((t, e) => t + (e.u || 0), 0).toFixed(2), pending: gs.filter(g => !g.result).reduce((t, g) => t + (g.livePrac || []).length, 0) };
   out.calib = B.map(([lo, hi]) => { const ps = ev.filter(p => p.wc >= lo && p.wc < hi && p.res !== "P"); return { lo, hi, n: ps.length, pred: ps.length ? ps.reduce((a, p) => a + p.wc, 0) / ps.length : null, act: ps.length ? ps.filter(p => p.res === "W").length / ps.length : null }; });
@@ -2763,8 +2759,10 @@ function v7Learn(games, sport) {
   const doneG = Object.values(games).filter(g => g.sport === sport && g.result);
   const cal = {};
   for (const mk of ["ML", "SPR", "TOT"]) { const xs = doneG.flatMap(g => (g.plays || []).filter(p => p.market === mk && p.odds != null && p.wc > 0 && p.wc < 1 && (p.res === "W" || p.res === "L")).map(p => [p.wc, p.res === "W" ? 1 : 0])); const c = fitPlatt(xs); if (c) cal[mk] = c; }
-  const c7 = clvStats(doneG.map(g => { const d = v7Dups(g.entries); return { ...g, entries: (g.entries || []).filter(e => e.v === 7 && !v7Suspect(e) && !d.has(e)) }; }));
-  const clv7 = Object.fromEntries(["all", "ML", "SPR", "TOT"].map(k => [k, c7[k].n ? { n: c7[k].n, mean: +c7[k].mean.toFixed(4), se: +c7[k].se.toFixed(4), beat: +c7[k].beat.toFixed(3) } : { n: 0 }]));
+  // (v7.js proofEntries: no bad listings, no later side of a market, no Kalshi prices; proofOf: the 95% lower bound)
+  const pe = doneG.flatMap(g => proofEntries(g.entries).filter(e => Number.isFinite(e.clv)).map(e => ({ ...e, sport: g.sport, day: g.day })));
+  const c7 = clvStats(doneG.map(g => ({ ...g, entries: proofEntries(g.entries) })));
+  const clv7 = Object.fromEntries(["all", "ML", "SPR", "TOT"].map(k => { if (!c7[k].n) return [k, { n: 0 }]; const p = proofOf(k === "all" ? pe : pe.filter(e => e.market === k)); return [k, { n: c7[k].n, mean: +c7[k].mean.toFixed(4), se: +c7[k].se.toFixed(4), beat: +c7[k].beat.toFixed(3), sd: p.sd == null ? null : +p.sd.toFixed(4), lo95: p.lo95 == null ? null : +p.lo95.toFixed(4), proven: p.proven }]; }));
   // live practice counts the books-based edges only (Dec 14); the earlier ones were measured against Kalshi and stay on
   // the records, uncounted
   const lpAll = Object.values(games).filter(g => g.sport === sport).flatMap(g => (g.livePrac || []).filter(e => e.src === "books").map(e => ({ e, done: !!g.result })));
@@ -2865,7 +2863,8 @@ let LEARNED = {};
 const learnedFor = sport => { const x = LEARNED[sport]; return x && !x.inactive && (x.s !== 1 || x.h !== 0 || (x.teams && Object.keys(x.teams).length)) ? x : null; };   // scoring/home edge only; the blend weight is read by blendW
 // The page reads what the background tracker (GitHub data job) has learned from every graded game.
 async function loadLearned() {
-  const j = await dataFile("learned.json");
+  const [j, cfg] = await Promise.all([dataFile("learned.json"), dataFile("settings.json")]);   // settings.json may not exist: the defaults stand
+  if (cfg && typeof cfg === "object") applySettings(cfg);
   if (j && j.sports && typeof j.sports === "object") LEARNED = j.sports;
   return LEARNED;
 }
@@ -2901,8 +2900,8 @@ async function fetchFinals(sport, games) {
   return n;
 }
 // The background tracker (scripts/track.mjs, run by the GitHub data job) drives these. The page never logs or grades.
-export const engine = { twoWayBar, v7Dups, tennisV7, v7Suspect, noteKalshi, kalshiCall, matchOutsideLeg, algoCallV7, callLines, V7, pickBarV7, v7Gap, v7Fair, calP, fitPlatt, gradeV7, runSimulations, priceGame, liveState, LEAGUE, learnFrom, buildPlan, fetchMatchup, driverLine, poolSide, powerLeague, RESULTS, _powerFits, startBlend, makeBet, reportCard, candidates, pickBar, fairPrices, V5, V4_KEEP, techAnswers, voteBet, kalshiAsk, kalshiOdds, blendPrior, blendWeights, setKalshiBook, eloFor, RESULTS_: () => RESULTS, livePrice, liveBase, LIVE_EDGE, kalshi401 };   // for the tests
-export const tracker = { loadLiveOdds, liveBooksFor, trackLive, regradeDraws, clvOf, closeChance, clvStats, kellyUnits, entryOf, snapRecord, booksMarket, KELLY, CLV_MIN, pickBar, candidates, makeBet, setLearned: (sp, x) => { LEARNED[sp] = x; }, BOOKS_SET: (sp, g) => { BOOKS[sp] = g; }, fetchSlate, rankSlate, trackSlate, fetchIndiv, trackIndiv, fetchFinals, trackLoad, trackSave, refreshLearned, trackStats, startedET, isIndiv, isField, SPORT_KEYS, TRACK_LS,
+export const engine = { twoWayBar, v7Dups, tennisV7, v7Suspect, noteKalshi, kalshiCall, matchOutsideLeg, algoCallV7, callLines, V7, pickBarV7, v7Gap, v7Fair, calP, fitPlatt, gradeV7, runSimulations, priceGame, liveState, LEAGUE, learnFrom, buildPlan, fetchMatchup, driverLine, poolSide, powerLeague, RESULTS, _powerFits, startBlend, makeBet, reportCard, candidates, pickBar, fairPrices, V5, V4_KEEP, techAnswers, voteBet, kalshiAsk, kalshiOdds, blendPrior, blendWeights, setKalshiBook, eloFor, RESULTS_: () => RESULTS, livePrice, liveBase, get LIVE_EDGE() { return V7.liveEdge; }, kalshi401 };   // for the tests
+export const tracker = { applySettings, loadLiveOdds, liveBooksFor, trackLive, regradeDraws, clvOf, closeChance, clvStats, kellyUnits, entryOf, snapRecord, booksMarket, KELLY, CLV_MIN, pickBar, candidates, makeBet, setLearned: (sp, x) => { LEARNED[sp] = x; }, BOOKS_SET: (sp, g) => { BOOKS[sp] = g; }, fetchSlate, rankSlate, trackSlate, fetchIndiv, trackIndiv, fetchFinals, trackLoad, trackSave, refreshLearned, trackStats, startedET, isIndiv, isField, SPORT_KEYS, TRACK_LS,
   reconstructCall, trackKey, trackUpsert, trackGrade, board, leaguesOn, indivFinal, etISO, LEAGUE, setKalshiBook };
 // <<< SLATE ENGINE
 
@@ -3400,8 +3399,8 @@ const edgeLine = col => {
     const lv = sides.filter(s => s.bet.bookFair != null).map(s => ({ s, v: Math.round((s.bet.wc - s.bet.bookFair) * 100) })).sort((x, y) => y.v - x.v)[0];
     if (!lv) { const b = sides.map(s => s.bet).sort((x, y) => y.wc - x.wc)[0]; return { t: `live algo ${Math.round(b.wc * 100)}% · no live book price`, c: T.faint }; }
     const b = lv.s.bet;
-    return lv.v >= LIVE_EDGE ? { t: `LIVE PRACTICE · ${lv.s.label} · live algo ${Math.round(b.wc * 100)}% vs books ${Math.round(b.bookFair * 100)}% (+${lv.v}) · ${fmtOdds(b.bookOdds)}${b.book ? ` ${b.book}` : ""} (not a bet)`, c: NEON.teal }
-      : { t: `live algo ${Math.round(b.wc * 100)}% vs books ${Math.round(b.bookFair * 100)}% · no edge (live needs +${LIVE_EDGE})`, c: T.faint };
+    return lv.v >= V7.liveEdge ? { t: `LIVE PRACTICE · ${lv.s.label} · live algo ${Math.round(b.wc * 100)}% vs books ${Math.round(b.bookFair * 100)}% (+${lv.v}) · ${fmtOdds(b.bookOdds)}${b.book ? ` ${b.book}` : ""} (not a bet)`, c: NEON.teal }
+      : { t: `live algo ${Math.round(b.wc * 100)}% vs books ${Math.round(b.bookFair * 100)}% · no edge (live needs +${V7.liveEdge})`, c: T.faint };
   }
   const g = sides.filter(s => s.bet.mev != null).sort((x, y) => y.bet.mev - x.bet.mev)[0];
   if (!g) { const b = sides.map(s => s.bet).sort((x, y) => (y.edge ?? 0) - (x.edge ?? 0))[0]; return { t: `sim ${Math.round(b.wc * 100)}% · no fresh book price`, c: T.faint }; }
@@ -3982,7 +3981,7 @@ function SetupScreen({sport,league=null,onPickSport,layout="classic",setLayout,o
     {slateErr&&<div style={{marginTop:10,padding:"10px 12px",border:"1px solid #FF335566",background:"rgba(255,51,85,.08)",fontSize:12,color:"#FF8095"}}>{slateErr}</div>}
   </>;
   const slatePanel=<Panel title="TODAY'S SLATE" right={lbl}>
-      <div style={{fontSize:12,color:T.dim,lineHeight:1.7}}>{indiv?`${sport==="Tennis"?"Every tennis match today and tomorrow":"Every fight on the next UFC card"}, ranked by how sure the ratings are. Model picks: these routes post no odds.`:`Scan every ${lbl} game on the board and rank them best to worst bet. Every pick comes from the sim.`}</div>
+      <div style={{fontSize:12,color:T.dim,lineHeight:1.7}}>{indiv?(sport==="Tennis"?"Every tennis match today and tomorrow, ranked by how sure the ratings are. Priced off the books like every v7 pick: a pick needs a price gap over the books' fair price, and stays practice until the market has proven itself.":"Every fight on the next UFC card, ranked by how sure the ratings are. Model picks: ESPN's UFC route posts no odds and no books are pulled for MMA, so these are the ratings' call, not price gaps."):`Scan every ${lbl} game on the board and rank them best to worst bet. Picks come from price gaps at the books, checked against the sim.`}</div>
       <div style={{display:"flex",gap:8,marginTop:12,flexWrap:"wrap"}}>
         {[["▤ SLATE",onSlate],["★ BEST OF SLATE",onBest]].map(([t,fn])=><button key={t} onClick={()=>fn&&fn()} disabled={slateOff} style={{flex:"1 1 150px",padding:"13px 10px",border:`1px solid ${T.chrome}`,background:"rgba(143,0,255,0.22)",color:"#fff",fontFamily:F.d,fontSize:12,letterSpacing:2,cursor:slateOff?"not-allowed":"pointer",opacity:slateOff?.5:1,boxShadow:"0 0 16px rgba(143,0,255,0.32)"}}>{t}</button>)}
       </div>
@@ -4331,7 +4330,7 @@ function BlenderBlock({ r, sport }) {
         </tbody>
       </table>
     </div>
-    <div style={{ fontSize: 10, color: T.faint, marginTop: 6, lineHeight: 1.5 }}>Weights are learned from graded games: a technique only gets a say in the price after it beats the books on games it hadn't seen. Until then it still votes on the pick.{pk?.kAsk != null ? ` Kalshi asks ${Math.round(pk.kAsk * 100)}¢ for this bet${pk.venue === "kalshi" ? `, better than the books' ${fmtOdds(pk.bookOdds)}, so it's priced there` : ""}.` : ""}</div>
+    <div style={{ fontSize: 10, color: T.faint, marginTop: 6, lineHeight: 1.5 }}>Weights are learned from graded games: a technique only gets a say in the price after it beats the books on games it hadn't seen. Until then it still votes on the pick.{pk?.kAsk != null ? ` Kalshi asks ${Math.round(pk.kAsk * 100)}¢ for this bet${pk.venue === "kalshi" ? `, better than the books' ${fmtOdds(pk.bookOdds)} (an older entry: it was priced there)` : ""}.` : ""}</div>
   </div>;
 }
 
@@ -4384,8 +4383,8 @@ function ReportCard({ sport }) {
   { const lp = LEARNED[sport]?.livePrac; if (lp && (lp.n || lp.pending)) cells.push(["LIVE PRACTICE", lp.n ? `${lp.units >= 0 ? "+" : ""}${lp.units.toFixed(1)}u` : "0 graded", lp.n >= 30 ? (lp.units >= 0 ? NEON.green : NEON.red) : T.ink, `${lp.w}-${lp.l} on ${lp.n} graded live edges at the books' live price${lp.pending ? `, ${lp.pending} waiting on a final` : ""} · not bets`]); }
   // v7: the closing-line proof each market needs before its picks turn official
   { const c7 = LEARNED[sport]?.clv7;
-    cells.push(["V7 PROOF", c7?.all?.n ? `${c7.all.mean >= 0 ? "+" : ""}${(c7.all.mean * 100).toFixed(1)}%` : "0 bets", c7?.all?.n >= 30 ? (c7.all.mean >= 0 ? NEON.green : NEON.red) : T.ink,
-      ["ML", "SPR", "TOT"].map(mk => { const x = c7?.[mk]; return `${mk === "ML" ? "ML" : mk === "SPR" ? "spreads" : "totals"} ${x?.n >= V7.clvMin && x.mean >= 0 ? "official" : `${x?.n || 0}/${V7.clvMin}`}`; }).join(" · ")]); }
+    cells.push(["V7 PROOF", c7?.all?.n ? `${c7.all.mean >= 0 ? "+" : ""}${(c7.all.mean * 100).toFixed(1)}%` : "0 bets", provenOf(c7?.all) ? NEON.green : c7?.all?.n >= 30 && c7.all.mean < 0 ? NEON.red : T.ink,
+      ["ML", "SPR", "TOT"].map(mk => { const x = c7?.[mk]; return `${mk === "ML" ? "ML" : mk === "SPR" ? "spreads" : "totals"} ${provenOf(x) ? "official" : `${x?.n || 0}/${V7.clvMin}`}`; }).join(" · ")]); }
   cells.push(["GAMES GRADED", String(c.n), T.ink, "every game, logged before it starts"]);
   if (c.mae) cells.push(["MARGIN MISS", `${c.mae[0].toFixed(1)} ${u}`, c.maeMkt ? (c.mae[0] <= c.maeMkt[0] ? NEON.green : T.ink) : T.ink, c.maeMkt ? `closing line missed by ${c.maeMkt[0].toFixed(1)}` : "average miss on the final margin"]);
   if (c.mae) cells.push(["TOTAL MISS", `${c.mae[1].toFixed(1)} ${u}`, c.maeMkt ? (c.mae[1] <= c.maeMkt[1] ? NEON.green : T.ink) : T.ink, c.maeMkt ? `closing total missed by ${c.maeMkt[1].toFixed(1)}` : "average miss on the final total"]);
@@ -4420,16 +4419,16 @@ function SlateFootnote({ ranked, sport }) {
   </Panel>;
 }
 
-// PRICE ALERTS (data/alerts.json, rebuilt every data run, about every 5 minutes): Kalshi asks below the sharp books'
-// fair chance, and key injury news Kalshi hasn't priced in yet. Alerts, not picks: they show where a price is behind.
+// PRICE ALERTS (data/alerts.json, rebuilt every data run, about every 5 minutes): the best book price over the books'
+// fair chance by the v7 gap, and key injury news the books' fair price hasn't moved on yet. Alerts, not picks: they show where a price is behind.
 function useAlerts(){
   const [a,setA]=useState(null);
   useEffect(()=>{let on=true;const pull=()=>getJSON(`${DATA_BASE}/alerts.json?t=${Math.floor(Date.now()/60e3)}`).then(j=>on&&setA(j)).catch(()=>on&&setA(x=>x||{stale:[],news:[]}));pull();const t=setInterval(pull,120e3);return()=>{on=false;clearInterval(t);};},[]);
   return a;
 }
 // ---------- the ticker: what's worth betting right now, along the bottom of every screen ----------
-// Official v7 picks (green) and price gaps (gold: the best price at any book, or on Kalshi with its fee, 2%+ over the
-// fresh books' fair price; teal "practice" until that market has proven itself on the closing line). Tap one to put it
+// Official v7 picks (green) and price gaps (gold: the best price at any book, V7.minGap+ over the fresh books' fair
+// price; teal "practice" until that market has proven itself on the closing line). Tap one to put it
 // on the slip. Injury news joins only after its graded record earns it. Hidden when there's nothing.
 const gapName = x => (x.market === "TOT" ? `${x.side === "over" ? "Over" : "Under"} ${x.line}` : x.market === "SPR" ? `${x.team} ${x.line > 0 ? "+" : ""}${x.line}` : x.side === "draw" ? "Draw" : `${x.team} ML`);
 const alertLeg = x => ({ sport: x.sport, league: x.league, eventId: String(x.eventId), date: x.date, state: "pre", market: x.market === "TOT" ? "total" : x.market === "SPR" ? "spread" : x.side === "draw" ? "draw" : "ml",
@@ -4442,14 +4441,16 @@ function BetTicker() {
     const picks = (a.picks || []).filter(soon).map(x => ({ id: `p${x.key}${x.market}${x.side}`, kind: "pick", x, leg: x.eventId && x.league && x.date ? alertLeg({ ...x, team: x.side === "home" ? x.home : x.away }) : null,
       text: `${x.sport} · ${gapName({ ...x, team: x.side === "home" ? x.home : x.away, line: x.line })} ${x.odds != null ? fmtAm(x.odds) : ""}${x.mev != null ? ` · gap +${(x.mev * 100).toFixed(1)}%` : ""}` }));
     // v7 practice picks (teal): every bar cleared but the closing-line proof; a 10%+ gap is a bad listing, never shown
-    const prac = (a.practice || []).filter(soon).filter(x => !(x.mev > 0.10)).map(x => ({ id: `r${x.key}${x.market}${x.side}`, kind: "practice", x, leg: x.eventId && x.league && x.date ? alertLeg({ ...x, team: x.side === "home" ? x.home : x.away }) : null,
+    const prac = (a.practice || []).filter(soon).filter(x => !(gapOf(x) > V7.maxGap)).map(x => ({ id: `r${x.key}${x.market}${x.side}`, kind: "practice", x, leg: x.eventId && x.league && x.date ? alertLeg({ ...x, team: x.side === "home" ? x.home : x.away }) : null,
       text: `${x.sport} · ${gapName({ ...x, team: x.side === "home" ? x.home : x.away, line: x.line })} ${x.odds != null ? fmtAm(x.odds) : ""}${x.book ? ` ${x.book}` : ""}${x.mev != null ? ` · gap +${(x.mev * 100).toFixed(1)}%` : ""} · practice pick` }));
     const gaps = (a.stale || []).filter(soon).slice(0, 24).map(x => ({ id: `g${x.key}${x.market}${x.side}${x.line}`, kind: x.proven ? "gap" : "practice", x, leg: x.league && x.date ? alertLeg(x) : null,
       text: `${x.sport} · ${gapName(x)} · ${x.venue && x.venue !== "Kalshi" ? `${x.venue} ${fmtAm(x.price)}` : `Kalshi ${Math.round(x.ask * 100)}¢`} vs fair ${(x.fair * 100).toFixed(0)}% · +${(x.ev * 100).toFixed(1)}%` }));
     // injury news joins only once its graded record has earned it (newsGrade.proven): the ones not priced in yet
     const news = a.newsGrade?.proven ? (a.news || []).filter(x => x.unmoved).slice(0, 8).map(x => ({ id: `n${x.key}${x.player}`, kind: "news", x, leg: null, text: `${x.sport} · ${x.team}: ${x.player} ${x.to} · not priced in yet` })) : [];
-    const seen = new Set(prac.map(i => `${i.x.key}${i.x.market}${i.x.side}`));
-    return [...picks, ...prac, ...gaps.filter(i => !seen.has(`${i.x.key}${i.x.market}${i.x.side}`)), ...news];
+    // a game is listed once: its strongest item (official, then a proven gap, practice, news; the bigger gap breaks a tie)
+    const all = [...picks, ...prac, ...gaps, ...news], rank = { pick: 3, gap: 2, practice: 1, news: 0 }, best = new Map();
+    for (const it of all) { const o = best.get(it.x.key); if (!o || rank[it.kind] > rank[o.kind] || (rank[it.kind] === rank[o.kind] && (gapOf(it.x) ?? 0) > (gapOf(o.x) ?? 0))) best.set(it.x.key, it); }
+    return all.filter(it => best.get(it.x.key) === it);
   }, [a]);
   // Dec 13: always on screen. An empty strip that vanished read as broken, so with nothing worth betting it says so
   useEffect(() => { try { document.documentElement.style.setProperty("--bb-tick", a ? "36px" : "0px"); } catch (_) { /* fine */ } }, [!!a]);
@@ -5549,23 +5550,23 @@ function PracticeTab({ onSlip }) {
   const nowTag = { W: ["WINNING", NEON.green], L: ["LOSING", NEON.red], P: ["EVEN", NEON.gold] };
   return <>
     <Panel title="PRACTICE" right={`updated ${prWhen(Date.parse(d.updated))}`}>
-      <div style={{ fontSize: 12, color: T.dim, lineHeight: 1.6, marginBottom: 10 }}>Practice picks clear every v7 bar (a 2%+ price gap over the books' fair price from 6+ fresh books, model not against it) except one: the market hasn't yet shown 50 bets that beat the closing line on average. Closing-line value is the proof; wins and losses this early are mostly luck.</div>
+      <div style={{ fontSize: 12, color: T.dim, lineHeight: 1.6, marginBottom: 10 }}>Practice picks clear every v7 bar (a 2%+ price gap over the books' fair price from 6+ fresh books, model not against it) except one: the market hasn't yet shown {V7.clvMin} bets that beat the closing line on average, with the 95% lower bound above zero. Closing-line value is the proof; wins and losses this early are mostly luck.</div>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(130px,1fr))", gap: 8 }}>
         {stat("PRACTICE PICKS", `${tt.w}-${tt.l}`, T.ink, `${prU(tt.units)} · ${tt.pending} pending`)}
         {stat("LIVE PRACTICE", board ? `${inNow.length} live` : `${tracked.length} open`, inNow.length ? NEON.teal : T.ink, board ? `${upNow} winning now · ${preN} to tail` : "checking scores…")}
         {stat("NEWS ALERTS", `${d.news.filter(x => x.res).length} graded`, T.ink, `${d.news.length} logged`)}
       </div>
     </Panel>
-    <Panel title="PROOF BY SPORT" right="50 bets beating the close turns a market official">
+    <Panel title="PROOF BY SPORT" right={`${V7.clvMin} bets beating the close turns a market official`}>
       <div style={{ display: "grid", gap: 6 }}>
         {d.sports.filter(s => s.rec.n + s.rec.pending > 0).map(s => <div key={s.sport} style={{ padding: "9px 10px", border: `1px solid ${T.line}`, background: "rgba(14,4,26,.5)", minWidth: 0 }}>
           <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}><b style={{ fontFamily: F.d, fontSize: 11, letterSpacing: 2, color: "#fff" }}>{s.sport}</b>
             <span style={{ fontSize: 11, color: T.dim }}>picks {s.rec.w}-{s.rec.l}{s.rec.p ? `-${s.rec.p}` : ""} {prU(s.rec.units)}{s.rec.pending ? ` · ${s.rec.pending} pending` : ""}{(() => { const n = tracked.filter(x => x.sport === s.sport && x.now.state === "in").length; return n ? ` · ${n} live now` : ""; })()}</span></div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(3,minmax(0,1fr))", gap: 6, marginTop: 7 }}>
-            {["ML", "SPR", "TOT"].map(m => { const q = s.proof[m], w = Math.min(100, (q.n / 50) * 100); return <div key={m} style={{ minWidth: 0 }}>
-              <div style={{ fontSize: 10, color: T.faint, ...oneLine }}>{{ ML: "Moneyline", SPR: "Spread", TOT: "Total" }[m]} · {q.n}/50</div>
-              <div style={{ height: 4, background: "rgba(167,80,255,.18)", marginTop: 3 }}><div style={{ width: `${w}%`, height: 4, background: q.clv == null ? T.faint : q.clv >= 0 ? NEON.green : NEON.red }}/></div>
-              <div style={{ fontSize: 11, color: q.clv == null ? T.faint : q.clv >= 0 ? NEON.green : NEON.red, marginTop: 3, ...oneLine }}>{q.clv == null ? "no closes yet" : `CLV ${prPct(q.clv)}`}</div></div>; })}
+            {["ML", "SPR", "TOT"].map(m => { const q = s.proof[m], w = Math.min(100, (q.n / V7.clvMin) * 100), col = q.clv == null ? T.faint : q.proven ? NEON.green : q.clv < 0 ? NEON.red : NEON.gold; return <div key={m} style={{ minWidth: 0 }}>
+              <div style={{ fontSize: 10, color: T.faint, ...oneLine }}>{{ ML: "Moneyline", SPR: "Spread", TOT: "Total" }[m]} · {q.n}/{V7.clvMin}</div>
+              <div style={{ height: 4, background: "rgba(167,80,255,.18)", marginTop: 3 }}><div style={{ width: `${w}%`, height: 4, background: col }}/></div>
+              <div style={{ fontSize: 11, color: col, marginTop: 3, ...oneLine }}>{q.clv == null ? "no closes yet" : `CLV ${prPct(q.clv)}${q.proven ? " · proven" : ""}`}</div></div>; })}
           </div>
         </div>)}
       </div>
@@ -6440,7 +6441,7 @@ function SlipCard({ sl, canTakeBack, onTakeBack, top = null, liveRows = null, fo
       </div>; })}
     </div>
     <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", gap: 10, alignItems: "center", marginTop: 8, paddingTop: 8, borderTop: `1px solid ${T.line}` }}>
-      <span style={{ fontSize: 12, color: T.dim, lineHeight: 1.5 }}>Bet <b style={{ color: T.ink }}>{cash(sl.stake)}</b>{sl.status === "pending" ? <> · to win <b style={{ color: NEON.green }}>{cash(sl.stake * ((sl.kalshi?.dec > 1 ? sl.kalshi.dec : sl.outside?.dec > 1 ? sl.outside.dec : amToDec(sl.odds)) - 1) - (sl.outside?.fee || 0))}</b></> : sl.status === "won" ? <> · won <b style={{ color: NEON.green }}>{cash(sl.profit)}</b></> : sl.status === "lost" ? <> · lost <b style={{ color: NEON.red }}>{cash(sl.stake)}</b></> : sl.status === "cashed" ? <> · cashed out <b style={{ color: NEON.gold }}>{cash(sl.stake + sl.profit)}</b> <span style={{ color: sl.profit > 0 ? NEON.green : sl.profit < 0 ? NEON.red : T.dim }}>({sCash(sl.profit)})</span></> : " · refunded"}</span>
+      <span style={{ fontSize: 12, color: T.dim, lineHeight: 1.5 }}>Bet <b style={{ color: T.ink }}>{cash(sl.stake)}</b>{sl.status === "pending" ? <> · to win <b style={{ color: NEON.green }}>{cash(sl.stake * ((sl.kalshi?.dec > 1 ? sl.kalshi.dec : sl.outside?.dec > 1 ? sl.outside.dec : amToDec(sl.odds)) - 1) - (sl.outside?.fee || 0))}</b></> : sl.status === "won" ? <> · won <b style={{ color: NEON.green }}>{cash(sl.profit)}</b></> : sl.status === "lost" ? <> · lost <b style={{ color: NEON.red }}>{cash(sl.stake + (sl.outside?.fee > 0 ? sl.outside.fee : 0))}</b>{sl.outside?.fee > 0 ? ` (stake + ${cash(sl.outside.fee)} fee)` : ""}</> : sl.status === "cashed" ? <> · cashed out <b style={{ color: NEON.gold }}>{cash(sl.stake + sl.profit)}</b> <span style={{ color: sl.profit > 0 ? NEON.green : sl.profit < 0 ? NEON.red : T.dim }}>({sCash(sl.profit)})</span></> : " · refunded"}</span>
       {canTakeBack && open && !sl.kalshi ? <button onClick={onTakeBack} style={{ background: "none", border: `1px solid ${T.line}`, color: T.dim, fontFamily: F.m, fontSize: 10, padding: "4px 8px", cursor: "pointer", whiteSpace: "nowrap" }}>take back</button> : <span/>}
     </div>
     {foot}
