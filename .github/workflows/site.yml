@@ -15,8 +15,8 @@ on:
 permissions: { contents: write, pages: write, id-token: write, actions: write }
 concurrency: { group: site, cancel-in-progress: false }
 env:
-  CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-  CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+  # the Cloudflare token goes only to the steps that talk to Cloudflare, never to the data and build steps
+  HAS_CF: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
   CF_PROJECT: bobbys-boardroom
 jobs:
   run:
@@ -29,7 +29,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 20 }
       - id: pages
-        if: env.CF_TOKEN == ''
+        if: env.HAS_CF != 'true'
         uses: actions/configure-pages@v5
       - run: npm install --no-audit --no-fund
       - name: Restore the last run's data (cache)
@@ -40,6 +40,7 @@ jobs:
         run: node scripts/restore-state.mjs --dir .state/data "${{ steps.pages.outputs.base_url }}"
       - name: Engine settings from the hub (D1 -> data/settings.json; keeps the last file on any failure)
         continue-on-error: true
+        env: { CF_TOKEN: "${{ secrets.CLOUDFLARE_API_TOKEN }}", CF_ACCOUNT: "${{ secrets.CLOUDFLARE_ACCOUNT_ID }}" }
         run: node scripts/pull-settings.mjs
       - name: Update data from the routes
         env: { ODDS_API_KEY: "${{ secrets.ODDS_API_KEY }}" }     # The Odds API; only ever read from the environment
@@ -58,26 +59,27 @@ jobs:
         with: { path: .state, key: "state-${{ github.run_id }}" }
 
       # ---- hosting: GitHub Pages (public) until the Cloudflare secrets exist ----
-      - if: env.CF_TOKEN == ''
+      - if: env.HAS_CF != 'true'
         uses: actions/upload-pages-artifact@v3
         with: { path: dist }
       - id: deploy
-        if: env.CF_TOKEN == ''
+        if: env.HAS_CF != 'true'
         uses: actions/deploy-pages@v4
       # ---- hosting: Cloudflare Pages, protected by Cloudflare Access ----
       - name: Create the Cloudflare Pages project (first run only)
-        if: env.CF_TOKEN != ''
+        if: env.HAS_CF == 'true'
         continue-on-error: true
-        env: { CLOUDFLARE_API_TOKEN: "${{ env.CF_TOKEN }}", CLOUDFLARE_ACCOUNT_ID: "${{ env.CF_ACCOUNT }}" }
-        run: npx --yes wrangler@3 pages project create "$CF_PROJECT" --production-branch=main
+        env: { CLOUDFLARE_API_TOKEN: "${{ secrets.CLOUDFLARE_API_TOKEN }}", CLOUDFLARE_ACCOUNT_ID: "${{ secrets.CLOUDFLARE_ACCOUNT_ID }}" }
+        run: npx --yes wrangler@3 pages project list 2>/dev/null | grep -qw "$CF_PROJECT" || npx --yes wrangler@3 pages project create "$CF_PROJECT" --production-branch=main
       - name: Bet slips database (D1) for the /api functions
-        if: env.CF_TOKEN != ''
+        if: env.HAS_CF == 'true'
         continue-on-error: true
+        env: { CF_TOKEN: "${{ secrets.CLOUDFLARE_API_TOKEN }}", CF_ACCOUNT: "${{ secrets.CLOUDFLARE_ACCOUNT_ID }}" }
         run: node scripts/setup-db.mjs
       - name: Encryption secret for the opt-in Kalshi sync keys (made once, kept in Cloudflare only)
-        if: env.CF_TOKEN != ''
+        if: env.HAS_CF == 'true'
         continue-on-error: true
-        env: { CLOUDFLARE_API_TOKEN: "${{ env.CF_TOKEN }}", CLOUDFLARE_ACCOUNT_ID: "${{ env.CF_ACCOUNT }}" }
+        env: { CLOUDFLARE_API_TOKEN: "${{ secrets.CLOUDFLARE_API_TOKEN }}", CLOUDFLARE_ACCOUNT_ID: "${{ secrets.CLOUDFLARE_ACCOUNT_ID }}" }
         run: |
           # only when Cloudflare answers and has none yet: an existing secret is never replaced
           out=$(npx --yes wrangler@3 pages secret list --project-name="$CF_PROJECT" 2>&1) || exit 0
@@ -85,20 +87,21 @@ jobs:
           echo "$out" | grep -qi "secret" || exit 0
           openssl rand -base64 32 | tr -d '\n' | npx --yes wrangler@3 pages secret put SYNC_SECRET --project-name="$CF_PROJECT"
       - name: Deploy to Cloudflare Pages
-        if: env.CF_TOKEN != ''
-        env: { CLOUDFLARE_API_TOKEN: "${{ env.CF_TOKEN }}", CLOUDFLARE_ACCOUNT_ID: "${{ env.CF_ACCOUNT }}" }
+        if: env.HAS_CF == 'true'
+        env: { CLOUDFLARE_API_TOKEN: "${{ secrets.CLOUDFLARE_API_TOKEN }}", CLOUDFLARE_ACCOUNT_ID: "${{ secrets.CLOUDFLARE_ACCOUNT_ID }}" }
         run: npx --yes wrangler@3 pages deploy dist --project-name="$CF_PROJECT" --branch=main --commit-dirty=true
 
-      - name: Daily snapshot of the long-term data
+      - name: Snapshot of the data (archive every run, long-term data hourly)
         run: |
-          today=$(date -u +%F); last=$(git log -1 --format=%cs -- data/ratings 2>/dev/null || true)
+          today=$(date -u +%F); last=$(git log -1 --format=%ct -- data/track 2>/dev/null || echo 0)
           git config user.name "boardroom-data-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           # every finished game's archive is committed every run (it isn't carried in the Actions cache)
           git add data/games 2>/dev/null || true
           # the Kalshi price log is committed every run too: it is the only record of Kalshi's prices over time
           git add data/kalshi/prices 2>/dev/null || true
-          if [ "$last" != "$today" ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+          # the long-term data once an hour (each run is a workflow_dispatch, so "every dispatch" meant every run, ~250 commits a day)
+          if [ $(( $(date +%s) - ${last:-0} )) -ge 3600 ] || [ "${{ inputs.backfill }}" = "true" ]; then
             git add data/history data/officials data/matches data/ratings data/track data/results data/learned.json data/settings.json data/kalshi/prices data/matchups data/weather data/odds data/news/alerts-log.json 2>/dev/null || true
           fi
           git diff --cached --quiet || (git commit -m "data snapshot $today [skip ci]" && git pull --rebase --autostash && git push)

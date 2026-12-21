@@ -224,7 +224,6 @@ fromHash(); addEventListener("hashchange", fromHash);
 function streakOf(runs) { let s = 0; for (const r of runs.filter(r => r.status === "completed")) { if (!r.ok) break; s++; } return s; }
 function bots(h) {
   const runs = h.runs || [], done = runs.filter(r => r.status === "completed"), last = runs[0];
-  const day = done.filter(r => Date.now() - Date.parse(r.started) < 864e5);
   const runAge = last ? (Date.now() - Date.parse(last.started)) / 6e4 : Infinity;
   const dataState = !runs.length ? ["mid", "no run records in this feed"] : done.slice(0, 3).length === 3 && done.slice(0, 3).every(r => !r.ok) ? ["off", "last three runs failed"] : runAge > 20 ? ["mid", `quiet for ${Math.round(runAge)} min`] : ["on", "on shift"];
   const pullAge = h.books?.lastPull ? (Date.now() - Date.parse(h.books.lastPull)) / 6e4 : Infinity, stale = h.alerts?.staleFeeds || [];
@@ -232,7 +231,7 @@ function bots(h) {
   return [
     { name: "Data Bot", role: "Pulls scores and odds, tracks, grades and deploys, about every 5 minutes", state: dataState,
       xp: (h.run || last?.n || 0) * 10, why: "10 XP per data run", strip: runs.slice(0, 40),
-      stats: [["Streak", streakOf(runs), "runs in a row"], ["Last 24 h", day.length ? `${day.filter(r => r.ok).length}/${day.length}` : "–", "runs passed"], ["Snapshots", h.snapshots ?? "–", "of last 100 commits"]] },
+      stats: [["Streak", streakOf(runs), "runs in a row"], ["Passed", done.length ? `${done.filter(r => r.ok).length}/${done.length}` : "–", `of the last ${done.length} runs`], ["Snapshots", h.snapshots ?? "–", "of last 100 commits"]] },
     { name: "Odds Scout", role: "Reads about 20 US sportsbooks from the free books feed",
       state: pullAge < 20 && !stale.length ? ["on", "fresh"] : pullAge < 90 ? ["mid", stale.length ? `stale: ${stale.join(", ")}` : `last pull ${Math.round(pullAge)} min ago`] : ["off", "no fresh pull"],
       xp: null, stats: [["Last pull", ago(h.books?.lastPull), ""], ["Stale sports", stale.length, ""], ["", "", ""]] },

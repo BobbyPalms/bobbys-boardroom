@@ -21,16 +21,18 @@ try {
 } catch (e) { notes.push(e.message); }
 
 // upgrade agents: commits with an "Agent: <name>" trailer; data snapshots count for the Data Bot
+// The data bot commits every run, so agents' work is looked up by the code folders it touches (the bot never does).
 let crew = {}, snapshots = 0;
 try {
-  const cs = await gh("commits?per_page=100");
-  for (const c of cs) {
-    const msg = c.commit.message, at = c.commit.author?.date || c.commit.committer?.date;
-    if (/^data snapshot/.test(msg)) { snapshots++; continue; }
-    const who = msg.match(/^Agent:\s*(.+)$/m)?.[1]?.trim();
-    if (!who) continue;
-    (crew[who] ||= []).push({ sha: c.sha.slice(0, 9), at, subject: msg.split("\n")[0].slice(0, 140) });
+  snapshots = (await gh("commits?per_page=100")).filter(c => /^data snapshot/.test(c.commit.message)).length;
+  const seen = new Set();
+  for (const path of ["src", "scripts", "tests", "hub", "functions", ".github", "AGENTS.md"]) for (const c of await gh(`commits?per_page=100&path=${path}`)) {
+    const msg = c.commit.message, who = msg.match(/^Agent:\s*(.+)$/m)?.[1]?.trim();
+    if (!who || seen.has(c.sha)) continue;
+    seen.add(c.sha);
+    (crew[who] ||= []).push({ sha: c.sha.slice(0, 9), at: c.commit.author?.date || c.commit.committer?.date, subject: msg.split("\n")[0].slice(0, 140) });
   }
+  for (const cs of Object.values(crew)) cs.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
 } catch (e) { notes.push(e.message); }
 
 // the closing-line proof per sport x market (v7), from the tracker's learned file

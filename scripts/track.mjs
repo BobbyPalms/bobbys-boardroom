@@ -10,7 +10,7 @@ import { parseFinal, finalRundown, algoReview, archiveGame, boardFinal } from ".
 import { ROUTES, SITE, summaryUrl, fieldBoard, liveBoard, leagueName, pool, ymd } from "../src/routes.js";
 import { LOG_SPORTS, logSeries, groupMarkets, logSnap, logFile } from "../src/kalshilog.js";
 import { consensus, freshBooks } from "../src/odds.js";
-import { newsCheck, bookGaps, newsBooks, newsSide, gradeNews, newsStats } from "../src/alerts.js";
+import { bookGaps, newsBooks, newsSide, gradeNews, newsStats } from "../src/alerts.js";
 import { compilePractice } from "../src/practice.js";
 import { applySettings, provenOf, bookFreshMs } from "../src/v7.js";
 import { tracker as T, setStorage, setDataBase } from "../src/tracker.js";   // the engine, no React

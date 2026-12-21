@@ -450,7 +450,7 @@ function boardGames(rows, ranked, sport, liveCtx = {}) {
   const asRow = (row, rec) => row ? { ...row, sport, league: row.slug, title: sport === "Tennis" || sport === "MMA" ? row.league : "" }
     : { id: rec.eventId, sport, league: rec.league, date: rec.date, state: "pre", title: "", away: { name: rec.md.away.name, full: rec.md.away.name, abbr: rec.md.away.abbr }, home: { name: rec.md.home.name, full: rec.md.home.name, abbr: rec.md.home.abbr } };
   const build = (row, rec) => {
-    const R = asRow(row, rec), m = rec?.mkt || {}, bet = k => (rec?.bets || []).find(b => b.key === k) || null, dflt = rec?.live ? null : -110;   // live: Kalshi's price only
+    const R = asRow(row, rec), m = rec?.mkt || {}, bet = k => (rec?.bets || []).find(b => b.key === k) || null, dflt = rec?.live ? null : -110;   // live: no -110 stand-in, only a quoted live price
     const side = (market, sd, line, odds, key, label) => ({ leg: legFromRow(R, { market, side: sd, line }), odds, bet: key ? bet(key) : null, label });
     const cols = [];
     cols.push({ t: "Spread", a: m.awaySpread != null ? side("spread", "away", m.awaySpread, m.awaySpreadOdds ?? dflt, "sp-away", fmtLine(m.awaySpread)) : null, h: m.awaySpread != null ? side("spread", "home", -m.awaySpread, m.homeSpreadOdds ?? dflt, "sp-home", fmtLine(-m.awaySpread)) : null });
@@ -542,7 +542,7 @@ function OddsBoard({ games, prices, inCart, onPick, onBox, compact = false, kal 
             {g.cols.map((c, ci) => <div key={c.t} style={{ display: "grid", gap: 5 }}><PriceBtn s={c.a} k={pr[ci]?.a} inCart={inCart} compact={compact}/><PriceBtn s={c.h} k={pr[ci]?.h} inCart={inCart} compact={compact}/></div>)}
           </div>
           <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: 8, marginTop: 6, fontSize: 11 }}>
-            <span style={{ color: el?.c || T.faint, overflowWrap: "anywhere" }}>{el?.t || (live ? "live: Kalshi's price" : g.rec ? "" : "no posted line yet")}</span>
+            <span style={{ color: el?.c || T.faint, overflowWrap: "anywhere" }}>{el?.t || (live ? "live: Kalshi's prices shown, for betting only" : g.rec ? "" : "no posted line yet")}</span>
             <span style={{ display: "flex", gap: 6 }}>
               {onPick && <button onClick={() => onPick(g.row || { away: { name: g.R.away.name }, home: { name: g.R.home.name } })} style={{ padding: "3px 7px", border: `1px solid ${T.line}`, background: "none", color: T.dim, fontFamily: F.m, fontSize: 11, cursor: "pointer" }}>SIM ▸</button>}
               {live && onBox && g.row && <button onClick={() => onBox(g.row)} style={{ padding: "3px 7px", border: `1px solid ${NEON.red}88`, background: "none", color: "#fff", fontFamily: F.m, fontSize: 11, cursor: "pointer" }}>Box ▸</button>}
@@ -1425,7 +1425,7 @@ function BlenderBlock({ r, sport }) {
         </tbody>
       </table>
     </div>
-    <div style={{ fontSize: 11, color: T.faint, marginTop: 6, lineHeight: 1.5 }}>Weights are learned from graded games: a technique only gets a say in the price after it beats the books on games it hadn't seen. Until then it still votes on the pick.{pk?.kAsk != null ? ` Kalshi asks ${Math.round(pk.kAsk * 100)}¢ for this bet${pk.venue === "kalshi" ? `, better than the books' ${fmtOdds(pk.bookOdds)} (an older entry: it was priced there)` : ""}.` : ""}</div>
+    <div style={{ fontSize: 11, color: T.faint, marginTop: 6, lineHeight: 1.5 }}>Weights are learned from graded games: a technique only gets a say in the price after it beats the books on games it hadn't seen. Until then its vote is shown for reference only: the v7 pick comes from the price gap at the books.{pk?.kAsk != null ? ` Kalshi asks ${Math.round(pk.kAsk * 100)}¢ for this bet${pk.venue === "kalshi" ? `, better than the books' ${fmtOdds(pk.bookOdds)} (an older entry: it was priced there)` : ""}.` : ""}</div>
   </div>;
 }
 
@@ -1505,8 +1505,8 @@ function SlateFootnote({ ranked, sport }) {
     <div style={{ fontSize: 12, color: T.dim, lineHeight: 1.75 }}>
       <div>▸ Every game runs through the same factor engine and 10,000-run sim as the full sim. No AI picks anything: the inputs come straight from the live routes.</div>
       <div>▸ Team strength comes from every game of the season, adjusted for opponent, venue and recency{(POWER[sport] || POWER_DEF).mkt > 0 ? " (and each game's closing line)" : ""}, on top of each team's multi-season history.</div>
-      <div>▸ The sim starts as {Math.round(blendW(sport) * 100)}% of the final number and the market price as {100 - Math.round(blendW(sport) * 100)}%: on thousands of past games the closing price out-predicted every model tested, so the sim has to earn more weight from graded games. A game with no value shows the price that would make it a bet.</div>
-      <div>▸ Each bet is priced against the posted odds, using the sim's probability blended with the no-vig market price (the market knows injuries and roster news the stats can't; the blend weight is learned from graded games). Games rank by grade first (A, B, C), then by Kelly score: how far the algo's probability beats the price, scaled by the odds. A gap past 10 pts earns no extra credit and cannot grade A, and missing inputs cut the score.</div>
+      <div>▸ A pick needs a price gap: the best price at one sportsbook beats the books' own fair price (the no-vig consensus of {V7.minBooks}+ fresh books, or {V7.minBooksSharp}+ with Pinnacle or Circa) by {Math.round(V7.minGap * 1000) / 10}%+. A gap over {Math.round(V7.maxGap * 100)}% is treated as a bad listing, and a moneyline side the books give under {Math.round(V7.mlFloor * 100)}% is passed.</div>
+      <div>▸ The sim is a check, not the picker: its recalibrated chance must sit no more than {Math.round(V7.modelTol * 1000) / 10} pts under the fair price. A market's picks stay practice until {V7.clvMin} of them beat the closing line on average, with the low end of the 95% range above 0. Official picks rank by grade (A: a 5%+ gap on 10+ books, B: 3%+, C: smaller), practice picks and passes by the size of the gap.</div>
       <div>▸ Win, cover and over probabilities come from the algo's own score distribution for each game (a typical {SPORT_CFG[sport].label} game swings about ±{sd.m.toFixed(1)} on the margin and ±{sd.t.toFixed(1)} on the total). Overtime is settled by team strength; no home edge is applied at a neutral site.</div>
       {sc.mode === "slate" && <div>▸ The algo's scoring level sits {Math.abs((sc.median - 1) * 100).toFixed(0)}% {sc.median > 1 ? "above" : "below"} the market's on this board, past the 7% band it is trusted within, so projections are divided by ×{sc.s.toFixed(2)}. Picks reflect the algo's relative view.</div>}
       <div>▸ This is a lighter data pull than the full sim (no officials, advanced metrics or situational spots), so RUN FULL SIM can move a number.</div>
@@ -1702,7 +1702,7 @@ function BestPickScreen({ ranked, sport, meta, onBack, onSlate, onRunFull, onRef
       </div>}
       {algo}{footer}
     </Panel>
-    <div style={{ fontSize: 11, color: T.dim, marginTop: 10, lineHeight: 1.6 }}>Picked by the sim, not by Claude: best grade, then highest Kelly score, of {rows.length} games. Inputs from the live routes.{meta.sources && meta.sources.length ? ` Sources: ${meta.sources.join(" · ")}.` : ""}</div>
+    <div style={{ fontSize: 11, color: T.dim, marginTop: 10, lineHeight: 1.6 }}>Picked by the engine, not by Claude: the best price gap at the books that passes every v7 bar, by grade then score, of {rows.length} games. Inputs from the live routes.{meta.sources && meta.sources.length ? ` Sources: ${meta.sources.join(" · ")}.` : ""}</div>
   </Shell>;
 }
 

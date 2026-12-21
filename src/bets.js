@@ -157,10 +157,10 @@ export function bettorStats(slips) {
     if (o === "push") {
       s.P++;
       const fee = x.profit < 0 ? -x.profit : 0;                        // a pushed outside ticket still loses its fee
-      if (fee) { s.lost += fee; for (const sp of new Set((x.legs || []).map(l => l.sport))) { const b = (s.bySport[sp] = s.bySport[sp] || { W: 0, L: 0, net: 0 }); b.net -= fee; } }
+      if (fee) { s.lost += fee; s.staked += fee; for (const sp of new Set((x.legs || []).map(l => l.sport))) { const b = (s.bySport[sp] = s.bySport[sp] || { W: 0, L: 0, net: 0 }); b.net -= fee; } }
       continue;
     }
-    s.staked += x.stake;
+    s.staked += x.stake + (x.outside?.fee > 0 ? x.outside.fee : 0);   // money paid: stake plus any fee, so ROI stays above -100%
     const loss = x.status === "cashed" || x.outside?.fee ? -x.profit : x.stake;
     if (o === "won") { s.W++; kind.W++; s.won += x.profit; if (!s.best || x.profit > s.best.profit) s.best = { profit: x.profit, odds: x.odds, id: x.id }; }
     else { s.L++; kind.L++; s.lost += loss; }
@@ -200,7 +200,7 @@ export function boardFun(people, now = Date.now()) {
     const series = [0];
     for (const x of done) {
       const r = res(x), v = pl(x);
-      run += v; series.push(r2(run)); if (r !== "P") staked += x.stake;
+      run += v; series.push(r2(run)); staked += r === "P" ? -Math.min(0, x.profit || 0) : x.stake + (x.outside?.fee > 0 ? x.outside.fee : 0);
       if (etDate(x.settled || x.created) >= wk) { weekNet += v; weekBets++; }
       if (r === "W") { streak++; maxStreak = Math.max(maxStreak, streak);
         if (!best || v > best.profit) best = { profit: r2(v), odds: x.odds, legs: (x.legs || []).length };

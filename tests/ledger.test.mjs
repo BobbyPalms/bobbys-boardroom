@@ -25,7 +25,8 @@ check("each slip settles to the hand-worked profit", slips.every(x => x.profit =
 const pend = { id: "p", status: "pending", stake: 99, legs: [L(null, 100)] };
 const st = bettorStats([...slips, pend]);
 check("ledger: net equals the sum of settled profits (1.68)", st.net === 1.68, st);
-check("ledger: W3 L3 P2, staked 63 (a push is not staked)", st.W === 3 && st.L === 3 && st.P === 2 && st.staked === 63, st);
+check("ledger: W3 L3 P2, staked 66.5 (stakes 63 plus fees 1 + 1.5 + 1; a push stakes only its fee)", st.W === 3 && st.L === 3 && st.P === 2 && Math.abs(st.staked - 66.5) < 1e-9, st);
+check("a lost $10 ticket with a $1 fee is -100% ROI, not worse", Math.abs(bettorStats([{ id: "q", stake: 10, outside: { fee: 1 }, legs: [L("L", 200)], status: "lost", profit: -11 }]).roi + 1) < 1e-9);
 check("ledger: lost = 20 + 11 + 1.5 + 8", st.lost === 40.5, st.lost);
 check("by sport net matches", Math.round(st.bySport.NBA.net * 100) / 100 === 1.68, st.bySport);
 const now = Date.parse("2026-11-14T20:00:00Z");
