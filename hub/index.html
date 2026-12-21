@@ -195,6 +195,7 @@ input[type=number],select{font:inherit;width:100%;background:var(--s2);color:var
 <script type="module">
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const N = v => Number(v);   // numbers from the feed and the API go into HTML as numbers only
 const pct = (x, d = 1) => x == null || !Number.isFinite(x) ? "–" : `${x >= 0 ? "+" : ""}${(x * 100).toFixed(d)}%`;
 const ago = t => { if (!t) return "never"; const m = Math.round((Date.now() - Date.parse(t)) / 6e4); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 2880 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`; };
 const et = t => t ? new Date(t).toLocaleString("en-US", { timeZone: "America/New_York", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "–";
@@ -253,7 +254,7 @@ function card(b) {
     <div class="live"><span class="dot ${b.state[0]}"></span>${esc(b.state[1])}</div>
     ${L ? `<div class="xp" title="${esc(b.why)}"><i style="width:${Math.round(100 * L.into / L.need)}%"></i></div><div class="muted num" style="font-size:12px">${b.xp.toLocaleString()} XP · ${(L.need - L.into).toLocaleString()} to level ${L.l + 1} · ${esc(b.why)}</div>` : ""}
     <div class="stats">${b.stats.map(([k, v, s]) => `<div class="stat"><div class="k">${esc(k)}</div><div class="v num">${esc(v)}</div><div class="k">${esc(s)}</div></div>`).join("")}</div>
-    ${b.strip ? `<div class="strip" role="img" aria-label="Last ${b.strip.length} runs, newest first: ${b.strip.filter(r => r.ok).length} passed">${b.strip.map(r => `<i class="${r.status !== "completed" ? "run" : r.ok ? "ok" : "no"}" title="Run ${r.n} · ${esc(et(r.started))} · ${esc(r.conclusion || r.status)}"></i>`).join("")}</div>` : ""}
+    ${b.strip ? `<div class="strip" role="img" aria-label="Last ${b.strip.length} runs, newest first: ${b.strip.filter(r => r.ok).length} passed">${b.strip.map(r => `<i class="${r.status !== "completed" ? "run" : r.ok ? "ok" : "no"}" title="Run ${N(r.n)} · ${esc(et(r.started))} · ${esc(r.conclusion || r.status)}"></i>`).join("")}</div>` : ""}
   </article>`;
 }
 function crewCards(h) {
@@ -275,8 +276,8 @@ function quests(h) {
   const list = (h.quests || []).filter(q => (!sp || q.sport === sp) && (mode === "all" || (mode === "proven" ? q.proven : !q.proven && q.need - q.n <= 20)));
   $("quests").innerHTML = list.length ? list.map(q => { const [cls, txt, tag] = qState(q), w = Math.min(100, 100 * q.n / q.need);
     return `<article class="card"><div class="row between"><h3>${esc(q.sport)} ${esc(q.market)}</h3><span class="tag ${tag}">${esc(txt)}</span></div>
-      <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="${q.need}" aria-valuenow="${Math.min(q.n, q.need)}" aria-label="${esc(q.sport)} ${esc(q.market)}: ${q.n} of ${q.need} bets"><i class="${cls}" style="width:${w}%"></i></div>
-      <div class="row between muted num" style="font-size:13px"><span>${q.n} of ${q.need} bets</span><span>avg ${pct(q.mean)} · low ${pct(q.lo95)}</span></div></article>`; }).join("") : `<p class="empty">No market matches these filters.</p>`;
+      <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="${N(q.need)}" aria-valuenow="${N(Math.min(q.n, q.need))}" aria-label="${esc(q.sport)} ${esc(q.market)}: ${N(q.n)} of ${N(q.need)} bets"><i class="${cls}" style="width:${w}%"></i></div>
+      <div class="row between muted num" style="font-size:13px"><span>${N(q.n)} of ${N(q.need)} bets</span><span>avg ${pct(q.mean)} · low ${pct(q.lo95)}</span></div></article>`; }).join("") : `<p class="empty">No market matches these filters.</p>`;
 }
 function achievements(h) {
   const Q = h.quests || [], streak = streakOf(h.runs || []), best = Q.reduce((m, q) => Math.max(m, q.n), 0), crew = Object.keys(h.crew || {}).length, need = Q[0]?.need ?? 50;
@@ -296,10 +297,10 @@ function achievements(h) {
 // ---------- data tab ----------
 function dataTab(h) {
   const n = +$("dRuns").value;
-  $("dRunsBody").innerHTML = (h.runs || []).slice(0, n).map(r => `<tr><td class="num">${r.n}</td><td>${esc(et(r.started))}</td><td class="r num">${r.mins ?? "–"}</td><td>${esc(r.event)}</td><td><span class="tag ${r.status !== "completed" ? "" : r.ok ? "good" : "bad"}">${esc(r.status !== "completed" ? r.status : r.conclusion)}</span></td></tr>`).join("") || `<tr><td colspan="5" class="muted">No run records in this feed${h.notes?.length ? `: ${esc(h.notes.join("; "))}` : ""}</td></tr>`;
-  $("dProof").innerHTML = (h.quests || []).map(q => `<tr><td>${esc(q.sport)} ${esc(q.market)}</td><td class="r num">${q.n}/${q.need}</td><td class="r num">${pct(q.mean, 2)}</td><td class="r num">${pct(q.lo95, 2)}</td><td class="r num">${q.beat == null ? "–" : Math.round(q.beat * 100) + "%"}</td><td>${esc(qState(q)[1])}</td></tr>`).join("") || `<tr><td colspan="6" class="muted">No market on the proof yet.</td></tr>`;
+  $("dRunsBody").innerHTML = (h.runs || []).slice(0, n).map(r => `<tr><td class="num">${N(r.n)}</td><td>${esc(et(r.started))}</td><td class="r num">${r.mins == null ? "–" : N(r.mins)}</td><td>${esc(r.event)}</td><td><span class="tag ${r.status !== "completed" ? "" : r.ok ? "good" : "bad"}">${esc(r.status !== "completed" ? r.status : r.conclusion)}</span></td></tr>`).join("") || `<tr><td colspan="5" class="muted">No run records in this feed${h.notes?.length ? `: ${esc(h.notes.join("; "))}` : ""}</td></tr>`;
+  $("dProof").innerHTML = (h.quests || []).map(q => `<tr><td>${esc(q.sport)} ${esc(q.market)}</td><td class="r num">${N(q.n)}/${N(q.need)}</td><td class="r num">${pct(q.mean, 2)}</td><td class="r num">${pct(q.lo95, 2)}</td><td class="r num">${q.beat == null ? "–" : Math.round(q.beat * 100) + "%"}</td><td>${esc(qState(q)[1])}</td></tr>`).join("") || `<tr><td colspan="6" class="muted">No market on the proof yet.</td></tr>`;
   const S = h.settings || {};
-  $("dSet").innerHTML = Object.keys(S).filter(k => typeof S[k] === "number").map(k => `<tr><td>${esc(SET?.ranges?.[k]?.label || k)}</td><td class="r num">${S[k]}</td><td class="r num">${SET?.defaults ? SET.defaults[k] : "–"}</td></tr>`).join("");
+  $("dSet").innerHTML = Object.keys(S).filter(k => typeof S[k] === "number").map(k => `<tr><td>${esc(SET?.ranges?.[k]?.label || k)}</td><td class="r num">${N(S[k])}</td><td class="r num">${SET?.defaults ? N(SET.defaults[k]) : "–"}</td></tr>`).join("");
 }
 
 // ---------- settings ----------
@@ -307,9 +308,9 @@ const same = () => JSON.stringify(form) === JSON.stringify(SET.settings);
 function renderSettings(focusKey, focusType) {
   const R = SET.ranges, live = H?.settings || {};
   $("setRows").innerHTML = Object.entries(R).map(([k, r]) => `<div class="set ${form[k] !== SET.defaults[k] ? "changed" : ""}">
-    <div class="lab"><label for="n-${esc(k)}">${esc(r.label)}</label><div class="hint">default ${r.def} · ${r.min} to ${r.max}${live[k] != null && live[k] !== form[k] ? ` · engine now uses ${live[k]}` : ""}</div></div>
-    <input type="range" min="${r.min}" max="${r.max}" step="${r.step}" value="${form[k]}" aria-label="${esc(r.label)}" data-k="${esc(k)}">
-    <input type="number" id="n-${esc(k)}" min="${r.min}" max="${r.max}" step="${r.step}" value="${form[k]}" data-k="${esc(k)}">
+    <div class="lab"><label for="n-${esc(k)}">${esc(r.label)}</label><div class="hint">default ${N(r.def)} · ${N(r.min)} to ${N(r.max)}${live[k] != null && live[k] !== form[k] ? ` · engine now uses ${N(live[k])}` : ""}</div></div>
+    <input type="range" min="${N(r.min)}" max="${N(r.max)}" step="${N(r.step)}" value="${N(form[k])}" aria-label="${esc(r.label)}" data-k="${esc(k)}">
+    <input type="number" id="n-${esc(k)}" min="${N(r.min)}" max="${N(r.max)}" step="${N(r.step)}" value="${N(form[k])}" data-k="${esc(k)}">
     <span class="st muted" style="font-size:12px">${form[k] === SET.defaults[k] ? "default" : "changed"}</span></div>`).join("");
   for (const el of $("setRows").querySelectorAll("input")) el.oninput = () => {
     const v = Number(el.value); if (!Number.isFinite(v) || el.value === "") return;

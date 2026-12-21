@@ -38,12 +38,12 @@ jobs:
       - name: Carry over the last run's data
         continue-on-error: true
         run: node scripts/restore-state.mjs --dir .state/data "${{ steps.pages.outputs.base_url }}"
-      - name: Update data from the routes
-        env: { ODDS_API_KEY: "${{ secrets.ODDS_API_KEY }}" }     # The Odds API; only ever read from the environment
-        run: node scripts/update-data.mjs ${{ inputs.backfill && '--backfill' || '' }}
       - name: Engine settings from the hub (D1 -> data/settings.json; keeps the last file on any failure)
         continue-on-error: true
         run: node scripts/pull-settings.mjs
+      - name: Update data from the routes
+        env: { ODDS_API_KEY: "${{ secrets.ODDS_API_KEY }}" }     # The Odds API; only ever read from the environment
+        run: node scripts/update-data.mjs ${{ inputs.backfill && '--backfill' || '' }}
       - name: Track results in the background (log today's board, grade finals, learn)
         continue-on-error: true
         run: node scripts/track.mjs

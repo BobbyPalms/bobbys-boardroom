@@ -47,5 +47,8 @@ check("content-type must be application/json", (await call("PUT", OWNER, JSON.st
 check("minGap at or above maxGap is refused", (await call("PUT", OWNER, { settings: { minGap: 0.06, maxGap: 0.05 } })).status === 400);
 const big = await call("PUT", OWNER, { settings: { minBooks: 8 }, pad: "x".repeat(5000) });
 check("a body over 4 KB is 413", big.status === 413, big);
+const nProto = rows().length;
+const pr = await call("PUT", OWNER, { settings: JSON.parse('{"__proto__":5,"constructor":1,"toString":2}') });
+check("inherited keys (__proto__, constructor, toString) are refused and write nothing", pr.status === 400 && /__proto__|constructor/.test(pr.body.error) && rows().length === nProto, pr);
 console.log(`settingsapi: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

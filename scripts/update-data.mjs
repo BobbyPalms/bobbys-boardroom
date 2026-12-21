@@ -27,6 +27,9 @@ import { athleteSeasonUrl, playerRating } from "../src/routes.js";
 import { bsDayUrl, bsMatchUrl, bsMatchPaths, bsBlocked, parseBsMatch, BS_KEYS } from "../src/besoccer.js";
 import { ODDS_KEYS, CREDITS_PER_CALL, sportsUrl, eventsUrl, oddsUrl, oddsHeaders, parseEvent, matchEvents, storeEvent, pace, AN_LEAGUE, AN_KEYS, anBooksUrl, parseANBoard, parseANLiveBoard, keepOthers, oddsKeyFor, gapMarketsSoon, freshBooks, consensus } from "../src/odds.js";
 import { parseTennis, parseUFC, fitElo, tennisProfiles, h2hShard } from "../src/ratings.js";
+import { applySettings, bookFreshMs } from "../src/v7.js";
+// the owner's engine settings (copied from the hub before this script); missing or unreadable = the defaults
+try { applySettings(JSON.parse(readFileSync("data/settings.json", "utf8"))); } catch (_) { /* defaults */ }
 
 const FORCE_BACKFILL = process.argv.includes("--backfill");
 const ONLY = (process.argv.find(a => a.startsWith("--sports=")) || "").slice(9).split(",").filter(Boolean);
@@ -560,7 +563,7 @@ async function storeOdds(sp, events, mine, label, opts = {}) {
     // the opening line: Action Network's "Open" book, else the books' consensus the first time we saw the game
     const op = m.e.open ? (m.swapped ? { awaySpread: m.e.open.awaySpread != null ? -m.e.open.awaySpread : null, total: m.e.open.total, homeML: m.e.open.awayML, awayML: m.e.open.homeML } : m.e.open) : null;
     // the books' fair moneyline over time (for news alerts: did the books move after a key injury?), when it changes
-    const hist = (keep[id]?.hist || []).slice(-95), fc = consensus(freshBooks(books, 45 * 60e3), { maxAge: 45 * 60e3 })?.fair?.ml, last = hist[hist.length - 1];
+    const hist = (keep[id]?.hist || []).slice(-95), fc = consensus(freshBooks(books, bookFreshMs()), { maxAge: bookFreshMs() })?.fair?.ml, last = hist[hist.length - 1];
     if (fc) { const e = [at, +fc.home.toFixed(3), +fc.away.toFixed(3), fc.draw != null ? +fc.draw.toFixed(3) : null]; if (!last || Math.abs(last[1] - e[1]) >= 0.005 || Math.abs(last[2] - e[2]) >= 0.005 || Date.parse(at) - Date.parse(last[0]) >= 30 * 60e3) hist.push(e); }
     keep[id] = { ...y, hist, league: lg[id] || keep[id]?.league || null, open: keep[id]?.open || op || { awaySpread: c.awaySpread ?? null, total: c.total ?? null, homeML: c.homeML ?? null, awayML: c.awayML ?? null }, at };
   }
@@ -634,7 +637,7 @@ async function besoccerJob() {
   for (const d of Object.keys(S.list)) if (d < etDash(nowMs - 864e5)) delete S.list[d];
   for (const [k, g] of Object.entries(S.games)) if (Date.parse(g.t) < nowMs - 6 * 3600e3) delete S.games[k];
   const AN = read("data/odds/Soccer.json", { games: {} }).games || {};
-  const anFresh = g => Object.values(g.books || {}).filter(b => b.src === "an" && nowMs - Date.parse(b.at || b.u || 0) < 45 * 60e3).length >= 4;
+  const anFresh = g => Object.values(g.books || {}).filter(b => b.src === "an" && nowMs - Date.parse(b.at || b.u || 0) < bookFreshMs()).length >= 4;
   const paths = [...new Set(Object.values(S.list).flatMap(x => x.paths || []))];
   const want = paths.filter(p => {
     const g = S.games[p]; if (!g) return true;                                    // kickoff not known yet

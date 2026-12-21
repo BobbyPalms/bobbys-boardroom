@@ -1904,7 +1904,7 @@ const v5On = sport => !V4_KEEP.has(sport);
 // no-vig probabilities for every side of one market, in the order given
 const fairPrices = (sport, odds) => { const q = odds.map(o => 1 / decOdds(o)); if (!v5On(sport)) { const s = q.reduce((t, v) => t + v, 0); return q.map(v => v / s); } return devigPower(q); };
 // why a +EV bet is not an official pick under v5 (null = it is one)
-const CLV_MIN = 50;
+const CLV_MIN = 50;   // default only (kept for tests); the bench and proof read V7.clvMin, which the hub can change
 function pickBar(b, sport) {
   if (!v5On(sport)) return null;
   if (LEARNED[sport]?.clvOff?.includes(b.market)) { const c = LEARNED[sport].clv?.[b.market]; return `${b.market === "SPR" ? "Spreads" : b.market === "TOT" ? "Totals" : "Moneylines"} are off for this sport: our entries lose to the closing line (${c ? `${(c.mean * 100).toFixed(1)}% over ${c.n} bets` : "negative"})`; }
@@ -2825,7 +2825,7 @@ function learnFrom(games, sport) {
   // closing line value per market: a market whose entries clearly lose to the close (50+ graded entries and even the
   // optimistic end of the 90% range below zero) gets no official picks until that changes
   const cs = clvStats(Object.values(games).filter(g => g.sport === sport && g.result)), clvOff = [];
-  for (const mk of ["ML", "SPR", "TOT"]) { const c = cs[mk]; if (c.n >= CLV_MIN && c.mean + 1.645 * c.se < 0) clvOff.push(mk); }
+  for (const mk of ["ML", "SPR", "TOT"]) { const c = cs[mk]; if (c.n >= V7.clvMin && c.mean + 1.645 * c.se < 0) clvOff.push(mk); }
   const clv = Object.fromEntries(["all", "ML", "SPR", "TOT"].map(k => [k, cs[k].n ? { n: cs[k].n, mean: +cs[k].mean.toFixed(4), se: +cs[k].se.toFixed(4), beat: +cs[k].beat.toFixed(3) } : { n: 0 }]));
   const { cal, clv7, livePrac } = v7Learn(games, sport);
   return { s, h, n, bw, nMl: ml.length, teams, card, blend, clv, cal, clv7, livePrac, ...(v5On(sport) ? { bench, lines, clvOff } : {}) };
@@ -4378,7 +4378,7 @@ function ReportCard({ sport }) {
   if (!c || !(c.n >= 10)) return null;
   const u = SPORT_CFG[sport].unit, cells = [];
   // closing line value first: the measure that tells an edge from luck the fastest
-  if (cv?.all?.n > 0) cells.push(["CLOSING LINE VALUE", `${cv.all.mean >= 0 ? "+" : ""}${(cv.all.mean * 100).toFixed(1)}%`, cv.all.n >= 30 ? (cv.all.mean > 0 ? NEON.green : NEON.red) : T.ink, `beat the close on ${Math.round(cv.all.beat * 100)}% of ${cv.all.n} bets${cv.all.n < CLV_MIN ? ` · ${CLV_MIN - cv.all.n} more before it can switch a market off` : ""}`]);
+  if (cv?.all?.n > 0) cells.push(["CLOSING LINE VALUE", `${cv.all.mean >= 0 ? "+" : ""}${(cv.all.mean * 100).toFixed(1)}%`, cv.all.n >= 30 ? (cv.all.mean > 0 ? NEON.green : NEON.red) : T.ink, `beat the close on ${Math.round(cv.all.beat * 100)}% of ${cv.all.n} bets${cv.all.n < V7.clvMin ? ` · ${V7.clvMin - cv.all.n} more before it can switch a market off` : ""}`]);
   for (const mk of ["ML", "SPR", "TOT"]) if (cv?.[mk]?.n >= 10) cells.push([`CLV · ${mk === "ML" ? "MONEYLINES" : mk === "SPR" ? "SPREADS" : "TOTALS"}`, `${cv[mk].mean >= 0 ? "+" : ""}${(cv[mk].mean * 100).toFixed(1)}%`, cv[mk].mean > 0 ? NEON.green : NEON.red, `±${(1.645 * cv[mk].se * 100).toFixed(1)}% (90%) · ${cv[mk].n} bets${LEARNED[sport]?.clvOff?.includes(mk) ? " · switched off" : ""}`]);
   { const lp = LEARNED[sport]?.livePrac; if (lp && (lp.n || lp.pending)) cells.push(["LIVE PRACTICE", lp.n ? `${lp.units >= 0 ? "+" : ""}${lp.units.toFixed(1)}u` : "0 graded", lp.n >= 30 ? (lp.units >= 0 ? NEON.green : NEON.red) : T.ink, `${lp.w}-${lp.l} on ${lp.n} graded live edges at the books' live price${lp.pending ? `, ${lp.pending} waiting on a final` : ""} · not bets`]); }
   // v7: the closing-line proof each market needs before its picks turn official

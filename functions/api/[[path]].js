@@ -59,12 +59,13 @@ async function putSettings(request, env, email) {
   if (!given || typeof given !== "object" || Array.isArray(given)) return bad("Send {settings:{...}}.");
   const errs = [];
   for (const [k, v] of Object.entries(given)) {
-    const s = ENGINE_SETTINGS[k];
+    const s = Object.hasOwn(ENGINE_SETTINGS, k) ? ENGINE_SETTINGS[k] : null;   // not "__proto__", "constructor", ...
     if (!s) errs.push(`${k}: unknown setting`);
     else if (typeof v !== "number" || !Number.isFinite(v) || v < s.min || v > s.max) errs.push(`${k}: must be a number from ${s.min} to ${s.max}`);
   }
   if (errs.length) return bad(errs.join("; "));
-  const next = { ...cleanSettings((await env.DB.prepare("SELECT json FROM engine_settings ORDER BY id DESC LIMIT 1").first().then(r => r && JSON.parse(r.json)))), ...given };
+  const cur = cleanSettings(await env.DB.prepare("SELECT json FROM engine_settings ORDER BY id DESC LIMIT 1").first().then(r => r && JSON.parse(r.json)));
+  const next = Object.fromEntries(Object.keys(ENGINE_SETTINGS).map(k => [k, Object.hasOwn(given, k) ? given[k] : cur[k]]));
   if (next.minGap >= next.maxGap) return bad("minGap: must be below maxGap; maxGap: must be above minGap");
   await env.DB.prepare("INSERT INTO engine_settings (at, by, json) VALUES (?, ?, ?)").bind(Date.now(), await sha256hex(email), JSON.stringify(next)).run();
   return json(await settingsView(env));
