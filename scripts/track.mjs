@@ -8,13 +8,17 @@ import { build } from "esbuild";
 import { mkdirSync, readFileSync, writeFileSync, existsSync, readdirSync, unlinkSync } from "fs";
 import { join } from "path";
 import { parseFinal, finalRundown, algoReview, archiveGame, boardFinal } from "../src/postgame.js";
-import { ROUTES, SITE, summaryUrl, fieldBoard, liveBoard, leagueName, pool } from "../src/routes.js";
+import { ROUTES, SITE, summaryUrl, fieldBoard, liveBoard, leagueName, pool, ymd } from "../src/routes.js";
 import { LOG_SPORTS, logSeries, groupMarkets, logSnap, logFile } from "../src/kalshilog.js";
 import { consensus, freshBooks } from "../src/odds.js";
 import { newsCheck, bookGaps, newsBooks, newsSide, gradeNews, newsStats } from "../src/alerts.js";
 import { compilePractice } from "../src/practice.js";
+import { applySettings, provenOf, bookFreshMs } from "../src/v7.js";
 
 const ROOT = process.cwd(), LOCAL = "https://data.local/";
+// engine settings the owner set in the hub (the data job copies them to data/settings.json); missing or unreadable = the defaults
+const SETTINGS = (() => { try { return JSON.parse(readFileSync(join(ROOT, "data", "settings.json"), "utf8")); } catch (_) { return null; } })();
+applySettings(SETTINGS);
 const UA = { "User-Agent": "bobbys-boardroom-data-job/1.0", Accept: "application/json" };
 
 // ---- the engine runs here as it does in the browser: storage in memory, data/ read from disk ----
@@ -49,6 +53,7 @@ mkdirSync(join(ROOT, ".cache"), { recursive: true });
 await build({ entryPoints: [join(ROOT, "src/boardroom.jsx")], bundle: true, platform: "node", format: "esm", outfile: out, jsx: "automatic",
   loader: { ".jsx": "jsx" }, define: { "process.env.NODE_ENV": '"production"', __BUILD__: '"tracker"' }, logLevel: "warning" });
 const { tracker: T } = await import(out + "?t=" + Date.now());
+T.applySettings(SETTINGS);                                  // the bundle carries its own copy of src/v7.js
 
 // ---- load every record on file ----
 const DIR = join(ROOT, "data", "track"), games = {};
@@ -75,8 +80,9 @@ const before = Object.keys(T.trackLoad().games).length;
 T.refreshLearned();                                         // price today's board with what has been learned so far
 
 // ---- 0. Kalshi prices: every open game, spread and total market in the series our sports trade on ----
-// The engine reads them as a technique and prices each bet at Kalshi's ask when it pays more; every logged game's
-// snapshot goes into the price log below (kept forever, committed with the tracker's records).
+// Display only (Dec 14): the engine prices every bet at the best book and never reads Kalshi as a technique; the prices are
+// attached to the games for the page, and every logged game's snapshot goes into the price log below (kept forever,
+// committed with the tracker's records).
 const KALSHI_API = "https://external-api.kalshi.com/trade-api/v2";
 let kalshiMarkets = 0;
 try {
@@ -95,7 +101,8 @@ try {
   const all = pages.flat(); kalshiMarkets = all.length;
   if (all.length) T.setKalshiBook(groupMarkets(all));
 } catch (e) { console.log("kalshi prices:", String(e.message || e).slice(0, 120)); }
-const kalshiSeen = [];                                      // [key, sport, day, time, snapshot] for every game priced this run
+// every game priced off fresh books this run (not only the ones Kalshi lists); `kal` is Kalshi's snapshot when it has one (display)
+const priced = [];
 
 // ---- 1. log today's board ----
 const logged = {}, livePrac = {};
@@ -107,7 +114,7 @@ for (const sp of T.SPORT_KEYS) {
     // v7 live practice: games in progress re-priced from the score and clock against the books' live prices (trackLive)
     if (data.live?.length) {
       await T.loadLiveOdds(sp).catch(() => null);
-      const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" }).replace(/-/g, "");
+      const today = ymd(new Date());
       let lgs = []; try { lgs = await T.leaguesOn(sp, today); } catch (_) { lgs = []; }
       const bs = await pool(lgs, 4, lg => T.board(sp, lg, today).catch(() => null));
       const rows = bs.flatMap(j => (j ? liveBoard(j, sp) : []));
@@ -116,15 +123,18 @@ for (const sp of T.SPORT_KEYS) {
     if (!data.games.length) { logged[sp] = 0; continue; }
     const ranked = T.rankSlate(data.games, sp);
     logged[sp] = T.trackSlate(ranked, sp, data.slateDate);
-    for (const r of ranked.rows) if (r.kal && r.md && r.date && Number.isFinite(Date.parse(r.date))) {
+    for (const r of ranked.rows) if (r.md && r.mkt?.fair && !r.mkt.booksStale && r.date && Number.isFinite(Date.parse(r.date))) {
       const day = T.etISO(r.date);
-      kalshiSeen.push([T.trackKey(sp, day, r.md.away.abbr, r.md.home.abbr), sp, day, r.time || "", r.kal, r.eventId || null, r.md.away.abbr, r.md.home.abbr, r.league || null, r.date, r.md.away.name || r.md.away.abbr, r.md.home.name || r.md.home.abbr]);
+      priced.push({ key: T.trackKey(sp, day, r.md.away.abbr, r.md.home.abbr), sport: sp, day, time: r.time || "", kal: r.kal || null, eventId: r.eventId || null, away: r.md.away.abbr, home: r.md.home.abbr, league: r.league || null, date: r.date,
+        awayName: r.md.away.name || r.md.away.abbr, homeName: r.md.home.name || r.md.home.abbr });
     }
   } catch (e) { logged[sp] = `error: ${String(e.message || e).slice(0, 80)}`; }
 }
 
 // ---- 2. grade what has started (finals from the scoreboard; up to 10 days back) ----
-const st = T.trackLoad(), cut = new Date(Date.now() - 10 * 864e5).toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+// ET calendar days back from today: counted on the date itself (noon UTC), so a 23- or 25-hour DST day can't skip or repeat one
+const etToday = T.etISO(new Date()), etBack = k => new Date(Date.parse(`${etToday}T12:00:00Z`) - k * 864e5).toISOString().slice(0, 10);
+const st = T.trackLoad(), cut = etBack(10);
 const graded = {};
 for (const sp of T.SPORT_KEYS) {
   const pend = Object.values(st.games).filter(g => g.sport === sp && !g.result && g.day >= cut && T.startedET(g));
@@ -134,7 +144,7 @@ for (const sp of T.SPORT_KEYS) {
 
 // ---- 2b. every finished game gets a call: one the tracker never logged before it started is rebuilt from pre-game ----
 // data (closing odds, both teams' numbers with this game taken back out), logged as late, graded, and learned from.
-const etDays = [2, 1, 0].map(k => new Date(Date.now() - k * 864e5).toLocaleDateString("en-CA", { timeZone: "America/New_York" }));
+const etDays = [2, 1, 0].map(etBack);
 const compact = d => d.replace(/-/g, "");
 const finals = {};                                          // sport -> finished games on the boards, last three days
 for (const sp of T.SPORT_KEYS) {
@@ -197,46 +207,46 @@ writeFileSync(join(ROOT, "data", "learned.json"), JSON.stringify({ updated: now,
 const KDIR = join(ROOT, "data", "kalshi", "prices"), kfiles = {}, nowGames = {};
 const kload = rel => kfiles[rel] || (kfiles[rel] = (() => { try { return JSON.parse(readFileSync(join(KDIR, rel), "utf8")); } catch (_) { return { games: {} }; } })());
 let kLogged = 0;
-for (const [key, sp, day, time, snap] of kalshiSeen) {
-  if (T.startedET({ day, time })) continue;                // the last snapshot before the start is Kalshi's close
+for (const { key, sport: sp, day, time, kal: snap } of priced) {
+  if (!snap || T.startedET({ day, time })) continue;       // the last snapshot before the start is Kalshi's close
   if (logSnap(kload(logFile(sp, day)), key, { sport: sp, day }, snap, now)) { kLogged++; nowGames[key] = { ...snap, at: now }; }
 }
 for (const [rel, f] of Object.entries(kfiles)) { mkdirSync(join(KDIR, rel.split("/")[0]), { recursive: true }); writeFileSync(join(KDIR, rel), JSON.stringify({ updated: now, games: f.games })); }
 mkdirSync(join(ROOT, "data", "kalshi"), { recursive: true });
 writeFileSync(join(ROOT, "data", "kalshi", "now.json"), JSON.stringify({ updated: now, games: nowGames }));
 
-// ---- 3c. price alerts: Kalshi behind the sharp books, and news Kalshi hasn't priced in (src/alerts.js) ----
+// ---- 3c. price alerts: the best book price over the books' fair price, and news the books haven't priced in (src/alerts.js) ----
 {
   const readJ = p => { try { return JSON.parse(readFileSync(join(ROOT, p), "utf8")); } catch (_) { return null; } };
-  // FRESH: the books' last pull, 45 min like the engine's (it was 20, but tomorrow's games are pulled every 30 min, so
-  // every evening nothing qualified and the ticker went blank)
-  const ODDS = {}, FRESH = 45 * 60e3, nowMs = Date.now(), stale = [], news = [];
-  // price alerts (Dec 13: watch the books): the best price at any fresh book, or on Kalshi (fee in), 2%+ over the books'
+  // FRESH: the books' last pull, V7.bookFreshMin like the engine's (it was 20, but tomorrow's games are pulled every 30
+  // min, so every evening nothing qualified and the ticker went blank)
+  const ODDS = {}, FRESH = bookFreshMs(), nowMs = Date.now(), stale = [], news = [];
+  // price alerts (Dec 13: watch the books; Dec 14: books only): the best price at any fresh book, 2%+ over the books'
   // fair price (6+ fresh books, or 4+ with Pinnacle or Circa), in every market; the v7 price gap, wherever it is
   const CONS = {}, consOf = (sp, eid) => {
     const k = `${sp}|${eid}`; if (k in CONS) return CONS[k];
     const f = (ODDS[sp] = ODDS[sp] || readJ(`data/odds/${sp}.json`) || { games: {} }).games?.[eid];
     if (!f || !(nowMs - Date.parse(f.at || 0) <= FRESH)) return (CONS[k] = null);   // the books' prices have to be fresh
-    const fb = freshBooks(f.books, 45 * 60e3, nowMs), c = Object.keys(fb).length ? consensus(fb, { now: nowMs, maxAge: 45 * 60e3, trust: true, hist: f.hist || null }) : null;   // trusted prices only (Dec 16)
+    const fb = freshBooks(f.books, FRESH, nowMs), c = Object.keys(fb).length ? consensus(fb, { now: nowMs, maxAge: FRESH, trust: true, hist: f.hist || null }) : null;   // trusted prices only (Dec 16)
     return (CONS[k] = c ? { c, f, titles: Object.fromEntries(Object.entries(fb).map(([bk, b]) => [bk, b.title || bk])) } : null);
   };
-  for (const [key, sp, day, time, snap, eid, aAbbr, hAbbr, league, date, aName, hName] of kalshiSeen) {
+  for (const { key, sport: sp, day, time, kal, eventId: eid, away: aAbbr, home: hAbbr, league, date, awayName: aName, homeName: hName } of priced) {
     if (T.startedET({ day, time }) || !eid) continue;
     const g = consOf(sp, eid); if (!g) continue;
-    const proven = mk => { const x = learned?.[sp]?.clv7?.[mk]; return !!(x && x.n >= 50 && x.mean >= 0); };
-    for (const x of bookGaps(g.c, snap, g.titles)) stale.push({ sport: sp, key, day, time, date, league, eventId: eid, away: aAbbr, home: hAbbr, awayName: aName, homeName: hName,
+    const proven = mk => provenOf(learned?.[sp]?.clv7?.[mk]);
+    for (const x of bookGaps(g.c, kal, g.titles)) stale.push({ sport: sp, key, day, time, date, league, eventId: eid, away: aAbbr, home: hAbbr, awayName: aName, homeName: hName,
       team: x.market === "TOT" ? (x.side === "over" ? "Over" : "Under") : x.side === "home" ? hAbbr : x.side === "away" ? aAbbr : "Draw", ...x, oddsAt: g.f.at, proven: proven(x.market) });
   }
   const NEWS = readJ("data/news/injuries.json"), seenBy = {}, NLOG = readJ("data/news/alerts-log.json") || {};
   mkdirSync(join(ROOT, "data", "news"), { recursive: true });
-  for (const x of kalshiSeen) for (const ab of [x[6], x[7]]) { const k = `${x[1]}|${ab}`; if (!seenBy[k] || x[2] < seenBy[k][2]) seenBy[k] = x; }   // each team's next game
+  for (const x of priced) for (const ab of [x.away, x.home]) { const k = `${x.sport}|${ab}`; if (!seenBy[k] || x.day < seenBy[k].day) seenBy[k] = x; }   // each team's next game
   for (const fl of (NEWS?.flips || []).filter(f => f.key && nowMs - Date.parse(f.at) < 6 * 3600e3)) {
     const x = seenBy[`${fl.sport}|${fl.abbr}`];
     if (!x) continue;
-    const [key, sp, day, time] = x, side = fl.abbr === x[7] ? "home" : "away";
+    const { key, sport: sp, day, time } = x, side = fl.abbr === x.home ? "home" : "away";
     if (T.startedET({ day, time })) continue;
     // priced in yet? the books' fair price since we saw the change (books only: no book history, no verdict)
-    const g = x[5] ? consOf(sp, x[5]) : null, gameOdds = (ODDS[sp] || {}).games?.[x[5]];
+    const g = x.eventId ? consOf(sp, x.eventId) : null, gameOdds = (ODDS[sp] || {}).games?.[x.eventId];
     const chk = newsBooks(fl, gameOdds, side, nowMs);
     news.push({ sport: sp, key, day, time, team: fl.abbr, side, player: fl.name, pos: fl.pos, from: fl.from, to: fl.to, rating: fl.rating, reported: fl.reported || fl.at, note: fl.note, ...(chk || {}) });
     // logged once, to be graded: the bet the news favours, at the best book price right now
@@ -248,7 +258,7 @@ writeFileSync(join(ROOT, "data", "kalshi", "now.json"), JSON.stringify({ updated
   const GAMES = T.trackLoad().games;
   for (const [id, e] of Object.entries(NLOG)) {
     if (e.res) continue;
-    if (!T.startedET({ day: e.day, time: e.time })) { const x = kalshiSeen.find(k => k[0] === e.key), g = x?.[5] ? consOf(e.sport, x[5]) : null, F = g?.c?.fair?.ml; if (F?.[e.bet] != null) { e.closeFair = +F[e.bet].toFixed(3); e.closeAt = now; } continue; }
+    if (!T.startedET({ day: e.day, time: e.time })) { const x = priced.find(k => k.key === e.key), g = x?.eventId ? consOf(e.sport, x.eventId) : null, F = g?.c?.fair?.ml; if (F?.[e.bet] != null) { e.closeFair = +F[e.bet].toFixed(3); e.closeAt = now; } continue; }
     const r = GAMES[e.key]?.result; if (!r) { if (nowMs - Date.parse(e.seen) > 10 * 864e5) delete NLOG[id]; continue; }
     const gr = gradeNews(e, r, e.closeFair); if (gr) Object.assign(e, gr, { graded: now });
   }
@@ -260,16 +270,16 @@ writeFileSync(join(ROOT, "data", "kalshi", "now.json"), JSON.stringify({ updated
   for (const g of Object.values(T.trackLoad().games)) {
     if (g.result || g.v !== 7 || T.startedET(g) || !(g.pick || g.practice)) continue;
     const pl = (g.plays || []).find(p => p.key === (g.pick || g.practice)); if (!pl) continue;
-    const ks = kalshiSeen.find(x => x[0] === g.key);
+    const ks = priced.find(x => x.key === g.key);
     (g.pick ? picks : practice).push({ sport: g.sport, key: g.key, day: g.day, time: g.time || "", away: g.away?.abbr, home: g.home?.abbr, awayName: g.away?.name, homeName: g.home?.name, market: pl.market, side: pl.side, line: pl.line ?? null, odds: pl.odds, mev: pl.mev ?? null, book: pl.book || (pl.venue === "kalshi" ? "Kalshi" : null), grade: g.grade || null,
-      eventId: ks?.[5] || null, league: ks?.[8] || g.league || null, date: ks?.[9] || null });
+      eventId: ks?.eventId || null, league: ks?.league || g.league || null, date: ks?.date || null });
   }
   // the free books feed (Action Network) is unofficial: flag any sport with games still to come whose pull has gone stale
-  const AN = readJ("data/odds/an.json"), etToday = new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" }).replace(/-/g, ""), feed = [];
-  const upcoming = new Set(kalshiSeen.filter(x => !T.startedET({ day: x[2], time: x[3] })).map(x => x[1]));
+  const AN = readJ("data/odds/an.json"), etCompact = ymd(new Date()), feed = [];
+  const upcoming = new Set(priced.filter(x => !T.startedET(x)).map(x => x.sport));
   for (const sp of upcoming) {
     if (!["NFL", "CFB", "NBA", "WNBA", "CBB", "CBBW", "NHL", "MLB", "Soccer"].includes(sp)) continue;
-    const last = AN?.last?.[`${sp}|${sp === "NFL" || sp === "CFB" ? "week" : etToday}`], mins = last ? Math.round((nowMs - Date.parse(last)) / 60e3) : null;
+    const last = AN?.last?.[`${sp}|${sp === "NFL" || sp === "CFB" ? "week" : etCompact}`], mins = last ? Math.round((nowMs - Date.parse(last)) / 60e3) : null;
     if (mins == null || mins > (sp === "NFL" || sp === "CFB" ? 75 : 40)) feed.push({ sport: sp, mins, last: last || null });
   }
   const newsGrade = newsStats(NLOG);

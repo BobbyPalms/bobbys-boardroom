@@ -129,7 +129,7 @@ check("model against the side: no pick", /against this side/.test(bar({ wc: 0.40
 check("no closing-line proof yet: practice pick", bar({})?.practice === true && /Practice pick/.test(bar({}).why));
 T.setLearned("NBA", { clv7: { ML: { n: 60, mean: -0.004 } } });
 check("v7 CLV still negative after 60 bets: practice", bar({})?.practice === true);
-T.setLearned("NBA", { clv7: { ML: { n: 60, mean: 0.006 } } });
+T.setLearned("NBA", { clv7: { ML: { n: 60, mean: 0.006, se: 0.002 } } });
 check("v7 CLV proven, the gap at Kalshi: official", bar({ venue: "kalshi" }) === null);
 check("Dec 13: beating the books: a proven gap at a book is official, whatever Kalshi's price", bar({ book: "FanDuel", kOdds: -102 }) === null);
 check("Dec 13: ...and when Kalshi doesn't list the bet at all", bar({ book: "FanDuel" }) === null);
@@ -137,11 +137,11 @@ check("v7 CLV proven, a book has the best price but Kalshi clears 2% too: offici
 { const g = E.v7Gap(mk({ kOdds: 106 }), recF(8), "NBA"); check("Kalshi's own gap and stake are worked out", Math.abs(g.kmev - 0.03) < 1e-9 && g.kStake > 0, g); }
 { const g = E.v7Gap(mk(), recF(8), "NBA"); check("the price it becomes a bet at: a 2% gap over 50% is +104", g.need7 === 104, g.need7); }
 { const c = E.algoCallV7([mk({ odds: 112 })], recF(8).mkt, "NBA"); check("deep dive: the same v7 gate as the slate (a proven market's gap at a book is official)", c.kind === "official" && c.g === "B", c); }
-{ T.setLearned("NBA", {}); const c = E.algoCallV7([mk({ odds: 112 })], recF(8).mkt, "NBA"); check("deep dive: an unproven market's gap is practice", c.kind === "practice" && /Practice pick/.test(c.why), c); T.setLearned("NBA", { clv7: { ML: { n: 60, mean: 0.006 } } }); }
+{ T.setLearned("NBA", {}); const c = E.algoCallV7([mk({ odds: 112 })], recF(8).mkt, "NBA"); check("deep dive: an unproven market's gap is practice", c.kind === "practice" && /Practice pick/.test(c.why), c); T.setLearned("NBA", { clv7: { ML: { n: 60, mean: 0.006, se: 0.002 } } }); }
 { const c = E.algoCallV7([mk({ odds: -105 })], recF(8).mkt, "NBA"); check("deep dive: under the gap bar is a pass with the reason", c.kind === "pass" && /2% bar/.test(c.why), c); }
 { const L = E.callLines([mk({ odds: 112 })], { priced: recF(8).mkt }, true, "NBA", recF(8).mkt); check("deep dive text: the model's view is labelled a check, the call is v7", /Model's view/.test(L[0]) && /Best bet \(v7\)/.test(L[1]), L); }
 check("proof is per market (spreads still practice)", bar({ key: "sp-away", market: "SPR", side: "away", line: 3.5 })?.practice === true);
-T.setLearned("NBA", { clv7: { ML: { n: 60, mean: 0.006 } }, bench: ["ML"] });
+T.setLearned("NBA", { clv7: { ML: { n: 60, mean: 0.006, se: 0.002 } }, bench: ["ML"] });
 check("a benched market stays off", /benched/.test(bar({})?.why || "") && !bar({}).practice);
 check("grades: A needs a 5% gap and 10 books", E.gradeV7({ mev: 0.06, fairN: 12 }) === "A" && E.gradeV7({ mev: 0.06, fairN: 8 }) === "B" && E.gradeV7({ mev: 0.021, fairN: 8 }) === "C" && E.gradeV7({ mev: 0 }) === "PASS");
 

@@ -6,8 +6,8 @@
 // allowed to see the tab. It is never copied to the public data folder.
 
 import { legFromRow, gradeLeg } from "./bets.js";
+import { V7, gapOf, isSuspect, dupsOf, proofEntries, proofOf } from "./v7.js";
 
-const MAX_GAP = 0.10;   // V7.maxGap: a bigger gap was a bad listing (see odds.js saneBooks), kept out of the proof
 const abbrOf = (g, side) => (side === "home" ? g.home?.abbr || g.home?.name : g.away?.abbr || g.away?.name) || side;
 export function betName(g, e) {
   if (e.market === "TOT") return `${e.side === "over" ? "Over" : "Under"} ${e.line}`;
@@ -27,14 +27,13 @@ export function compilePractice(games, { learned = {}, news = {}, now = Date.now
     const game = { sport: g.sport, key: g.key, day: g.day, time: g.time || "", away: g.away?.abbr || g.away?.name || "", home: g.home?.abbr || g.home?.name || "", awayName: g.away?.name || "", homeName: g.home?.name || "",
       score: g.result ? [g.result.as, g.result.hs] : null };
     // Dec 16: the later of two entries on opposite sides of one market (one price was stale): flagged, not counted
-    const firstSide = {}, dup = new Set();
-    for (const e of [...(g.entries || [])].filter(e => e.v === 7 && !(Number.isFinite(e.ev) && e.ev > MAX_GAP)).sort((x, y) => (x.at || 0) - (y.at || 0))) { if (firstSide[e.market] == null) firstSide[e.market] = e.side; else if (firstSide[e.market] !== e.side) dup.add(e); }
+    const dup = dupsOf(g.entries);
     for (const e of g.entries || []) {
       if (!(e.v === 7 && e.practice) || !(e.at >= cut)) continue;
-      if (Number.isFinite(e.ev) && e.ev > MAX_GAP) continue;      // a bad listing (10%+ gap) was never a real pick: left out everywhere
+      if (isSuspect(e)) continue;      // a bad listing (gap over V7.maxGap) was never a real pick: left out everywhere
       const pl = (g.plays || []).find(p => p.key === e.key);
       picks.push({ ...game, at: e.at, bet: betName(g, e), market: e.market, side: e.side, line: e.line ?? null, odds: e.odds, book: e.book || (e.venue === "kalshi" ? "Kalshi" : null),
-        gap: r3(e.ev), stake: e.stake ?? null, model: r3(pl?.mp), closeFair: r3(e.pc), clv: r3(e.clv), res: e.res || null, u: r2(e.u),
+        gap: r3(gapOf(e)), stake: e.stake ?? null, model: r3(pl?.mp), closeFair: r3(e.pc), clv: r3(e.clv), res: e.res || null, u: r2(e.u),
         status: e.res ? "graded" : g.result ? "closed" : "pending", ...(dup.has(e) ? { twoSided: true } : {}) });
     }
     for (const e of g.livePrac || []) {
@@ -50,20 +49,27 @@ export function compilePractice(games, { learned = {}, news = {}, now = Date.now
   // per sport: the closing-line proof per market (suspect entries left out, as learnFrom does), the practice record,
   // and live practice
   const sports = {};
-  const S = sp => (sports[sp] = sports[sp] || { sport: sp, proof: Object.fromEntries(MK.map(m => [m, { n: 0, clv: null, beat: null, need: 50 }])), rec: { n: 0, w: 0, l: 0, p: 0, units: 0, pending: 0, twoSided: 0 }, live: { n: 0, w: 0, l: 0, units: 0, pending: 0 } });
+  const S = sp => (sports[sp] = sports[sp] || { sport: sp, proof: Object.fromEntries(MK.map(m => [m, { n: 0, clv: null, beat: null, need: V7.clvMin }])), rec: { n: 0, w: 0, l: 0, p: 0, units: 0, pending: 0, twoSided: 0 }, live: { n: 0, w: 0, l: 0, units: 0, pending: 0 } });
   const acc = {};
   for (const p of picks) {
     const s = S(p.sport);
     if (p.twoSided) { s.rec.twoSided++; continue; }                // listed, but out of the record and the proof
     if (!p.res) { s.rec.pending++; } else { s.rec.n++; if (p.res === "W") s.rec.w++; else if (p.res === "L") s.rec.l++; else s.rec.p++; s.rec.units += p.u || 0; }
-    if (p.clv != null) { const k = `${p.sport}|${p.market}`; (acc[k] = acc[k] || []).push(p.clv); }
   }
-  for (const [k, xs] of Object.entries(acc)) {
-    const [sp, m] = k.split("|"), q = S(sp).proof[m];
-    q.n = xs.length; q.clv = r3(xs.reduce((t, x) => t + x, 0) / xs.length); q.beat = r3(xs.filter(x => x > 0).length / xs.length); q.need = Math.max(0, 50 - xs.length);
-    q.proven = xs.length >= 50 && q.clv >= 0;
+  // the closing-line proof is the gate's own, all time (no 60-day window): v7 entries, official and practice, never a bad
+  // listing, the later side of a market or a Kalshi price (v7.js proofEntries / proofOf)
+  for (const g of Object.values(games || {})) {
+    if (!g?.sport) continue;
+    for (const m of MK) {
+      const es = proofEntries(g.entries).filter(e => e.market === m && Number.isFinite(e.clv)); if (!es.length) continue;
+      (acc[`${g.sport}|${m}`] = acc[`${g.sport}|${m}`] || []).push(...es);
+    }
   }
-  // the engine's own count (learned.json) for comparison: it counts official v7 bets too (none so far)
+  for (const [k, es] of Object.entries(acc)) {
+    const [sp, m] = k.split("|"), q = S(sp).proof[m], pr = proofOf(es);
+    Object.assign(q, { n: pr.n, clv: r3(pr.mean), beat: r3(es.filter(e => e.clv > 0).length / pr.n), need: Math.max(0, V7.clvMin - pr.n), lo95: r3(pr.lo95), proven: pr.proven });
+  }
+  // the engine's own count (learned.json) beside it: the same rule, so n matches unless the file is older than the records
   for (const [sp, L] of Object.entries(learned?.sports || {})) if (L?.clv7?.all?.n) for (const m of MK) { const q = S(sp).proof[m]; if (L.clv7[m]?.n != null) q.engine = { n: L.clv7[m].n, clv: L.clv7[m].mean ?? null }; }
   for (const x of live) { const s = S(x.sport).live; if (x.old) continue; if (!x.res) s.pending++; else { s.n++; if (x.res === "W") s.w++; else if (x.res === "L") s.l++; s.units += x.u || 0; } }
   for (const s of Object.values(sports)) { s.rec.units = r2(s.rec.units); s.live.units = r2(s.live.units); }
