@@ -41,7 +41,7 @@ h2{font-family:var(--disp);font-weight:500;font-size:16px;margin:40px 0 16px}
 .grid{display:grid;gap:16px}
 .bots{grid-template-columns:repeat(auto-fill,minmax(320px,1fr))}
 .card{background:var(--s1);border:1px solid var(--line);border-radius:14px;padding:20px}
-.card h3{margin:0;font-family:var(--disp);font-weight:500;font-size:15px}
+.card h3,.card .ch{margin:0;font-family:var(--disp);font-weight:500;font-size:15px}
 .row{display:flex;align-items:center;gap:8px}
 .between{justify-content:space-between}
 .role{color:var(--t2);font-size:13px;margin:4px 0 16px}
@@ -126,14 +126,14 @@ input[type=number],select{font:inherit;width:100%;background:var(--s2);color:var
   <p class="sub">The bots that keep the board running, and the agents that upgraded it. Every number comes from the data job's own records; levels follow from those numbers.</p>
   <div class="hero">
     <div class="card squad">
-      <div class="row between"><h3>Squad</h3><span class="lvl" id="squadLvl">level 1</span></div>
+      <div class="row between"><h2 class="ch">Squad</h2><span class="lvl" id="squadLvl">level 1</span></div>
       <div class="role">Total XP across every bot and agent</div>
       <div class="big num" id="squadXp">0</div>
       <div class="xp"><i id="squadBar" style="width:0"></i></div>
       <div class="muted" id="squadNext"></div>
     </div>
     <div class="card">
-      <div class="row between"><h3>Today's board</h3><span class="tag" id="boardTag">checking</span></div>
+      <div class="row between"><h2 class="ch">Today's board</h2><span class="tag" id="boardTag">checking</span></div>
       <div class="stats">
         <div class="stat"><div class="k">Price gaps</div><div class="v num" id="aGaps">–</div></div>
         <div class="stat"><div class="k">Practice picks</div><div class="v num" id="aPrac">–</div></div>
