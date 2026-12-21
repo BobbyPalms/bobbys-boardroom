@@ -221,9 +221,11 @@ const fromHash = () => show(["hq", "quests", "settings", "data"].includes(locati
 fromHash(); addEventListener("hashchange", fromHash);
 
 // ---------- bots ----------
-function streakOf(runs) { let s = 0; for (const r of runs.filter(r => r.status === "completed")) { if (!r.ok) break; s++; } return s; }
+// a run the job cancels on purpose (a newer run replaced it in the queue) is neither a pass nor a failure
+const counted = runs => runs.filter(r => r.status === "completed" && r.conclusion !== "cancelled" && r.conclusion !== "skipped");
+function streakOf(runs) { let s = 0; for (const r of counted(runs)) { if (!r.ok) break; s++; } return s; }
 function bots(h) {
-  const runs = h.runs || [], done = runs.filter(r => r.status === "completed"), last = runs[0];
+  const runs = h.runs || [], done = counted(runs), last = runs[0];
   const runAge = last ? (Date.now() - Date.parse(last.started)) / 6e4 : Infinity;
   const dataState = !runs.length ? ["mid", "no run records in this feed"] : done.slice(0, 3).length === 3 && done.slice(0, 3).every(r => !r.ok) ? ["off", "last three runs failed"] : runAge > 20 ? ["mid", `quiet for ${Math.round(runAge)} min`] : ["on", "on shift"];
   const pullAge = h.books?.lastPull ? (Date.now() - Date.parse(h.books.lastPull)) / 6e4 : Infinity, stale = h.alerts?.staleFeeds || [];
@@ -253,7 +255,7 @@ function card(b) {
     <div class="live"><span class="dot ${b.state[0]}"></span>${esc(b.state[1])}</div>
     ${L ? `<div class="xp" title="${esc(b.why)}"><i style="width:${Math.round(100 * L.into / L.need)}%"></i></div><div class="muted num" style="font-size:12px">${b.xp.toLocaleString()} XP · ${(L.need - L.into).toLocaleString()} to level ${L.l + 1} · ${esc(b.why)}</div>` : ""}
     <div class="stats">${b.stats.map(([k, v, s]) => `<div class="stat"><div class="k">${esc(k)}</div><div class="v num">${esc(v)}</div><div class="k">${esc(s)}</div></div>`).join("")}</div>
-    ${b.strip ? `<div class="strip" role="img" aria-label="Last ${b.strip.length} runs, newest first: ${b.strip.filter(r => r.ok).length} passed">${b.strip.map(r => `<i class="${r.status !== "completed" ? "run" : r.ok ? "ok" : "no"}" title="Run ${N(r.n)} · ${esc(et(r.started))} · ${esc(r.conclusion || r.status)}"></i>`).join("")}</div>` : ""}
+    ${b.strip ? `<div class="strip" role="img" aria-label="Last ${b.strip.length} runs, newest first: ${b.strip.filter(r => r.ok).length} passed, ${b.strip.filter(r => r.status === "completed" && !r.ok && r.conclusion !== "cancelled").length} failed">${b.strip.map(r => `<i class="${r.status !== "completed" ? "run" : r.ok ? "ok" : r.conclusion === "cancelled" || r.conclusion === "skipped" ? "" : "no"}" title="Run ${N(r.n)} · ${esc(et(r.started))} · ${esc(r.conclusion || r.status)}"></i>`).join("")}</div>` : ""}
   </article>`;
 }
 function crewCards(h) {
