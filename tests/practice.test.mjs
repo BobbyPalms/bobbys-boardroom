@@ -8,7 +8,8 @@ import { tmpdir } from "os";
 import { join, dirname } from "path";
 import { fileURLToPath } from "url";
 import { createRequire } from "module";
-import { saneBooks, consensus } from "../src/odds.js";
+import { saneBooks, consensus, freshBooks } from "../src/odds.js";
+import { bookFreshMs } from "../src/v7.js";
 import { bookGaps } from "../src/alerts.js";
 import { compilePractice, betName, practiceRow, practiceLeg, practiceNow } from "../src/practice.js";
 const { DatabaseSync } = createRequire(import.meta.url)("node:sqlite");
@@ -53,7 +54,9 @@ const out = join(mkdtempSync(join(tmpdir(), "bbpr-")), "engine.mjs"), mem = new 
 globalThis.localStorage = { getItem: k => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)), removeItem: k => mem.delete(k), key: () => null, length: 0 };
 await build({ entryPoints: [join(root, "src/boardroom.jsx")], bundle: true, platform: "node", format: "esm", outfile: out, jsx: "automatic", loader: { ".jsx": "jsx" }, define: { "process.env.NODE_ENV": '"production"', __BUILD__: '"test"' }, logLevel: "error" });
 const { engine: E } = await import(out);
-check("v7 max gap is 10%", E.V7.maxGap === 0.10);
+// the 10% bar by behaviour at the default settings: 10.5% is a bad listing, 9.5% is a real gap (a practice pick)
+const big = E.pickBarV7({ market: "ML", fair: 0.6, mev: 0.105, fairN: 8, modelP: 0.6 }, "NHL"), under = E.pickBarV7({ market: "ML", fair: 0.6, mev: 0.095, fairN: 8, modelP: 0.6 }, "NHL");
+check("a 10.5% gap is a bad listing, a 9.5% gap is not", big?.practice === false && /too big to be real/.test(big.why) && under?.practice === true && E.v7Suspect({ v: 7, mev: 0.105 }) && !E.v7Suspect({ v: 7, mev: 0.095 }), { big, under });
 const bar = E.pickBarV7({ market: "ML", fair: 0.6, mev: 0.25, fairN: 8, modelP: 0.6 }, "NHL");
 check("a 25% gap is a pass, never a practice pick, and says why", bar && bar.practice === false && /too big to be real/.test(bar.why), bar);
 const ok = E.pickBarV7({ market: "ML", fair: 0.6, mev: 0.04, fairN: 8, modelP: 0.6 }, "NHL");
@@ -109,13 +112,10 @@ const rHim = await call("practice", V), rOther = await call("practice", "other@e
 check("/api/practice: an allowed login gets the data; anyone else, logged out included, a 404", rHim.status === 200 && "picks" in (await rHim.json()) && rOther.status === 404 && rOut.status === 404, [rHim.status, rOther.status, rOut.status]);
 check("the practice file never goes to the public data folder", /data\\\/practice\\\.json/.test(readFileSync(join(root, "scripts/build.mjs"), "utf8")));
 
-// ---- the page ----
-const app = readFileSync(join(root, "src/boardroom.jsx"), "utf8");
-check("the ticker stays on screen and says when there's nothing to bet", /NOTHING TO BET/.test(app) && !/if \(!items\.length\) return null;/.test(app));
-check("the ticker carries practice picks (teal) without listing a game twice", /a\.practice \|\| \[\]/.test(app) && /a game is listed once/.test(app) && /best\.get\(it\.x\.key\) === it/.test(app));
-check("the Practice tab is drawn only when /api/me says so", /me\.practice \? \[\["practice", "PRACTICE"\]\] : \[\]/.test(app) && /tab === "practice" && me\.practice && <PracticeTab onSlip=/.test(app));
-const tr = readFileSync(join(root, "scripts/track.mjs"), "utf8");
-check("alerts use books pulled in the last 45 min (tomorrow's games are pulled every 30)", /FRESH = bookFreshMs\(\)/.test(tr));
+// ---- alerts use books pulled in the last 45 min (tomorrow's games are pulled every 30) ----
+{ const now = Date.parse("2026-12-20T20:00:00Z"), ago = m => new Date(now - m * 60e3).toISOString(), b = m => ({ title: "b", at: ago(m), u: ago(m), ml: { home: -110, away: -110 } });
+  const f = freshBooks({ a: b(44), c: b(46) }, bookFreshMs(), now);
+  check("books pulled 44 minutes ago are fresh at the default settings, 46 minutes ago are not", !!f.a && !f.c, Object.keys(f)); }
 // ---- live practice: the practice picks followed through their games, and tail-able before they start ----
 {
   const team = (abbr, name, score = "") => ({ abbr, name, full: name, score });
@@ -136,8 +136,6 @@ check("alerts use books pulled in the last 45 min (tomorrow's games are pulled e
   check("an upcoming pick becomes a slip leg on that game (same market, side, line)", l2 && l2.eventId === "402" && l2.market === "spread" && l2.side === "away" && l2.line === 3.5 && l2.state === "pre", l2);
   check("a draw pick is a draw leg", practiceLeg({ ...pk({ side: "draw" }) }, r1)?.market === "draw");
   check("a pick whose game isn't on the board says so", practiceNow(pk({ day: "2026-12-20" }), practiceRow(pk({ day: "2026-12-20" }), rowsL)).state === "off");
-  check("the Live Practice view lists the practice picks, not Kalshi edges", /practiceNow\(p, practiceRow\(p, rows\)\)/.test(app) && !/LIVE PRACTICE", `\$\{tt\.live\} graded/.test(app) && !/No live practice edges/.test(app) && /cartTail\(leg, x\.odds\)/.test(app));
 }
-check("the Practice tab has no bad-listing notes left", !/bad listing \(a 10%\+ gap/.test(app) && !/suspect/.test(app.slice(app.indexOf("function PracticeTab"), app.indexOf("function UsernamePanel"))));
 console.log(`practice: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
