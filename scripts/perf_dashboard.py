@@ -1,13 +1,15 @@
 # Builds the data files for the "Algorithm performance since Nov 30" dashboard from the Boardroom's graded log
 # (data/track) and data/learned.json. Run from the repo root:  python3 scripts/perf_dashboard.py [out_dir]
 # Writes sports.json, daily.json, v7.json, edge.json, books.json, live.json, twosided.json and v7daily.json ({rows, meta}). Periods: "before" = Nov 3-29 2026 (fixed), "since" =
-# Nov 30 2026 through today (Eastern). The daily scheduled task uploads the three files to the dashboard.
+# Nov 30 2026 through today (Eastern, America/New_York). The daily scheduled task uploads the eight files to the dashboard.
 # Units are flat 1u per play at the logged price. Soccer moneylines are graded three-way (a draw loses).
-import json, glob, math, collections, os, sys, datetime, subprocess
+import json, glob, math, collections, os, sys, datetime, subprocess, re
+from zoneinfo import ZoneInfo
+ET = ZoneInfo('America/New_York')
 REPO = os.getcwd()
 OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(REPO, 'dist-dashboard')
 os.makedirs(OUT, exist_ok=True)
-TODAY = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=5)).strftime('%Y-%m-%d')
+TODAY = datetime.datetime.now(ET).strftime('%Y-%m-%d')
 G = {}
 for f in glob.glob(REPO + '/data/track/*/*.json'): G.update(json.load(open(f))['games'])
 def dec(o): return 1 + o / 100 if o > 0 else 1 + 100 / -o
@@ -78,19 +80,32 @@ json.dump({'rows': rows, 'meta': meta}, open(os.path.join(OUT, 'sports.json'), '
 json.dump({'rows': drows, 'meta': meta}, open(os.path.join(OUT, 'daily.json'), 'w'))
 # ---- v7: practice and official picks, their closing-line value, and the 50-bet proof each market needs ----
 L = json.load(open(REPO + '/data/learned.json')).get('sports', {})
-V7S = ['Soccer', 'CBB', 'CBBW', 'NBA', 'NHL', 'NFL', 'CFB']
+V7S = ['Soccer', 'CBB', 'CBBW', 'NBA', 'NHL', 'NFL', 'CFB', 'Tennis']
+NAME['Tennis'] = 'Tennis'
+# src/settings.js is the source of truth for the v7 thresholds; fall back to 50 / 0.10 if the file can't be parsed
+def setting(k, fb):
+    try: return float(re.search(k + r':\s*\{\s*def:\s*([\d.]+)', open(REPO + '/src/settings.js').read()).group(1))
+    except (OSError, AttributeError): return fb
+PROOF_N, MAX_GAP = int(setting('clvMin', 50)), setting('maxGap', 0.10)
+gap_of = lambda e: e.get('mev', e.get('ev'))   # price gap; older entries only have the model EV
 v7rows = []
 for sp in V7S:
     for mk, mname in [('ML', 'Moneyline'), ('SPR', 'Spread'), ('TOT', 'Total')]:
         es = [(g, e) for g in G.values() if g.get('sport') == sp for e in g.get('entries', []) if e.get('v') == 7 and e.get('market') == mk]
+        if sp == 'Tennis' and not es: continue   # only the markets tennis actually has
         gr = [(g, e) for g, e in es if g.get('result') and e.get('res')]
         cl = [e['clv'] for g, e in gr if isinstance(e.get('clv'), (int, float))]
-        c7 = ((L.get(sp) or {}).get('clv7') or {}).get(mk) or {}
-        n7, m7 = c7.get('n', 0) or 0, c7.get('mean')
+        # proof counts graded entries priced at the books (Kalshi-priced and 10%+ bad listings left out, as the engine does)
+        pc = [e['clv'] for g, e in gr if e.get('venue') != 'kalshi' and (gap_of(e) or 0) <= MAX_GAP and isinstance(e.get('clv'), (int, float))]
+        n7 = len(pc); m7 = sum(pc) / n7 if n7 else None
+        sd = math.sqrt(sum((x - m7) ** 2 for x in pc) / (n7 - 1)) if n7 > 1 else None
+        lo95 = m7 - 1.645 * sd / math.sqrt(n7) if sd is not None else None
+        proven = n7 >= PROOF_N and m7 >= 0 and lo95 is not None and lo95 > 0
         v7rows.append({'sport': NAME[sp], 'key': f'{sp}-{mk}', 'market': mname, 'logged': len(es), 'practice': sum(1 for _, e in es if e.get('practice')),
             'graded': len(gr), 'units': round(sum(e.get('u') or 0 for _, e in gr), 2), 'clv_n': len(cl), 'clv_mean': round(100 * sum(cl) / len(cl), 2) if cl else None,
-            'clv_beat': round(100 * sum(1 for x in cl if x > 0) / len(cl)) if cl else None, 'proof_n': n7, 'proof_needed': 50,
-            'status': 'Official' if n7 >= 50 and (m7 or 0) >= 0 else 'Practice'})
+            'clv_beat': round(100 * sum(1 for x in cl if x > 0) / len(cl)) if cl else None, 'proof_n': n7, 'proof_needed': PROOF_N,
+            'proof_lo95': round(100 * lo95, 2) if lo95 is not None else None, 'proof_proven': proven,
+            'status': 'Official' if proven else 'Practice'})
 json.dump({'rows': v7rows, 'meta': meta}, open(os.path.join(OUT, 'v7.json'), 'w'))
 # ---- Dec 16: where v7's edge comes from (the "Since the change" section) ----
 # Every v7 practice entry at a real price (a 10%+ gap is a bad listing, left out as the engine does). For each, the books'
@@ -98,18 +113,18 @@ json.dump({'rows': v7rows, 'meta': meta}, open(os.path.join(OUT, 'v7.json'), 'w'
 # closing-line value splits into the gap it was taken at and how far the books' fair price moved its way before the start.
 # Only that movement is the market agreeing with the pick; a gap at a book that is slow to move closes as CLV anyway.
 MAJOR = {'DraftKings', 'FanDuel', 'BetMGM', 'Caesars', 'bet365', 'Pinnacle', 'Circa'}
-def day_of(ms): return (datetime.datetime.fromtimestamp(ms / 1000, datetime.timezone.utc) - datetime.timedelta(hours=5)).strftime('%Y-%m-%d')
+def day_of(ms): return datetime.datetime.fromtimestamp(ms / 1000, ET).strftime('%Y-%m-%d')
 P7 = []
 for g in G.values():
     seen = {}
     for e in sorted(g.get('entries', []), key=lambda e: e.get('at') or 0):
-        if e.get('v') != 7 or not e.get('practice') or (e.get('ev') or 0) > 0.10: continue
+        if e.get('v') != 7 or not e.get('practice') or (gap_of(e) or 0) > MAX_GAP: continue
         mk = e.get('market'); dup = mk in seen and seen[mk] != e.get('side')     # the other side of a market already logged
         seen.setdefault(mk, e.get('side'))
         x = {'sp': g.get('sport'), 'game': f"{(g.get('away') or {}).get('abbr', '')} @ {(g.get('home') or {}).get('abbr', '')}", 'gday': g.get('day'), 'mk': mk, 'side': e.get('side'),
-             'odds': e.get('odds'), 'book': e.get('book') or 'Kalshi', 'at': e.get('at') or 0, 'res': e.get('res'), 'u': e.get('u') or 0, 'clv': e.get('clv'), 'dup': dup}
-        if all(isinstance(e.get(k), (int, float)) for k in ('pc', 'ev', 'edge', 'odds')):
-            wc = (e['ev'] + 1) / dec(e['odds']); f0 = wc - e['edge'] / 100
+             'odds': e.get('odds'), 'book': 'Kalshi' if e.get('venue') == 'kalshi' else e.get('book') or 'unknown', 'at': e.get('at') or 0, 'res': e.get('res'), 'u': e.get('u') or 0, 'clv': e.get('clv'), 'dup': dup}
+        if all(isinstance(e.get(k), (int, float)) for k in ('pc', 'edge', 'odds')) and isinstance(gap_of(e), (int, float)):
+            wc = (gap_of(e) + 1) / dec(e['odds']); f0 = wc - e['edge'] / 100
             x['gap'] = f0 * dec(e['odds']) - 1; x['move'] = (e['pc'] - f0) * 100
         P7.append(x)
 def agg(xs):
@@ -135,7 +150,7 @@ books = []
 for grp, test in [('Major books', lambda b: b in MAJOR), ('Smaller books', lambda b: b not in MAJOR and b != 'Kalshi'), ('Kalshi (before books only)', lambda b: b == 'Kalshi')]:
     xs = [x for x in P7 if test(x['book'])]
     if xs: books.append(dict(key='g-' + grp, kind='group', group=grp, book=grp, **agg(xs)))
-for b in sorted({x['book'] for x in P7}, key=lambda b: -sum(1 for x in P7 if x['book'] == b)):
+for b in sorted({x['book'] for x in P7}, key=lambda b: (-sum(1 for x in P7 if x['book'] == b), b)):
     xs = [x for x in P7 if x['book'] == b]
     books.append(dict(key='b-' + b, kind='book', group='Major books' if b in MAJOR else 'Kalshi (before books only)' if b == 'Kalshi' else 'Smaller books', book=b, **agg(xs)))
 json.dump({'rows': books, 'meta': meta}, open(os.path.join(OUT, 'books.json'), 'w'))
