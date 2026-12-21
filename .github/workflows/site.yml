@@ -76,6 +76,23 @@ jobs:
         continue-on-error: true
         env: { CF_TOKEN: "${{ secrets.CLOUDFLARE_API_TOKEN }}", CF_ACCOUNT: "${{ secrets.CLOUDFLARE_ACCOUNT_ID }}" }
         run: node scripts/setup-db.mjs
+      - name: Login secrets for the API (set once, only when missing; values never printed)
+        if: env.HAS_CF == 'true'
+        continue-on-error: true
+        env: { CLOUDFLARE_API_TOKEN: "${{ secrets.CLOUDFLARE_API_TOKEN }}", CLOUDFLARE_ACCOUNT_ID: "${{ secrets.CLOUDFLARE_ACCOUNT_ID }}" }
+        run: |
+          out=$(npx --yes wrangler@3 pages secret list --project-name="$CF_PROJECT" 2>&1) || exit 0
+          echo "$out" | grep -qi "secret" || exit 0
+          # the Access team the API already trusts (pinned in D1, read by pull-settings.mjs)
+          if ! echo "$out" | grep -q ACCESS_TEAM && [ -s "$RUNNER_TEMP/access_team" ]; then
+            npx --yes wrangler@3 pages secret put ACCESS_TEAM --project-name="$CF_PROJECT" < "$RUNNER_TEMP/access_team" >/dev/null && echo "set ACCESS_TEAM"
+          fi
+          # one-time move of the Practice allow-list hash out of the public code into a secret
+          h=$(grep -o '[0-9a-f]\{64\}' 'functions/api/[[path]].js' | head -1)
+          if ! echo "$out" | grep -q PRACTICE_HASHES && [ -n "$h" ]; then
+            printf %s "$h" | npx --yes wrangler@3 pages secret put PRACTICE_HASHES --project-name="$CF_PROJECT" >/dev/null && echo "set PRACTICE_HASHES"
+          fi
+          rm -f "$RUNNER_TEMP/access_team"
       - name: Encryption secret for the opt-in Kalshi sync keys (made once, kept in Cloudflare only)
         if: env.HAS_CF == 'true'
         continue-on-error: true

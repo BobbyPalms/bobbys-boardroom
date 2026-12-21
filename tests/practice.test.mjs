@@ -100,6 +100,8 @@ env.PRACTICE_VIEWERS = "viewer@example.test";
 const V = "viewer@example.test";
 check("allowed: a PRACTICE_VIEWERS login (any capitals)", await canPractice(V, env) && await canPractice(" Viewer@Example.TEST ", env));
 check("not allowed: anyone else, or nobody", !(await canPractice("someone@example.test", env)) && !(await canPractice("", env)) && !(await canPractice(null, env)));
+{ const h = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode("hashed@example.test")))].map(b => b.toString(16).padStart(2, "0")).join("");
+  check("PRACTICE_HASHES (a Pages secret of SHA-256 hashes) lets that login in, and no one else", await canPractice("Hashed@Example.test", { PRACTICE_HASHES: `aa, ${h}` }) && !(await canPractice("other@example.test", { PRACTICE_HASHES: h }))); }
 check("PRACTICE_VIEWERS adds several logins without a code change", await canPractice("friend@x.test", { PRACTICE_VIEWERS: "a@b.test, Friend@x.test" }));
 const built = [...readFileSync(join(root, "functions/api/[[path]].js"), "utf8").matchAll(/PRACTICE_HASHES = new Set\(\[([^\]]*)\]/g)][0]?.[1].split(",").map(x => x.trim().replace(/"/g, "")).filter(Boolean) || [];
 check("the built-in allow-list holds only SHA-256 hashes, never an address", built.length >= 1 && built.every(h => /^[0-9a-f]{64}$/.test(h)), built);

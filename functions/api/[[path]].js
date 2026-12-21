@@ -36,7 +36,8 @@ const sha256hex = async s => [...new Uint8Array(await crypto.subtle.digest("SHA-
 export async function canPractice(email, env = {}) {
   const e = String(email || "").trim().toLowerCase(); if (!e) return false;
   if (String(env.PRACTICE_VIEWERS || "").split(",").map(x => x.trim().toLowerCase()).filter(Boolean).includes(e)) return true;
-  return PRACTICE_HASHES.has(await sha256hex(e));
+  const h = await sha256hex(e);
+  return PRACTICE_HASHES.has(h) || String(env.PRACTICE_HASHES || "").split(",").map(x => x.trim().toLowerCase()).includes(h);   // PRACTICE_HASHES: a Pages secret
 }
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
