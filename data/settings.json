@@ -1,0 +1,15 @@
+{
+ "mlFloor": 0.3,
+ "minGap": 0.02,
+ "maxGap": 0.1,
+ "minBooks": 6,
+ "minBooksSharp": 4,
+ "modelTol": 0.02,
+ "clvMin": 50,
+ "stakeCap": 1,
+ "bookFreshMin": 45,
+ "liveEdge": 5,
+ "updated": null,
+ "source": "defaults",
+ "pulled": "2026-12-21T05:04:04.270Z"
+}
