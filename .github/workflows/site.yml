@@ -87,6 +87,11 @@ jobs:
           if ! echo "$out" | grep -q ACCESS_TEAM && [ -s "$RUNNER_TEMP/access_team" ]; then
             npx --yes wrangler@3 pages secret put ACCESS_TEAM --project-name="$CF_PROJECT" < "$RUNNER_TEMP/access_team" >/dev/null && echo "set ACCESS_TEAM"
           fi
+          # the Access app's audience tag, so a token from another app of the same team can't log in here
+          if ! echo "$out" | grep -q ACCESS_AUD; then
+            aud=$(curl -sf -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/access/apps" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const a=JSON.parse(s).result.filter(x=>(x.domain||"").split("/")[0]===process.env.CF_PROJECT+".pages.dev"||(x.self_hosted_domains||[]).some(d=>d.split("/")[0]===process.env.CF_PROJECT+".pages.dev"));if(a.length===1&&/^[0-9a-f]{64}$/.test(a[0].aud))process.stdout.write(a[0].aud)}catch(_){}})') || true
+            if [ -n "$aud" ]; then printf %s "$aud" | npx --yes wrangler@3 pages secret put ACCESS_AUD --project-name="$CF_PROJECT" >/dev/null && echo "set ACCESS_AUD"; else echo "ACCESS_AUD not set: the token can't read the Access app (needs Access: Apps read)"; fi
+          fi
           rm -f "$RUNNER_TEMP/access_team"
       - name: Encryption secret for the opt-in Kalshi sync keys (made once, kept in Cloudflare only)
         if: env.HAS_CF == 'true'
