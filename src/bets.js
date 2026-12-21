@@ -5,12 +5,15 @@ import { propLabel } from "./ticket.js";
 
 // ---------- odds ----------
 export const amToDec = a => (a > 0 ? 1 + a / 100 : 1 + 100 / -a);
+// the one implied-chance formula (odds.js imports it); a valid American price is finite with |price| >= 100
+export const amToProb = a => (a > 0 ? 100 / (a + 100) : -a / (-a + 100));
+export const validAm = a => Number.isFinite(a) && Math.abs(a) >= 100;
 export const decToAm = d => (d >= 2 ? Math.round((d - 1) * 100) : Math.round(-100 / (d - 1)));
 export const fmtAm = a => (a == null ? "" : a > 0 ? `+${a}` : String(a));
 export const money = v => `${v < 0 ? "-" : ""}$${Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-export const readOdds = s => amOdds(String(s ?? "").trim().replace(/^\+/, ""));
+export const readOdds = s => { const a = amOdds(String(s ?? "").trim().replace(/^\+/, "")); return validAm(a) ? a : null; };
 // percentages (Kalshi-style: "54", "54%", "54¢", "0.54") <-> American odds
-export const amToPct = a => (a == null ? null : 100 / amToDec(a));
+export const amToPct = a => (a == null ? null : 100 * amToProb(a));
 export function readPct(s) {
   let t = String(s ?? "").trim().replace(/[%¢\s]/g, "");
   if (!/^\d*\.?\d+$/.test(t)) return null;
@@ -24,7 +27,7 @@ export const fmtPct = a => (a == null ? "" : `${(Math.round(amToPct(a) * 10) / 1
 export const fmtOdds = (a, fmt) => (fmt === "pct" ? fmtPct(a) : fmtAm(a));
 // a slip's price: one leg is a straight bet; two or more multiply (a parlay)
 export function slipPrice(oddsList, stake) {
-  const ds = oddsList.map(o => (o == null ? null : amToDec(o)));
+  const ds = oddsList.map(o => (validAm(o) ? amToDec(o) : null));
   if (!ds.length || ds.some(d => d == null)) return null;
   const dec = ds.reduce((a, d) => a * d, 1);
   return { dec, am: decToAm(dec), payout: stake > 0 ? stake * dec : null, profit: stake > 0 ? stake * (dec - 1) : null };
@@ -115,6 +118,7 @@ export function gradeLeg(leg, row) {
   }
   const a = Number(row.away?.score), h = Number(row.home?.score);
   if (!Number.isFinite(a) || !Number.isFinite(h) || row.away?.score === "" || row.home?.score === "") return null;
+  if ((leg.market === "total" || leg.market === "spread") && !Number.isFinite(leg.line)) return null;     // no line, nothing to grade against
   if (leg.market === "total") { const d = a + h - leg.line; return d === 0 ? "P" : (d > 0) === (leg.side === "over") ? "W" : "L"; }
   if (leg.market === "draw") return a === h ? "W" : "L";
   const diff = leg.side === "away" ? a - h : h - a;
@@ -131,9 +135,10 @@ export function settleSlip(slip) {
   const live = legs.filter(l => l.res === "W");
   if (!live.length) return { status: "push", profit: -fee, dec: 1 };
   // a Kalshi combo (or an outside ticket's own price, e.g. a same-game parlay) pays at its own price when every leg wins;
+  // shortcut: a Kalshi combo with a pushed/voided leg still pays the full combo price here; open question: how does Kalshi settle a combo when one leg is voided? Check its docs before changing.
   // with a pushed leg, an outside ticket pays on the legs that still have their own odds, else at its price less nothing
   const own = slip.kalshi?.dec > 1 ? slip.kalshi.dec : slip.outside?.dec > 1 ? slip.outside.dec : null;
-  const dec = own && live.length === legs.length ? own : live.every(l => l.odds != null) ? live.reduce((a, l) => a * amToDec(l.odds), 1) : own || 1;
+  const dec = own && live.length === legs.length ? own : live.every(l => validAm(l.odds)) ? live.reduce((a, l) => a * amToDec(l.odds), 1) : own || 1;
   return { status: "won", profit: Math.round((slip.stake * (dec - 1) - fee) * 100) / 100, dec };
 }
 
@@ -147,7 +152,12 @@ export function bettorStats(slips) {
   s.cashed = slips.filter(x => x.status === "cashed").length;
   for (const x of done) {
     const kind = (x.legs || []).length > 1 ? s.parlays : s.straights, o = outcome(x);
-    if (o === "push") { s.P++; continue; }
+    if (o === "push") {
+      s.P++;
+      const fee = x.profit < 0 ? -x.profit : 0;                        // a pushed outside ticket still loses its fee
+      if (fee) { s.lost += fee; for (const sp of new Set((x.legs || []).map(l => l.sport))) { const b = (s.bySport[sp] = s.bySport[sp] || { W: 0, L: 0, net: 0 }); b.net -= fee; } }
+      continue;
+    }
     s.staked += x.stake;
     const loss = x.status === "cashed" || x.outside?.fee ? -x.profit : x.stake;
     if (o === "won") { s.W++; kind.W++; s.won += x.profit; if (!s.best || x.profit > s.best.profit) s.best = { profit: x.profit, odds: x.odds, id: x.id }; }
@@ -172,9 +182,9 @@ export function leaderboards(people) {
 // people: [{ username, you, slips }]. Every ticket is one bet (a parlay is one bet, whatever its legs).
 const etDate = t => new Date(t).toLocaleDateString("en-CA", { timeZone: "America/New_York" });
 export function weekStartET(now = Date.now()) {
-  const wd = new Date(now).toLocaleDateString("en-US", { timeZone: "America/New_York", weekday: "short" });
-  const back = { Mon: 0, Tue: 1, Wed: 2, Thu: 3, Fri: 4, Sat: 5, Sun: 6 }[wd] ?? 0;
-  return etDate(now - back * 864e5);                                   // Monday, ET
+  const d = new Date(`${etDate(now)}T00:00:00Z`);                       // the ET calendar day, then plain UTC date math (DST-safe)
+  d.setUTCDate(d.getUTCDate() - (d.getUTCDay() + 6) % 7);
+  return d.toISOString().slice(0, 10);                                 // Monday, ET
 }
 export function boardFun(people, now = Date.now()) {
   const wk = weekStartET(now), r2 = v => Math.round(v * 100) / 100;
@@ -183,7 +193,7 @@ export function boardFun(people, now = Date.now()) {
   const out = people.map(p => {
     const done = p.slips.filter(x => ["won", "lost", "push", "cashed"].includes(x.status)).sort((a, b) => String(a.settled || a.created).localeCompare(String(b.settled || b.created)));
     const res = x => (x.status === "cashed" ? (x.profit > 0 ? "W" : x.profit < 0 ? "L" : "P") : x.status === "won" ? "W" : x.status === "lost" ? "L" : "P");
-    const pl = x => (x.status === "push" ? 0 : x.status === "lost" ? (x.profit ?? -x.stake) : x.profit || 0);
+    const pl = x => (x.status === "push" ? Math.min(0, x.profit || 0) : x.status === "lost" ? (x.profit ?? -x.stake) : x.profit || 0);
     let run = 0, best = null, longOdds = null, streak = 0, maxStreak = 0, parlayW = 0, bigParlay = null, staked = 0, weekNet = 0, weekBets = 0;
     const series = [0];
     for (const x of done) {
