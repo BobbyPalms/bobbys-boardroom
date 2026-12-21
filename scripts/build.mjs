@@ -12,6 +12,8 @@ await build({ entryPoints: ["src/main.jsx"], bundle: true, minify: true, outfile
 // cache-bust: the page asks for app.js?v=<content hash>, so a new build is never served from an old cache
 const hash = createHash("sha256").update(readFileSync("dist/app.js")).digest("hex").slice(0, 12);
 writeFileSync("dist/index.html", readFileSync("index.html", "utf8").replace('src="app.js"', `src="app.js?v=${hash}"`));
+// the agent hub (/hub): one static page that reads data/hub.json and /api/settings
+if (existsSync("hub")) cpSync("hub", "dist/hub", { recursive: true });
 if (existsSync("data")) {
   // data/games (the every-game archive) and data/kalshi/prices (the Kalshi price log) stay in the repo only: they grow
   // every day and the site never reads them

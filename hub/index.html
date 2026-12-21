@@ -1,0 +1,369 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Boardroom HQ</title>
+<meta name="theme-color" content="#0d0b12">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;600&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+<style>
+/* Boardroom HQ: watches the bots and agents that run Bobby's Boardroom, and holds the engine settings.
+   Quiet graphite chrome, one violet accent; the run strip is the one bright thing. */
+:root{
+  --bg:#0d0b12; --s1:#15121d; --s2:#1c1826; --line:rgba(236,228,255,.08); --line2:rgba(236,228,255,.14);
+  --t1:#ece6f6; --t2:#b3a9c6; --t3:#8a809d; --acc:#a679ff; --acc-ink:#120a22;
+  --good:#5fc28c; --bad:#e0716b; --warn:#d9b25c;
+  --mono:'Share Tech Mono',ui-monospace,monospace; --disp:'Orbitron',ui-sans-serif,sans-serif;
+  --ease:cubic-bezier(.2,.7,.2,1);
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--t1);font:15px/1.5 var(--mono);-webkit-font-smoothing:antialiased}
+a{color:var(--t1);text-decoration-color:var(--line2);text-underline-offset:3px}
+a:hover{text-decoration-color:var(--acc)}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px;border-radius:6px}
+.wrap{max-width:1440px;margin:0 auto;padding:0 24px 64px}
+header{display:flex;align-items:center;gap:16px;height:64px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:5}
+.brand{font-family:var(--disp);font-weight:600;font-size:16px;letter-spacing:.04em}
+.brand b{color:var(--acc);font-weight:600}
+.live{display:flex;align-items:center;gap:8px;color:var(--t2);font-size:13px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--t3);flex:none}
+.dot.on{background:var(--good)} .dot.off{background:var(--bad)} .dot.mid{background:var(--warn)}
+nav{display:flex;gap:4px;margin-left:auto}
+nav button{font:inherit;font-size:14px;color:var(--t2);background:none;border:1px solid transparent;border-radius:8px;padding:6px 12px;cursor:pointer;transition:background-color .15s var(--ease),color .15s var(--ease)}
+nav button:hover{color:var(--t1);background:var(--s1)}
+nav button[aria-selected=true]{color:var(--t1);background:var(--s2);border-color:var(--line2)}
+.back{color:var(--t3);font-size:13px}
+h1{font-family:var(--disp);font-weight:500;font-size:28px;line-height:1.2;margin:32px 0 4px}
+h2{font-family:var(--disp);font-weight:500;font-size:16px;margin:40px 0 16px}
+.sub{color:var(--t2);margin:0 0 24px;max-width:72ch}
+.muted{color:var(--t3)} .num{font-variant-numeric:tabular-nums}
+.grid{display:grid;gap:16px}
+.bots{grid-template-columns:repeat(auto-fill,minmax(320px,1fr))}
+.card{background:var(--s1);border:1px solid var(--line);border-radius:14px;padding:20px}
+.card h3{margin:0;font-family:var(--disp);font-weight:500;font-size:15px}
+.row{display:flex;align-items:center;gap:8px}
+.between{justify-content:space-between}
+.role{color:var(--t2);font-size:13px;margin:4px 0 16px}
+.lvl{font-size:12px;color:var(--t2);border:1px solid var(--line2);border-radius:6px;padding:2px 8px;white-space:nowrap}
+.xp{height:6px;background:var(--s2);border-radius:3px;overflow:hidden;margin:12px 0 4px}
+.xp i{display:block;height:100%;background:var(--acc);border-radius:3px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:16px}
+.stat .k{color:var(--t3);font-size:12px} .stat .v{font-size:18px}
+.strip{display:flex;gap:3px;flex-wrap:wrap;margin-top:16px}
+.strip i{width:10px;height:18px;border-radius:2px;background:var(--s2)}
+.strip i.ok{background:var(--good)} .strip i.no{background:var(--bad)} .strip i.run{background:var(--warn)}
+.hero{display:grid;grid-template-columns:1.4fr 1fr;gap:16px;margin-top:24px}
+.squad .big{font-family:var(--disp);font-weight:500;font-size:40px;line-height:1}
+.quests{grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}
+.bar{position:relative;height:10px;background:var(--s2);border-radius:5px;margin:12px 0 8px;overflow:hidden}
+.bar i{position:absolute;inset:0 auto 0 0;background:var(--t3);border-radius:5px}
+.bar i.proven{background:var(--good)} .bar i.ready{background:var(--warn)} .bar i.going{background:var(--acc)}
+.tag{font-size:12px;border-radius:6px;padding:2px 8px;border:1px solid var(--line2);color:var(--t2);white-space:nowrap}
+.tag.good{color:var(--good);border-color:rgba(95,194,140,.35)} .tag.bad{color:var(--bad);border-color:rgba(224,113,107,.35)} .tag.acc{color:var(--acc);border-color:rgba(166,121,255,.4)}
+.ach{grid-template-columns:repeat(auto-fill,minmax(240px,1fr))}
+.ach .card{padding:16px}
+.ach .locked{opacity:.6}
+.badge{width:32px;height:32px;border-radius:8px;border:1px solid var(--line2);display:grid;place-items:center;flex:none}
+.done .badge{border-color:rgba(166,121,255,.5)}
+.badge svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.5}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{color:var(--t3);font-weight:400;text-align:left;padding:8px 12px;border-bottom:1px solid var(--line2)}
+td{padding:8px 12px;border-bottom:1px solid var(--line)}
+tr:last-child td{border-bottom:0}
+td.r,th.r{text-align:right}
+.tablebox{background:var(--s1);border:1px solid var(--line);border-radius:14px;overflow:auto}
+.set{display:grid;grid-template-columns:minmax(200px,1.4fr) 2fr 110px 72px;gap:16px;align-items:center;padding:12px 20px;border-bottom:1px solid var(--line)}
+.set:last-child{border-bottom:0}
+.set .hint{color:var(--t3);font-size:12px}
+.set.changed label{color:var(--acc)}
+input[type=range]{width:100%;accent-color:var(--acc)}
+input[type=number],select{font:inherit;width:100%;background:var(--s2);color:var(--t1);border:1px solid var(--line2);border-radius:8px;padding:6px 8px}
+.btn{font:inherit;font-size:14px;border-radius:10px;padding:10px 16px;border:1px solid var(--line2);background:var(--s2);color:var(--t1);cursor:pointer;transition:background-color .15s var(--ease),transform .1s var(--ease)}
+.btn:hover{background:#25202f} .btn:active{transform:scale(.98)}
+.btn.primary{background:var(--acc);color:var(--acc-ink);border-color:var(--acc)}
+.btn.primary:hover{background:#b48eff}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.msg{color:var(--t2)} .msg.bad{color:var(--bad)} .msg.good{color:var(--good)}
+.filters{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+.filters label{display:flex;align-items:center;gap:8px;color:var(--t2);font-size:13px}
+.filters select{width:auto}
+.empty{color:var(--t3);padding:16px 0;margin:0}
+[hidden]{display:none!important}
+@media (max-width:900px){
+  .hero{grid-template-columns:1fr}
+  .set{grid-template-columns:1fr 96px;gap:8px 12px}
+  .set .lab{grid-column:1/-1}
+  .set .st{display:none}
+}
+@media (max-width:640px){
+  .wrap{padding:0 16px 48px}
+  header{flex-wrap:wrap;height:auto;padding:12px 0;gap:8px 12px}
+  nav{margin-left:0;width:100%;overflow-x:auto}
+  h1{font-size:22px}
+  .bots,.quests{grid-template-columns:1fr}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <div class="brand">Boardroom <b>HQ</b></div>
+  <div class="live"><span class="dot" id="liveDot"></span><span id="liveTxt">loading</span></div>
+  <nav role="tablist" aria-label="Sections">
+    <button role="tab" aria-selected="true" data-tab="hq">HQ</button>
+    <button role="tab" aria-selected="false" data-tab="quests">Quests</button>
+    <button role="tab" aria-selected="false" data-tab="settings">Settings</button>
+    <button role="tab" aria-selected="false" data-tab="data">Data</button>
+  </nav>
+  <a class="back" href="/">Back to the board</a>
+</header>
+
+<main>
+<section id="tab-hq" role="tabpanel">
+  <h1>Who is working right now</h1>
+  <p class="sub">The bots that keep the board running, and the agents that upgraded it. Every number comes from the data job's own records; levels follow from those numbers.</p>
+  <div class="hero">
+    <div class="card squad">
+      <div class="row between"><h3>Squad</h3><span class="lvl" id="squadLvl">level 1</span></div>
+      <div class="role">Total XP across every bot and agent</div>
+      <div class="big num" id="squadXp">0</div>
+      <div class="xp"><i id="squadBar" style="width:0"></i></div>
+      <div class="muted" id="squadNext"></div>
+    </div>
+    <div class="card">
+      <div class="row between"><h3>Today's board</h3><span class="tag" id="boardTag">checking</span></div>
+      <div class="stats">
+        <div class="stat"><div class="k">Price gaps</div><div class="v num" id="aGaps">–</div></div>
+        <div class="stat"><div class="k">Practice picks</div><div class="v num" id="aPrac">–</div></div>
+        <div class="stat"><div class="k">Official picks</div><div class="v num" id="aOff">–</div></div>
+      </div>
+      <div class="muted" id="aNote" style="margin-top:12px"></div>
+    </div>
+  </div>
+  <h2>Bots</h2>
+  <div class="grid bots" id="bots"></div>
+  <h2>Upgrade crew</h2>
+  <div class="grid bots" id="crew"></div>
+</section>
+
+<section id="tab-quests" role="tabpanel" hidden>
+  <h1>Quests</h1>
+  <p class="sub">A market turns official when it has enough practice bets, its average closing-line value is at least 0, and the low end of its 95% range is above 0. The bar fills with bets; its colour shows where the proof stands.</p>
+  <div class="filters">
+    <label>Sport <select id="qSport"><option value="">All</option></select></label>
+    <label>Show <select id="qShow"><option value="all">All markets</option><option value="close">Within 20 bets</option><option value="proven">Official</option></select></label>
+  </div>
+  <div class="grid quests" id="quests"></div>
+  <h2>Achievements</h2>
+  <div class="grid ach" id="ach"></div>
+</section>
+
+<section id="tab-settings" role="tabpanel" hidden>
+  <h1>Engine settings</h1>
+  <p class="sub">What the v7 gate uses to turn a price gap into a pick. A saved change reaches the engine on the next data run, about five minutes later. Values outside the allowed range are refused.</p>
+  <div id="setLocked" class="card" hidden>Settings are owner-only. Log in with the Practice account to change them.</div>
+  <div id="setBox" hidden>
+    <div class="tablebox" id="setRows"></div>
+    <div class="row" style="margin-top:16px;flex-wrap:wrap;gap:12px">
+      <button class="btn primary" id="saveBtn" disabled>Save settings</button>
+      <button class="btn" id="resetBtn">Back to defaults</button>
+      <span class="msg" id="setMsg" role="status" aria-live="polite"></span>
+    </div>
+    <h2>History</h2>
+    <div class="tablebox"><table><thead><tr><th>Saved</th><th>Changed from default</th></tr></thead><tbody id="setHist"></tbody></table></div>
+  </div>
+</section>
+
+<section id="tab-data" role="tabpanel" hidden>
+  <h1>Data</h1>
+  <p class="sub">The records behind the hub. Picks and results can't be edited here, so the proof stays honest; the filters change what you see.</p>
+  <div class="filters"><label>Runs shown <select id="dRuns"><option>20</option><option selected>40</option><option>60</option></select></label></div>
+  <h2>Data runs</h2>
+  <div class="tablebox"><table><thead><tr><th>Run</th><th>Started (ET)</th><th class="r">Minutes</th><th>Trigger</th><th>Result</th></tr></thead><tbody id="dRunsBody"></tbody></table></div>
+  <h2>Proof by market</h2>
+  <div class="tablebox"><table><thead><tr><th>Market</th><th class="r">Bets</th><th class="r">Avg CLV</th><th class="r">Low 95%</th><th class="r">Beat close</th><th>Status</th></tr></thead><tbody id="dProof"></tbody></table></div>
+  <h2>Settings in force</h2>
+  <div class="tablebox"><table><thead><tr><th>Setting</th><th class="r">In the engine</th><th class="r">Default</th></tr></thead><tbody id="dSet"></tbody></table></div>
+  <h2>Raw files</h2>
+  <p class="sub"><a href="/data/hub.json">hub.json</a> · <a href="/data/learned.json">learned.json</a> · <a href="/data/alerts.json">alerts.json</a> · <a href="/data/settings.json">settings.json</a></p>
+</section>
+</main>
+</div>
+
+<script type="module">
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const pct = (x, d = 1) => x == null || !Number.isFinite(x) ? "–" : `${x >= 0 ? "+" : ""}${(x * 100).toFixed(d)}%`;
+const ago = t => { if (!t) return "never"; const m = Math.round((Date.now() - Date.parse(t)) / 6e4); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 2880 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`; };
+const et = t => t ? new Date(t).toLocaleString("en-US", { timeZone: "America/New_York", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "–";
+// levels: 100 XP for level 2, then each level needs 50% more than the last
+const level = xp => { let l = 1, need = 100, base = 0; while (xp >= base + need) { base += need; need = Math.round(need * 1.5); l++; } return { l, into: xp - base, need }; };
+const ICON = { flag: '<path d="M5 21V4h11l-2 4 2 4H5"/>', flame: '<path d="M12 3c1 4 5 5 5 10a5 5 0 0 1-10 0c0-3 2-4 2-7 1 1 2 2 3 3 0-2 0-4 0-6z"/>', half: '<circle cx="12" cy="12" r="8"/><path d="M12 4v16"/>', eye: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>', team: '<circle cx="8" cy="9" r="3"/><circle cx="16" cy="9" r="3"/><path d="M3 19c1-3 3-4 5-4s4 1 5 4M11 19c1-3 3-4 5-4s4 1 5 4"/>', wire: '<path d="M4 12h4l2-5 4 10 2-5h4"/>', stack: '<path d="M4 7l8-4 8 4-8 4-8-4zM4 12l8 4 8-4M4 17l8 4 8-4"/>' };
+const svg = k => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>`;
+let H = null, SET = null, form = null;
+async function getJ(url, opts) {
+  const r = await fetch(url, { cache: "no-store", credentials: "same-origin", ...opts });
+  if (!r.ok) throw Object.assign(new Error(String(r.status)), { status: r.status, body: await r.json().catch(() => null) });
+  return r.json();
+}
+
+// ---------- tabs ----------
+function show(tab) {
+  for (const b of document.querySelectorAll("nav button")) b.setAttribute("aria-selected", b.dataset.tab === tab);
+  for (const s of document.querySelectorAll("main section")) s.hidden = s.id !== `tab-${tab}`;
+  try { history.replaceState(null, "", `#${tab}`); } catch (_) { /* sandboxed */ }
+}
+for (const b of document.querySelectorAll("nav button")) b.onclick = () => show(b.dataset.tab);
+const fromHash = () => show(["hq", "quests", "settings", "data"].includes(location.hash.slice(1)) ? location.hash.slice(1) : "hq");
+fromHash(); addEventListener("hashchange", fromHash);
+
+// ---------- bots ----------
+function streakOf(runs) { let s = 0; for (const r of runs.filter(r => r.status === "completed")) { if (!r.ok) break; s++; } return s; }
+function bots(h) {
+  const runs = h.runs || [], done = runs.filter(r => r.status === "completed"), last = runs[0];
+  const day = done.filter(r => Date.now() - Date.parse(r.started) < 864e5);
+  const runAge = last ? (Date.now() - Date.parse(last.started)) / 6e4 : Infinity;
+  const dataState = !runs.length ? ["mid", "no run records in this feed"] : done.slice(0, 3).length === 3 && done.slice(0, 3).every(r => !r.ok) ? ["off", "last three runs failed"] : runAge > 20 ? ["mid", `quiet for ${Math.round(runAge)} min`] : ["on", "on shift"];
+  const pullAge = h.books?.lastPull ? (Date.now() - Date.parse(h.books.lastPull)) / 6e4 : Infinity, stale = h.alerts?.staleFeeds || [];
+  const Q = h.quests || [];
+  return [
+    { name: "Data Bot", role: "Pulls scores and odds, tracks, grades and deploys, about every 5 minutes", state: dataState,
+      xp: (h.run || last?.n || 0) * 10, why: "10 XP per data run", strip: runs.slice(0, 40),
+      stats: [["Streak", streakOf(runs), "runs in a row"], ["Last 24 h", day.length ? `${day.filter(r => r.ok).length}/${day.length}` : "–", "runs passed"], ["Snapshots", h.snapshots ?? "–", "of last 100 commits"]] },
+    { name: "Odds Scout", role: "Reads about 20 US sportsbooks from the free books feed",
+      state: pullAge < 20 && !stale.length ? ["on", "fresh"] : pullAge < 90 ? ["mid", stale.length ? `stale: ${stale.join(", ")}` : `last pull ${Math.round(pullAge)} min ago`] : ["off", "no fresh pull"],
+      xp: null, stats: [["Last pull", ago(h.books?.lastPull), ""], ["Stale sports", stale.length, ""], ["", "", ""]] },
+    { name: "Tracker", role: "Logs every game the engine prices, grades finals and measures the closing line",
+      state: h.learned && Date.now() - Date.parse(h.learned) < 3 * 36e5 ? ["on", "learning"] : ["mid", `learned ${ago(h.learned)}`],
+      xp: h.graded || 0, why: "1 XP per graded game", stats: [["Graded", (h.graded || 0).toLocaleString(), "games"], ["Markets", Q.length, "on the proof"], ["Official", Q.filter(q => q.proven).length, "markets"]] },
+    { name: "Alert Bot", role: "Raises price gaps, practice and official picks for the ticker",
+      state: h.alerts ? ["on", `updated ${ago(h.alerts.updated)}`] : ["mid", "no alerts file yet"],
+      xp: null, stats: [["Gaps", h.alerts?.gaps ?? "–", "now"], ["News", h.alerts?.news ?? "–", "alerts now"], ["Picks", h.alerts ? h.alerts.practice + h.alerts.official : "–", "to come"]] },
+    { name: "Dashboard Bot", role: "Rebuilds the performance dashboard every night at 9:07 PM ET",
+      state: ["mid", "runs in Claude; its status isn't visible here"], xp: null, stats: [["Schedule", "nightly", "9:07 PM ET"], ["", "", ""], ["", "", ""]] },
+  ];
+}
+function card(b) {
+  const L = b.xp == null ? null : level(b.xp);
+  return `<article class="card">
+    <div class="row between"><h3>${esc(b.name)}</h3>${L ? `<span class="lvl">level ${L.l}</span>` : ""}</div>
+    <div class="role">${esc(b.role)}</div>
+    <div class="live"><span class="dot ${b.state[0]}"></span>${esc(b.state[1])}</div>
+    ${L ? `<div class="xp" title="${esc(b.why)}"><i style="width:${Math.round(100 * L.into / L.need)}%"></i></div><div class="muted num" style="font-size:12px">${b.xp.toLocaleString()} XP · ${(L.need - L.into).toLocaleString()} to level ${L.l + 1} · ${esc(b.why)}</div>` : ""}
+    <div class="stats">${b.stats.map(([k, v, s]) => `<div class="stat"><div class="k">${esc(k)}</div><div class="v num">${esc(v)}</div><div class="k">${esc(s)}</div></div>`).join("")}</div>
+    ${b.strip ? `<div class="strip" role="img" aria-label="Last ${b.strip.length} runs, newest first: ${b.strip.filter(r => r.ok).length} passed">${b.strip.map(r => `<i class="${r.status !== "completed" ? "run" : r.ok ? "ok" : "no"}" title="Run ${r.n} · ${esc(et(r.started))} · ${esc(r.conclusion || r.status)}"></i>`).join("")}</div>` : ""}
+  </article>`;
+}
+function crewCards(h) {
+  const list = Object.entries(h.crew || {});
+  if (!list.length) return `<p class="empty">No commits signed by an upgrade agent in the last 100 commits.</p>`;
+  return list.sort((a, b) => b[1].length - a[1].length).map(([name, cs]) => {
+    const L = level(cs.length * 100);
+    return `<article class="card"><div class="row between"><h3>${esc(name)}</h3><span class="lvl">level ${L.l}</span></div>
+      <div class="role">${cs.length} commit${cs.length === 1 ? "" : "s"} · last ${esc(ago(cs[0].at))}</div>
+      <div class="xp"><i style="width:${Math.round(100 * L.into / L.need)}%"></i></div><div class="muted" style="font-size:12px">${cs.length * 100} XP · 100 XP per commit</div>
+      <ul style="margin:16px 0 0;padding-left:18px;color:var(--t2);font-size:13px">${cs.slice(0, 4).map(c => `<li><a href="https://github.com/${esc(h.repo)}/commit/${esc(c.sha)}">${esc(c.subject)}</a></li>`).join("")}</ul></article>`;
+  }).join("");
+}
+
+// ---------- quests and achievements ----------
+const qState = q => q.proven ? ["proven", "Official", "good"] : q.n >= q.need ? ["ready", q.mean < 0 ? "Losing to the close" : "Range still crosses 0", "bad"] : ["going", "Proving", "acc"];
+function quests(h) {
+  const sp = $("qSport").value, mode = $("qShow").value;
+  const list = (h.quests || []).filter(q => (!sp || q.sport === sp) && (mode === "all" || (mode === "proven" ? q.proven : !q.proven && q.need - q.n <= 20)));
+  $("quests").innerHTML = list.length ? list.map(q => { const [cls, txt, tag] = qState(q), w = Math.min(100, 100 * q.n / q.need);
+    return `<article class="card"><div class="row between"><h3>${esc(q.sport)} ${esc(q.market)}</h3><span class="tag ${tag}">${esc(txt)}</span></div>
+      <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="${q.need}" aria-valuenow="${Math.min(q.n, q.need)}" aria-label="${esc(q.sport)} ${esc(q.market)}: ${q.n} of ${q.need} bets"><i class="${cls}" style="width:${w}%"></i></div>
+      <div class="row between muted num" style="font-size:13px"><span>${q.n} of ${q.need} bets</span><span>avg ${pct(q.mean)} · low ${pct(q.lo95)}</span></div></article>`; }).join("") : `<p class="empty">No market matches these filters.</p>`;
+}
+function achievements(h) {
+  const Q = h.quests || [], streak = streakOf(h.runs || []), best = Q.reduce((m, q) => Math.max(m, q.n), 0), crew = Object.keys(h.crew || {}).length, need = Q[0]?.need ?? 50;
+  const sharp = Q.filter(q => q.n >= 20 && q.lo95 > 0).map(q => `${q.sport} ${q.market}`);
+  const A = [
+    ["flag", "First official market", "A market passes the full proof", Q.some(q => q.proven), `${best} of ${need} bets in the closest market`],
+    ["half", "Halfway there", "Any market reaches half its bets", Q.some(q => q.n * 2 >= q.need), `${best} bets in the closest market`],
+    ["eye", "Sharp eye", "A market with 20+ bets whose whole 95% range sits above 0", sharp.length > 0, sharp.join(", ") || "none yet"],
+    ["flame", "Iron streak", "25 data runs in a row without a failure", streak >= 25, `${streak} in a row now`],
+    ["stack", "Ten thousand graded", "The tracker has graded 10,000 games", (h.graded || 0) >= 1e4, `${(h.graded || 0).toLocaleString()} graded`],
+    ["wire", "Clean feeds", "No sport's books feed is stale", !!h.alerts && !(h.alerts.staleFeeds || []).length, h.alerts ? ((h.alerts.staleFeeds || []).join(", ") || "all fresh") : "no alerts file yet"],
+    ["team", "Crew assembled", "Five upgrade agents have shipped work", crew >= 5, `${crew} agents so far`],
+  ];
+  $("ach").innerHTML = A.map(([ic, t, d, ok, p]) => `<article class="card ${ok ? "done" : "locked"}"><div class="row" style="gap:12px"><span class="badge" style="color:${ok ? "var(--acc)" : "var(--t3)"}">${svg(ic)}</span><div><h3 style="font-size:14px">${esc(t)}</h3><div class="muted" style="font-size:12px">${esc(d)}</div></div></div><div class="muted" style="font-size:12px;margin-top:8px">${ok ? "Unlocked" : "Locked"} · ${esc(p)}</div></article>`).join("");
+}
+
+// ---------- data tab ----------
+function dataTab(h) {
+  const n = +$("dRuns").value;
+  $("dRunsBody").innerHTML = (h.runs || []).slice(0, n).map(r => `<tr><td class="num">${r.n}</td><td>${esc(et(r.started))}</td><td class="r num">${r.mins ?? "–"}</td><td>${esc(r.event)}</td><td><span class="tag ${r.status !== "completed" ? "" : r.ok ? "good" : "bad"}">${esc(r.status !== "completed" ? r.status : r.conclusion)}</span></td></tr>`).join("") || `<tr><td colspan="5" class="muted">No run records in this feed${h.notes?.length ? `: ${esc(h.notes.join("; "))}` : ""}</td></tr>`;
+  $("dProof").innerHTML = (h.quests || []).map(q => `<tr><td>${esc(q.sport)} ${esc(q.market)}</td><td class="r num">${q.n}/${q.need}</td><td class="r num">${pct(q.mean, 2)}</td><td class="r num">${pct(q.lo95, 2)}</td><td class="r num">${q.beat == null ? "–" : Math.round(q.beat * 100) + "%"}</td><td>${esc(qState(q)[1])}</td></tr>`).join("") || `<tr><td colspan="6" class="muted">No market on the proof yet.</td></tr>`;
+  const S = h.settings || {};
+  $("dSet").innerHTML = Object.keys(S).filter(k => typeof S[k] === "number").map(k => `<tr><td>${esc(SET?.ranges?.[k]?.label || k)}</td><td class="r num">${S[k]}</td><td class="r num">${SET?.defaults ? SET.defaults[k] : "–"}</td></tr>`).join("");
+}
+
+// ---------- settings ----------
+const same = () => JSON.stringify(form) === JSON.stringify(SET.settings);
+function renderSettings(focusKey, focusType) {
+  const R = SET.ranges, live = H?.settings || {};
+  $("setRows").innerHTML = Object.entries(R).map(([k, r]) => `<div class="set ${form[k] !== SET.defaults[k] ? "changed" : ""}">
+    <div class="lab"><label for="n-${esc(k)}">${esc(r.label)}</label><div class="hint">default ${r.def} · ${r.min} to ${r.max}${live[k] != null && live[k] !== form[k] ? ` · engine now uses ${live[k]}` : ""}</div></div>
+    <input type="range" min="${r.min}" max="${r.max}" step="${r.step}" value="${form[k]}" aria-label="${esc(r.label)}" data-k="${esc(k)}">
+    <input type="number" id="n-${esc(k)}" min="${r.min}" max="${r.max}" step="${r.step}" value="${form[k]}" data-k="${esc(k)}">
+    <span class="st muted" style="font-size:12px">${form[k] === SET.defaults[k] ? "default" : "changed"}</span></div>`).join("");
+  for (const el of $("setRows").querySelectorAll("input")) el.oninput = () => {
+    const v = Number(el.value); if (!Number.isFinite(v) || el.value === "") return;
+    form[el.dataset.k] = v; renderSettings(el.dataset.k, el.type); $("saveBtn").disabled = same();
+  };
+  if (focusKey) $("setRows").querySelector(`input[type=${focusType}][data-k="${focusKey}"]`)?.focus();
+  $("setHist").innerHTML = (SET.history || []).map(x => `<tr><td>${esc(et(x.at))}</td><td>${esc((x.changed || []).join(", ") || "all defaults")}</td></tr>`).join("") || `<tr><td colspan="2" class="muted">Nothing saved yet: the engine runs on the defaults.</td></tr>`;
+}
+$("resetBtn").onclick = () => { form = { ...SET.defaults }; renderSettings(); $("saveBtn").disabled = same(); };
+$("saveBtn").onclick = async () => {
+  $("saveBtn").disabled = true; $("setMsg").className = "msg"; $("setMsg").textContent = "Saving";
+  try {
+    SET = await getJ("/api/settings", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ settings: form }) });
+    form = { ...SET.settings }; renderSettings();
+    $("setMsg").className = "msg good"; $("setMsg").textContent = "Saved. The engine picks this up on the next data run, about five minutes from now.";
+  } catch (e) {
+    const bad = e.body?.bad || e.body?.errors;
+    $("setMsg").className = "msg bad"; $("setMsg").textContent = bad ? `Refused: ${Object.keys(bad).join(", ")}` : e.body?.error || `Couldn't save (HTTP ${e.status || "error"})`;
+    $("saveBtn").disabled = false;
+  }
+};
+async function loadSettings() {
+  let me = null; try { me = await getJ("/api/me"); } catch (_) { /* logged out or no API */ }
+  if (!me?.practice) { $("setLocked").hidden = false; return; }
+  try { SET = await getJ("/api/settings"); form = { ...SET.settings }; $("setBox").hidden = false; renderSettings(); }
+  catch (e) { $("setLocked").hidden = false; $("setLocked").textContent = `Settings couldn't load (HTTP ${e.status || "error"}).`; }
+}
+
+// ---------- the feed ----------
+function render() {
+  const h = H, B = bots(h), xpSum = B.reduce((t, b) => t + (b.xp || 0), 0) + Object.values(h.crew || {}).reduce((t, c) => t + c.length * 100, 0), L = level(xpSum);
+  $("squadXp").textContent = xpSum.toLocaleString(); $("squadLvl").textContent = `level ${L.l}`;
+  $("squadBar").style.width = `${Math.round(100 * L.into / L.need)}%`; $("squadNext").textContent = `${(L.need - L.into).toLocaleString()} XP to level ${L.l + 1}`;
+  const a = h.alerts; $("aGaps").textContent = a?.gaps ?? "–"; $("aPrac").textContent = a?.practice ?? "–"; $("aOff").textContent = a?.official ?? "–";
+  $("boardTag").textContent = a ? (a.official ? "official picks up" : a.practice || a.gaps ? "practice only" : "nothing to bet") : "no alerts file";
+  $("boardTag").className = `tag ${a?.official ? "good" : ""}`;
+  $("aNote").textContent = a ? `Updated ${ago(a.updated)}. Official picks need a proven market; practice picks and price gaps are not bets.` : "The alerts file appears after the tracker's first run.";
+  $("bots").innerHTML = B.map(card).join(""); $("crew").innerHTML = crewCards(h);
+  const sp = $("qSport"), have = new Set([...sp.options].map(o => o.value));
+  for (const s of new Set((h.quests || []).map(q => q.sport))) if (!have.has(s)) sp.add(new Option(s, s));
+  quests(h); achievements(h); dataTab(h);
+  const age = (Date.now() - Date.parse(h.built)) / 6e4;
+  $("liveDot").className = `dot ${age < 15 ? "on" : age < 60 ? "mid" : "off"}`; $("liveTxt").textContent = `feed ${ago(h.built)}`;
+}
+async function tick() {
+  try { H = await getJ(`/data/hub.json?t=${Date.now()}`); render(); }
+  catch (e) { $("liveDot").className = "dot off"; $("liveTxt").textContent = e.status === 404 ? "no feed yet: it appears after the next data run" : "feed unreachable"; }
+}
+for (const id of ["qSport", "qShow"]) $(id).onchange = () => H && quests(H);
+$("dRuns").onchange = () => H && dataTab(H);
+await tick();
+await loadSettings();
+if (H) dataTab(H);
+setInterval(tick, 60e3);
+</script>
+</body>
+</html>

@@ -135,7 +135,9 @@ export function settleSlip(slip) {
   const live = legs.filter(l => l.res === "W");
   if (!live.length) return { status: "push", profit: -fee, dec: 1 };
   // a Kalshi combo (or an outside ticket's own price, e.g. a same-game parlay) pays at its own price when every leg wins;
-  // shortcut: a Kalshi combo with a pushed/voided leg still pays the full combo price here; open question: how does Kalshi settle a combo when one leg is voided? Check its docs before changing.
+  // shortcut: a Kalshi combo with a pushed/voided leg still pays the full combo price here. Kalshi's rule
+  // (help.kalshi.com/en/articles/13823820-combos): "if one settles at a value between $0 and $1, the combo's contract
+  // terms set the payout", so there is no one formula; upgrade by reading the combo's own settlement from the Kalshi sync.
   // with a pushed leg, an outside ticket pays on the legs that still have their own odds, else at its price less nothing
   const own = slip.kalshi?.dec > 1 ? slip.kalshi.dec : slip.outside?.dec > 1 ? slip.outside.dec : null;
   const dec = own && live.length === legs.length ? own : live.every(l => validAm(l.odds)) ? live.reduce((a, l) => a * amToDec(l.odds), 1) : own || 1;
