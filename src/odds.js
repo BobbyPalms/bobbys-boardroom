@@ -35,10 +35,10 @@ export const oddsUrlAll = key => `${ODDS_API}/sports/${key}/odds?bookmakers=${BO
 // the key goes in a header, never in a URL (so it can't end up in a log line)
 export const oddsHeaders = apiKey => ({ "x-api-key": apiKey, Accept: "application/json", "Accept-Encoding": "gzip" });
 
+import { amToDec, amToProb, validAm } from "./bets.js";
 const med = xs => { const a = xs.filter(Number.isFinite).sort((x, y) => x - y); if (!a.length) return null; const k = a.length >> 1; return a.length % 2 ? a[k] : (a[k - 1] + a[k]) / 2; };
-export const amToProb = a => (a > 0 ? 100 / (a + 100) : -a / (-a + 100));
+export { amToProb };
 export const probToAm = p => (p >= 0.5 ? -Math.round(100 * p / (1 - p)) : Math.round(100 * (1 - p) / p));
-const amToDec = a => (a > 0 ? 1 + a / 100 : 1 + 100 / -a);
 
 // one Odds API event -> { oid, t, home, away, books: { key: { title, ml: { home, away, draw }, sp: { home: [pt, price], away: [pt, price] }, tot: { line, over, under } } } }
 export function parseEvent(ev) {
@@ -50,9 +50,9 @@ export function parseEvent(ev) {
     if (Number.isFinite(u)) o.u = new Date(u).toISOString();
     for (const mk of b.markets || []) {
       const by = nm => (mk.outcomes || []).find(x => x.name === nm);
-      if (mk.key === "h2h") { const h = by(ev.home_team), a = by(ev.away_team), d = by("Draw"); if (h && a) o.ml = { home: h.price, away: a.price, ...(d ? { draw: d.price } : {}) }; }
-      if (mk.key === "spreads") { const h = by(ev.home_team), a = by(ev.away_team); if (h && a && Number.isFinite(h.point)) o.sp = { home: [h.point, h.price], away: [a.point, a.price] }; }
-      if (mk.key === "totals") { const ov = by("Over"), un = by("Under"); if (ov && un && Number.isFinite(ov.point)) o.tot = { line: ov.point, over: ov.price, under: un.price }; }
+      if (mk.key === "h2h") { const h = by(ev.home_team), a = by(ev.away_team), d = by("Draw"); if (h && a && validAm(h.price) && validAm(a.price) && (!d || validAm(d.price))) o.ml = { home: h.price, away: a.price, ...(d ? { draw: d.price } : {}) }; }
+      if (mk.key === "spreads") { const h = by(ev.home_team), a = by(ev.away_team); if (h && a && Number.isFinite(h.point) && validAm(h.price) && validAm(a.price)) o.sp = { home: [h.point, h.price], away: [a.point, a.price] }; }
+      if (mk.key === "totals") { const ov = by("Over"), un = by("Under"); if (ov && un && Number.isFinite(ov.point) && validAm(ov.price) && validAm(un.price)) o.tot = { line: ov.point, over: ov.price, under: un.price }; }
     }
     if (o.ml || o.sp || o.tot) books[b.key] = o;
   }
@@ -292,7 +292,7 @@ export const anBooksUrl = (sport, yyyymmdd) => { const c = AN_LEAGUE[sport]; ret
 // live (Dec 14): the books' in-game prices, flagged is_live. Only "normal" ones: a live "opener" is the first in-game
 // line, not the current one.
 function anBook(ev, live = false) {
-  const ok = o => o && Number.isFinite(o.odds) && (live ? o.is_live === true && o.line_status === "normal" : !o.is_live && (!o.line_status || o.line_status === "normal"));
+  const ok = o => o && validAm(o.odds) && (live ? o.is_live === true && o.line_status === "normal" : !o.is_live && (!o.line_status || o.line_status === "normal"));
   const by = (list, side) => (list || []).find(o => o.side === side && ok(o));
   const o = {};
   const h = by(ev.moneyline, "home"), a = by(ev.moneyline, "away"), d = by(ev.moneyline, "draw");
