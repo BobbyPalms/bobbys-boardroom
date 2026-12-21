@@ -47,7 +47,7 @@ check("the key goes in a header, never in a URL", !/apiKey|api_key/i.test(oddsUr
 check("every sport mapped", ["NFL", "CFB", "NBA", "WNBA", "CBB", "CBBW", "NHL", "MLB", "Soccer"].every(s => ODDS_KEYS[s]?.length));
 const job = readFileSync(new URL("../scripts/update-data.mjs", import.meta.url), "utf8"), wf = readFileSync(new URL("../.github/workflows/site.yml", import.meta.url), "utf8");
 check("the job reads the key only from the environment and never writes or logs it", /process\.env\.ODDS_API_KEY/.test(job) && !/write\([^)]*apiKey/.test(job) && !/console\.log\([^)]*apiKey/.test(job) && /ODDS_API_KEY: "\$\{\{ secrets\.ODDS_API_KEY \}\}"/.test(wf));
-const app = readFileSync(new URL("../src/boardroom.jsx", import.meta.url), "utf8");
+const app = readFileSync(new URL("../src/boardroom.jsx", import.meta.url), "utf8") + readFileSync(new URL("../src/tracker.js", import.meta.url), "utf8").replace(/^export /gm, "");   // the engine moved to src/tracker.js
 check("the engine reads the books' consensus before a game (not live)", /booksMarket\(sport, g\) \|\| g\.mkt/.test(app) && /g\.state === "in" \|\| g\.state === "post"\) return null/.test(app));
 console.log(`odds: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

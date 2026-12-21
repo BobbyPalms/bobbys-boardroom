@@ -192,7 +192,7 @@ mem.clear();
   globalThis.fetch = realFetch; }
 
 // the slate uses v7 everywhere (static check of the wiring)
-const app = readFileSync(join(root, "src/boardroom.jsx"), "utf8");
+const app = readFileSync(join(root, "src/boardroom.jsx"), "utf8") + readFileSync(join(root, "src/tracker.js"), "utf8").replace(/^export /gm, "");   // the engine moved to src/tracker.js
 check("rankSlate prices every bet with v7 and picks by the gap", /Object\.assign\(b, v7Gap\(b, r, sport\)\)/.test(app) && /r\.practice = prac\[0\]/.test(app));
 check("the bottom ticker shows official picks and price gaps at the books, and taps put them on the slip", /function BetTicker\(/.test(app) && /<BetTicker\/>/.test(app) && /cartToggle\(it\.leg\)/.test(app) && /prefers-reduced-motion: reduce/.test(app) && /PRICE GAP/.test(app));
 check("the board no longer lights a model edge up as a bet; live edges read as practice", /hot = false;/.test(app) && /LIVE PRACTICE/.test(app));
