@@ -28,7 +28,7 @@ Bobby's Boardroom prices every game on the board with its own Monte Carlo sim, t
 ## Secrets and privacy
 - No email addresses, secrets, tokens or keys in files, tests, logs or commits.
 - The Odds API key lives only in the `ODDS_API_KEY` GitHub secret. It goes only in the `x-api-key` header, never in a URL, and is never written or logged.
-- Viewer emails appear only as SHA-256 hashes of the lower-cased address (see `functions/api/[[path]].js`).
+- No login is listed in the code: the Practice allow-list lives in the Pages secrets `PRACTICE_HASHES` (SHA-256 of the lower-cased email) and `PRACTICE_VIEWERS`; `ACCESS_TEAM` holds the trusted Access team. The data job sets missing ones from D1 (`site.yml`, "Login secrets").
 
 ## Data and dates
 - ESPN calls always take an Eastern-time date: use `ymd()` from `src/routes.js`. Do not build dates with UTC or local-time helpers.
@@ -53,7 +53,7 @@ Bobby's Boardroom prices every game on the board with its own Monte Carlo sim, t
   ```
 
 ## Open issues (known, not yet fixed)
-- The Practice viewer's email is still in git history (commits 7185ab914, 8c3b75f3d). Removing it means rewriting history: owner's call.
-- `ACCESS_TEAM` (and optionally `ACCESS_AUD`) Pages secrets are not set; logins rely on the issuer pinned in D1.
+- `ACCESS_AUD` (the Access application's AUD tag) is not set, so a token from another app of the same Access team would pass the check.
 - Old v7 entries have no `mev`; `gapOf` falls back to their model EV.
 - Sport-menu emoji in `src/sportmenu.js` and `SPORT_CFG` are still emoji in source (drawn as line icons at render).
+- History was rewritten on 2026-12-21 to remove a viewer email: commit IDs from Dec 13 on differ from older notes.
