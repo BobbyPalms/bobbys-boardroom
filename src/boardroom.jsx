@@ -1556,7 +1556,7 @@ function BetTicker() {
       <div aria-hidden style={{ height: 36 }}/>
       <div role="status" aria-label="worth betting now" style={{ position: "fixed", left: 0, right: 0, bottom: 0, zIndex: 45, height: 36, display: "flex", alignItems: "center", gap: 10, padding: "0 14px", background: "rgba(10,3,20,.97)", borderTop: `1px solid ${T.line}`, boxShadow: "0 -6px 18px rgba(0,0,0,.45)", fontFamily: F.m, fontSize: 13, color: T.dim, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
         <b style={{ fontFamily: F.m, fontSize: 11, color: T.chrome, flex: "none" }}>Nothing to bet</b>
-        <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>No official pick, practice pick or 2%+ price gap on a game still to come{fd.length ? ` · books feed behind for ${fd.join(", ")}` : ""}{age != null ? ` · checked ${age} min ago` : ""}</span>
+        <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>No official pick, practice pick or {Math.round(V7.minGap * 1000) / 10}%+ price gap on a game still to come{fd.length ? ` · books feed behind for ${fd.join(", ")}` : ""}{age != null ? ` · checked ${age} min ago` : ""}</span>
       </div>
     </>;
   }
@@ -2645,7 +2645,7 @@ function PracticeTab({ onSlip }) {
   const nowTag = { W: ["Winning", NEON.green], L: ["Losing", NEON.red], P: ["Even", NEON.gold] };
   return <>
     <Panel title="Practice" right={`updated ${prWhen(Date.parse(d.updated))}`}>
-      <div style={{ fontSize: 13, color: T.dim, lineHeight: 1.6, marginBottom: 10 }}>Practice picks clear every v7 bar (a 2%+ price gap over the books' fair price from 6+ fresh books, model not against it) except one: the market hasn't yet shown {V7.clvMin} bets that beat the closing line on average, with the 95% lower bound above zero. Closing-line value is the proof; wins and losses this early are mostly luck.</div>
+      <div style={{ fontSize: 13, color: T.dim, lineHeight: 1.6, marginBottom: 10 }}>Practice picks clear every v7 bar (a {Math.round(V7.minGap * 1000) / 10}%+ price gap over the books' fair price from {V7.minBooks}+ fresh books, model not against it) except one: the market hasn't yet shown {V7.clvMin} bets that beat the closing line on average, with the 95% lower bound above zero. Closing-line value is the proof; wins and losses this early are mostly luck.</div>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(130px,1fr))", gap: 8 }}>
         {stat("Practice picks", `${tt.w}-${tt.l}`, T.ink, `${prU(tt.units)} · ${tt.pending} pending`)}
         {stat("Live practice", board ? `${inNow.length} live` : `${tracked.length} open`, inNow.length ? NEON.teal : T.ink, board ? `${upNow} winning now · ${preN} to tail` : "checking scores…")}

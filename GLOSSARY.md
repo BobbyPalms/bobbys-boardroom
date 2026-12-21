@@ -43,7 +43,7 @@ A bet whose CLV is above 0. "Beat %" is the share of bets that beat the close.
 Not: a win.
 
 **The proof**
-The rule that turns a market official. A market in a sport needs at least 50 graded v7 bets (the clvMin setting) and a mean CLV of 0 or more. Until then its picks stay practice picks.
+The rule that turns a market official. A market in a sport needs enough graded v7 bets priced at the books (50 by default), a mean CLV of 0 or more, and the low end of its 95% range above 0, so the edge is unlikely to be luck. Until then its picks stay practice picks.
 Not: a win rate. The proof is about the close, not the result. Not: a one-off pass. The check counts all graded v7 bets for that market and sport.
 
 **Practice pick**

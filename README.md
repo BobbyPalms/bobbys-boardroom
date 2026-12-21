@@ -1,6 +1,6 @@
 # Bobby's Boardroom
 
-Monte Carlo sports simulator, slate ranker, live scoreboard and background results tracker. Runs entirely on its own: every number comes from the public routes documented in [pseudo-r/Public-ESPN-API](https://github.com/pseudo-r/Public-ESPN-API). No AI calls, no API keys.
+Monte Carlo sports simulator, slate ranker, live scoreboard and background results tracker. Runs entirely on its own: every number comes from the public routes documented in [pseudo-r/Public-ESPN-API](https://github.com/pseudo-r/Public-ESPN-API). No AI calls. The one key, for The Odds API (Pinnacle prices), lives only in the `ODDS_API_KEY` GitHub secret.
 
 > Working on this repo? Read [AGENTS.md](AGENTS.md) first; domain terms are in [GLOSSARY.md](GLOSSARY.md).
 
@@ -20,7 +20,7 @@ Monte Carlo sports simulator, slate ranker, live scoreboard and background resul
 Team sports: pooled multi-season ratings (Kalman across every season, older seasons fade), starters, QB, weather, rest, line movement, officials' scoring tendencies → 10,000 sims → priced against the posted odds, graded A/B/C, ranked by Kelly score. Tennis / MMA: Elo from every match / fight on record, fitted and tested on later results the fit never saw (no odds on these routes, so they're model picks). Public bet / money % aren't on the ESPN routes, so the data job pulls them every run from Action Network and DraftKings Network; the sharp side comes from line movement first, then money vs tickets.
 
 ## How it runs
-One workflow, `.github/workflows/site.yml`, every 15 minutes:
+One workflow, `.github/workflows/site.yml`, about every 5 minutes (each run queues the next):
 1. restores the previous run's data (Actions cache),
 2. refreshes `data/` from the routes (`scripts/update-data.mjs`; the first run backfills every season / match),
 3. tracks results (`scripts/track.mjs`): prices every game on today's board with the site's own engine and logs it before it starts, grades every started game from the final score, and learns from every graded game (scoring level, home edge, weight against the closing line) into `data/learned.json`,
@@ -38,7 +38,7 @@ Nobody has to open the site for tracking or learning to happen. The site reads t
 3. Cloudflare **Zero Trust → Access → Applications → Add an application → Self-hosted**: domain `bobbys-boardroom.pages.dev` (add `*.bobbys-boardroom.pages.dev` too, for preview URLs). Policy: **Allow**, *Include → Emails* = you and your friends. Login method: one-time PIN (a code is emailed; no passwords to share).
 4. GitHub repo → **Settings → Pages → Unpublish site**, so the old public copy goes away.
 
-The repo itself stays public (a private repo would run out of free Actions minutes at one run every 15 minutes).
+The repo itself stays public (a private repo would run out of free Actions minutes at one run every 5 minutes).
 
 ## Run locally
 ```

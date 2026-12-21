@@ -5,9 +5,10 @@ Read this before changing anything. Domain terms are in GLOSSARY.md.
 Bobby's Boardroom prices every game on the board with its own Monte Carlo sim, then judges picks against sportsbook prices (the v7 price-gap engine). It logs calls before games start, grades them, learns from results, and serves a static React site with a Cloudflare Pages Functions API. The repo is public.
 
 ## Where things are
-- Engine gate (v7 picks, practice picks, closing-line proof, bad listings, two-sided games): `src/boardroom.jsx` (`V7`, `pickBarV7`, `twoWayBar`, `v7Gap`), `src/practice.js`
-- Engine settings: `src/settings.js`
-- Tracker (logs calls, grades finals, learns): `scripts/track.mjs`; its exports are in `src/boardroom.jsx`
+- Engine gate rules (settings in force, gap, bad listings, one side per market, the proof): `src/v7.js`; the gate itself (`pickBarV7`, `twoWayBar`, `v7Gap`) and the tracker core: `src/tracker.js` (no React); the UI: `src/boardroom.jsx`; Practice tab data: `src/practice.js`
+- Engine settings: `src/settings.js` (list, defaults, ranges). The owner changes them in the hub (`hub/index.html`, served at `/hub`) through `GET/PUT /api/settings` (D1 table `engine_settings`); `scripts/pull-settings.mjs` copies the latest into `data/settings.json` before each data run; the site, tracker and data job apply it with `applySettings`
+- Agent hub feed: `scripts/hub-feed.mjs` writes `data/hub.json` (data job runs, `Agent:` commits, proof per market)
+- Tracker (logs calls, grades finals, learns): `scripts/track.mjs`, which imports `src/tracker.js` directly
 - Data job: `scripts/update-data.mjs` (ESPN routes `src/routes.js`, odds `src/odds.js`, alerts `src/alerts.js`)
 - Build and deploy workflow: `scripts/build.mjs`, `.github/workflows/site.yml`
 - API: `functions/api/[[path]].js` (D1 setup: `scripts/setup-db.mjs`)
@@ -17,10 +18,10 @@ Bobby's Boardroom prices every game on the board with its own Monte Carlo sim, t
 - Practice data stub: `lib/practice-data.js`
 
 ## Hard rules
-- Sportsbooks decide every pick, alert, blend weight, model input and the closing-line proof. Kalshi is display only. Never let a Kalshi price reach any of those. Current code still does in places (see Open issues); do not add more.
+- Sportsbooks decide every pick, alert, blend weight, model input and the closing-line proof. Kalshi is display only. Never let a Kalshi price reach any of those.
 - Data first. Labels, comments and UI strings must match what the numbers show. Check the output before you write the words.
 - Never remove a feature, UI section or data field unless the owner asks. Ask first. If code is dead, mark it `// display/test only`.
-- Engine thresholds come from `src/settings.js` (`ENGINE_SETTINGS`, `DEFAULTS`, `cleanSettings`). Never hard-code one. Copies already exist in `boardroom.jsx` (`V7`) and `alerts.js` (`V7_ALERT`); when you touch one, route it through settings instead of adding another.
+- Engine thresholds come from `src/settings.js` (`ENGINE_SETTINGS`, `DEFAULTS`, `cleanSettings`). Never hard-code one: read `V7` from `src/v7.js`.
 - Gate checks compare the price gap (`mev`), never the model EV (`ev`).
 - Smallest complete change. Reuse existing helpers. Add no dependency without the owner's OK.
 
@@ -52,9 +53,7 @@ Bobby's Boardroom prices every game on the board with its own Monte Carlo sim, t
   ```
 
 ## Open issues (known, not yet fixed)
-- v7 entries store model EV in `ev` (`entryOf`, `boardroom.jsx`), not the price gap. Gate code reads `ev`.
-- Kalshi-priced v7 entries are counted toward the proof (`v7Learn`), and Kalshi-priced gaps reach alerts (`alerts.js`).
-- The proof counts all time, while the Practice bar counts 60 days (`src/practice.js`).
-- `tests/practice.test.mjs` contains a plaintext viewer email. Fix it by hashing; do not copy it.
-- `functions/api/[[path]].js` pins the first Access issuer it sees and never checks `aud`.
-- README.md says the workflow runs every 15 minutes and that there are no API keys. Both are out of date.
+- The Practice viewer's email is still in git history (commits 7185ab914, 8c3b75f3d). Removing it means rewriting history: owner's call.
+- `ACCESS_TEAM` (and optionally `ACCESS_AUD`) Pages secrets are not set; logins rely on the issuer pinned in D1.
+- Old v7 entries have no `mev`; `gapOf` falls back to their model EV.
+- Sport-menu emoji in `src/sportmenu.js` and `SPORT_CFG` are still emoji in source (drawn as line icons at render).
