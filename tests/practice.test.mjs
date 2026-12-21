@@ -3,6 +3,7 @@
 // Practice tab's data is served only to the logins allowed to see it.
 import { build } from "esbuild";
 import { mkdtempSync, readFileSync } from "fs";
+import { spawnSync } from "child_process";
 import { tmpdir } from "os";
 import { join, dirname } from "path";
 import { fileURLToPath } from "url";
@@ -92,14 +93,20 @@ const stmt = (sql, args = []) => ({ bind: (...a) => stmt(sql, a), first: async (
   all: async () => ({ results: db.prepare(sql).all(...args).map(r => ({ ...r })) }), run: async () => { db.prepare(sql).run(...args); return { success: true }; }, _run() { db.prepare(sql).run(...args); } });
 const env = { DEV_LOGIN: "1", DB: { prepare: sql => stmt(sql), batch: async list => { for (const s of list) s._run(); return []; } } };
 const call = (path, email) => onRequest({ request: new Request(`https://x/api/${path}`, { headers: { "x-dev-email": email } }), env, params: { path: path.split("/") } });
-check("allowed: viewer@example.test (any capitals)", await canPractice("viewer@example.test") && await canPractice("BCShirak1@Gmail.com "));
-check("not allowed: anyone else", !(await canPractice("someone@gmail.com")) && !(await canPractice("")));
-check("PRACTICE_VIEWERS adds a login without a code change", await canPractice("friend@x.com", { PRACTICE_VIEWERS: "a@b.com, Friend@x.com" }));
-const meHim = await (await call("me", "viewer@example.test")).json(), meOther = await (await call("me", "other@gmail.com")).json();
+env.PRACTICE_VIEWERS = "viewer@example.test";
+const V = "viewer@example.test";
+check("allowed: a PRACTICE_VIEWERS login (any capitals)", await canPractice(V, env) && await canPractice(" Viewer@Example.TEST ", env));
+check("not allowed: anyone else, or nobody", !(await canPractice("someone@example.test", env)) && !(await canPractice("", env)) && !(await canPractice(null, env)));
+check("PRACTICE_VIEWERS adds several logins without a code change", await canPractice("friend@x.test", { PRACTICE_VIEWERS: "a@b.test, Friend@x.test" }));
+const built = [...readFileSync(join(root, "functions/api/[[path]].js"), "utf8").matchAll(/PRACTICE_HASHES = new Set\(\[([^\]]*)\]/g)][0]?.[1].split(",").map(x => x.trim().replace(/"/g, "")).filter(Boolean) || [];
+check("the built-in allow-list holds only SHA-256 hashes, never an address", built.length >= 1 && built.every(h => /^[0-9a-f]{64}$/.test(h)), built);
+const tracked = spawnSync("git", ["ls-files", "src", "functions", "tests", "scripts"], { cwd: root, encoding: "utf8" }).stdout.split("\n").filter(Boolean);
+const leaks = tracked.filter(f => /@(gmail|googlemail|outlook|hotmail|yahoo|icloud|me)\.(com|net|org)\b/i.test(readFileSync(join(root, f), "utf8")));
+check("no tracked source or test file carries a personal email address", tracked.length > 20 && !leaks.length, leaks);
+const meHim = await (await call("me", V)).json(), meOther = await (await call("me", "other@example.test")).json();
 check("/api/me tells his page to draw the tab, and nobody else's", meHim.practice === true && !("practice" in meOther), [meHim, meOther]);
-const rHim = await call("practice", "viewer@example.test"), rOther = await call("practice", "other@gmail.com");
-check("/api/practice: his login gets the data, anyone else a 404", rHim.status === 200 && "picks" in (await rHim.json()) && rOther.status === 404, [rHim.status, rOther.status]);
-check("the email address itself is not in the code", !/bcshirak1/i.test(readFileSync(join(root, "functions/api/[[path]].js"), "utf8")));
+const rHim = await call("practice", V), rOther = await call("practice", "other@example.test"), rOut = await onRequest({ request: new Request("https://x/api/practice"), env, params: { path: ["practice"] } });
+check("/api/practice: an allowed login gets the data; anyone else, logged out included, a 404", rHim.status === 200 && "picks" in (await rHim.json()) && rOther.status === 404 && rOut.status === 404, [rHim.status, rOther.status, rOut.status]);
 check("the practice file never goes to the public data folder", /data\\\/practice\\\.json/.test(readFileSync(join(root, "scripts/build.mjs"), "utf8")));
 
 // ---- the page ----

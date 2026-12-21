@@ -36,6 +36,14 @@ const jwt = async (key, claims) => { const h = b64u(JSON.stringify({ alg: "RS256
 const call = async (path, token, extra = {}) => { const r = await onRequest({ request: new Request(`https://site.test/api/${path.join("/")}`, { headers: token ? { cookie: `CF_Authorization=${token}`, ...extra } : extra }), env, params: { path }, waitUntil: () => {} }); return { status: r.status, body: await r.json().catch(() => null), headers: r.headers }; };
 const claims = { iss: ISS, email: "Bobby@Example.com", exp: Math.floor(Date.now() / 1000) + 3600 };
 
+// nothing pinned and no ACCESS_TEAM: refuse with a 503 that names the secret, and never pin from this unverified login
+const OTHER = "https://evil.cloudflareaccess.com", pins = () => db.prepare("SELECT v FROM settings WHERE k='access_iss'").get();
+const u0 = await call(["me"], await jwt(A, claims)), u1 = await call(["me"], await jwt(A, { ...claims, iss: OTHER }));
+check("nothing pinned, no ACCESS_TEAM: a 503 that names ACCESS_TEAM, whoever's login it is", u0.status === 503 && u1.status === 503 && /ACCESS_TEAM/.test(u0.body?.error), [u0, u1]);
+check("...and nothing is pinned from it", !pins());
+db.prepare("INSERT INTO settings (k, v) VALUES ('access_iss', ?)").run(ISS);   // the live site: already pinned in D1
+const f1 = await call(["me"], await jwt(A, { ...claims, iss: OTHER }));
+check("a foreign Access team is turned away when the real one is pinned", f1.status === 401 && f1.body?.login === true, f1);
 const r1 = await call(["me"], await jwt(A, claims));
 check("login signed with the current key gets in", r1.status === 200, r1);
 published = [B.jwk];                                         // Cloudflare rotates its signing key
@@ -49,6 +57,19 @@ const r5 = await call(["me"], await jwt(B, { ...claims, exp: Math.floor(Date.now
 check("an expired login gets the site's own answer, marked as the login", r5.status === 401 && r5.body?.login === true && !r5.headers.get("x-from-kalshi"), r5);
 const r6 = await call(["kalshi", "live", "portfolio", "balance"], await jwt(B, claims), { "KALSHI-ACCESS-KEY": "k", "KALSHI-ACCESS-SIGNATURE": "s", "KALSHI-ACCESS-TIMESTAMP": "1" });
 check("Kalshi's own 401 is marked as Kalshi's, with Kalshi's clock", r6.status === 401 && r6.headers.get("x-from-kalshi") === "1" && Date.parse(r6.headers.get("x-kalshi-date")) > 0, { s: r6.status, h: [...r6.headers] });
+
+// ACCESS_TEAM (env) beats the pin; ACCESS_AUD must be in the token's aud
+env.ACCESS_TEAM = "evil";
+check("ACCESS_TEAM set: the other team's login is rejected", (await call(["me"], await jwt(B, claims))).status === 401);
+env.ACCESS_TEAM = "bobbys";
+check("ACCESS_TEAM as a bare team name accepts that team", (await call(["me"], await jwt(B, claims))).status === 200);
+env.ACCESS_TEAM = "Bobbys.cloudflareaccess.com";
+check("ACCESS_TEAM as the full host accepts that team", (await call(["me"], await jwt(B, claims))).status === 200);
+env.ACCESS_AUD = "aud-1";
+check("ACCESS_AUD set: a token without it is rejected", (await call(["me"], await jwt(B, claims))).status === 401);
+check("ACCESS_AUD set: the wrong aud is rejected", (await call(["me"], await jwt(B, { ...claims, aud: ["aud-2"] }))).status === 401);
+check("ACCESS_AUD set: the right aud (list or string) gets in", (await call(["me"], await jwt(B, { ...claims, aud: ["x", "aud-1"] }))).status === 200 && (await call(["me"], await jwt(B, { ...claims, aud: "aud-1" }))).status === 200);
+delete env.ACCESS_TEAM; delete env.ACCESS_AUD;
 
 console.log(`access: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

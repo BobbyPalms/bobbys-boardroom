@@ -26,6 +26,7 @@ import { OUT_BOOKS, PROP_STATS, gradeProp } from "../../src/ticket.js";
 import { gradeLeg, settleSlip, bettorStats, leaderboards, boardFun, readOdds, amToDec, decToAm, USERNAME_RE } from "../../src/bets.js";
 import { sportOfSeries, priceToAm, importKey, signHeaders, syncPayload, API_ROOT } from "../../src/kalshi.js";
 import PRACTICE from "../../lib/practice-data.js";
+import { ENGINE_SETTINGS, DEFAULTS, cleanSettings, changedSettings } from "../../src/settings.js";
 
 // ---------- the Practice tab: only for the logins listed here ----------
 // The repo is public, so the allowed logins are kept as SHA-256 hashes of the lower-cased email, never the address.
@@ -41,18 +42,50 @@ export async function canPractice(email, env = {}) {
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 const bad = (msg, status = 400) => json({ error: msg }, status);
 
+// ---------- engine settings (the owner's hub): latest row is current ----------
+async function settingsView(env) {
+  const rows = (await env.DB.prepare("SELECT at, json FROM engine_settings ORDER BY id DESC LIMIT 20").all()).results;
+  const cur = cleanSettings(rows[0] ? JSON.parse(rows[0].json) : null);
+  return { settings: cur, defaults: DEFAULTS, ranges: ENGINE_SETTINGS, changed: changedSettings(cur), updated: rows[0]?.at ?? null, history: rows.map(r => ({ at: r.at, changed: changedSettings(cleanSettings(JSON.parse(r.json))) })) };
+}
+async function putSettings(request, env, email) {
+  const origin = request.headers.get("origin");
+  if (origin && origin !== new URL(request.url).origin) return bad("Cross-site request refused.", 403);
+  if (!/^application\/json\b/i.test(request.headers.get("content-type") || "")) return bad("Send application/json.", 415);
+  const text = await request.text();
+  if (new TextEncoder().encode(text).length > 4096) return bad("Body too large.", 413);
+  let body; try { body = JSON.parse(text); } catch (_) { return bad("Body isn't valid JSON."); }
+  const given = body?.settings;
+  if (!given || typeof given !== "object" || Array.isArray(given)) return bad("Send {settings:{...}}.");
+  const errs = [];
+  for (const [k, v] of Object.entries(given)) {
+    const s = ENGINE_SETTINGS[k];
+    if (!s) errs.push(`${k}: unknown setting`);
+    else if (typeof v !== "number" || !Number.isFinite(v) || v < s.min || v > s.max) errs.push(`${k}: must be a number from ${s.min} to ${s.max}`);
+  }
+  if (errs.length) return bad(errs.join("; "));
+  const next = { ...cleanSettings((await env.DB.prepare("SELECT json FROM engine_settings ORDER BY id DESC LIMIT 1").first().then(r => r && JSON.parse(r.json)))), ...given };
+  if (next.minGap >= next.maxGap) return bad("minGap: must be below maxGap; maxGap: must be above minGap");
+  await env.DB.prepare("INSERT INTO engine_settings (at, by, json) VALUES (?, ?, ?)").bind(Date.now(), await sha256hex(email), JSON.stringify(next)).run();
+  return json(await settingsView(env));
+}
+
 // ---------- who's logged in ----------
 const b64u = s => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(s.length / 4) * 4, "=")), c => c.charCodeAt(0));
 const certCache = {};
+const NOPIN = Symbol("no pinned Access team");
+const teamIss = t => `https://${String(t).trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/+$/, "").replace(/\.cloudflareaccess\.com$/, "")}.cloudflareaccess.com`;
 async function verifiedEmail(token, env) {
   try {
     const [h, p, sig] = token.split(".");
     const head = JSON.parse(new TextDecoder().decode(b64u(h))), claims = JSON.parse(new TextDecoder().decode(b64u(p)));
     if (!/^https:\/\/[a-z0-9-]+\.cloudflareaccess\.com$/.test(claims.iss || "")) return null;
     if (!claims.exp || claims.exp * 1000 < Date.now()) return null;
-    // the site's own Access team: the first one seen is kept and every later login must match it
-    const pinned = await setting(env, "access_iss");
-    if (pinned && pinned !== claims.iss) return null;
+    // the site's own Access team: ACCESS_TEAM (env) wins, else the one pinned in D1. Never pinned from an unverified first login.
+    const pinned = env.ACCESS_TEAM ? teamIss(env.ACCESS_TEAM) : await setting(env, "access_iss");
+    if (!pinned) return NOPIN;
+    if (pinned !== claims.iss) return null;
+    if (env.ACCESS_AUD && ![].concat(claims.aud || []).includes(env.ACCESS_AUD)) return null;
     // Cloudflare rotates the Access signing keys every few weeks: a login signed with a key this copy hasn't seen re-reads
     // the team's keys (at most once a minute) instead of turning everyone away until the worker restarts
     const read = async () => { const keys = (await fetch(`${claims.iss}/cdn-cgi/access/certs`).then(r => r.json())).keys || []; certCache[claims.iss] = { t: Date.now(), keys, tried: certCache[claims.iss]?.tried || {} }; return keys; };
@@ -64,7 +97,6 @@ async function verifiedEmail(token, env) {
     const key = await crypto.subtle.importKey("jwk", jwk, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
     const ok = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, b64u(sig), new TextEncoder().encode(`${h}.${p}`));
     if (!ok || !claims.email) return null;
-    if (!pinned) await setSetting(env, "access_iss", claims.iss);
     return String(claims.email).toLowerCase();
   } catch (_) { return null; }
 }
@@ -85,6 +117,7 @@ async function init(env) {
     env.DB.prepare("CREATE INDEX IF NOT EXISTS slips_email ON slips(email)"),
     env.DB.prepare("CREATE INDEX IF NOT EXISTS slips_status ON slips(status)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS engine_settings (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, by TEXT NOT NULL, json TEXT NOT NULL)"),
   ]);
   try { await env.DB.prepare("ALTER TABLE slips ADD COLUMN kalshi TEXT").run(); } catch (_) { /* already there */ }
   try { await env.DB.prepare("ALTER TABLE slips ADD COLUMN tail TEXT").run(); } catch (_) { /* already there */ }
@@ -519,8 +552,9 @@ export async function onRequest({ request, env, params, waitUntil }) {
   if (!env.DB) return bad("Bet slips storage isn't connected yet.", 503);
   await init(env);
   const email = await whoIs(request, env);
-  if (!email) return json({ error: "Log in to use bet slips.", login: true }, 401);   // the site's own login, not Kalshi's
   const path = [].concat(params.path || []), m = request.method, what = path[0] || "";
+  if (email === NOPIN) return bad("Login can't be checked: the owner must set the ACCESS_TEAM secret on the Pages project (the Access team name, e.g. myteam).", 503);
+  if (!email) return what === "practice" || what === "settings" ? bad("Not found.", 404) : json({ error: "Log in to use bet slips.", login: true }, 401);   // the site's own login, not Kalshi's
   if (what === "kalshi") return relayKalshi(request, env, path.slice(1));
   const me = await env.DB.prepare("SELECT username FROM users WHERE email=?").bind(email).first();
   const body = m === "POST" ? await request.json().catch(() => ({})) : null;
@@ -528,6 +562,10 @@ export async function onRequest({ request, env, params, waitUntil }) {
   if (what === "me" && m === "GET") return json({ username: me?.username || null, ...((await canPractice(email, env)) ? { practice: true } : {}) });
   // the Practice tab's data: a plain 404 for everyone else, as if it weren't there
   if (what === "practice" && m === "GET") return (await canPractice(email, env)) ? json(PRACTICE) : bad("Not found.", 404);
+  if (what === "settings" && (m === "GET" || m === "PUT")) {
+    if (!(await canPractice(email, env))) return bad("Not found.", 404);
+    return m === "GET" ? json(await settingsView(env)) : putSettings(request, env, email);
+  }
   if (what === "me" && m === "POST") {
     const u = String(body?.username || "").trim();
     if (!USERNAME_RE.test(u)) return bad("Usernames are 3–16 letters, numbers or _.");
