@@ -11,6 +11,7 @@ import { liveBoard, matchSplit, teamQueryScore, fifaIndex, matchFifa, athleteSea
 import { parsePick, resolvePick, slipPrice, readOdds, fmtAm, legLabel, amToDec, money as cash, USERNAME_RE, amToPct, readOddsAs, fmtOdds as oddsAs, legFromRow } from "./bets.js";
 import { seriesFor, mapLeg, sizeOrder, priceToAm, cents, comboCollection, bestComboQuote, quotesPath, positionOf, sellValue, sellOrder, bestSellQuote, feeEstimate, comboEstimate, syncPayload, comboCost, fillTotals, buyYesContracts, sellYesContracts, kalshiGameCode, gameEvents, sidePrices, importKey, signHeaders, savedKey, saveKey, forgetKey, API_ROOT, indexMarkets, kalshiSearch, kalshiLeg, quoteMarket, planFunding, transferBody } from "./kalshi.js";
 import { MENU, menuFor, placeOf, itemLabel } from "./sportmenu.js";
+import { Icon, SportIcon } from "./icons.jsx";
 import { TECHS, VOTERS, BLEND_PRIOR, eloFit, eloProbs, pythProbs, sharpProbs, blendProbs, sideP, coverP, learnBlend } from "./blender.js";
 import { snapGame, kalshiProbs, impliedMargin, impliedLine } from "./kalshilog.js";
 import { MU_FAMILY, matchupReport, teamCell } from "./matchups.js";
@@ -2908,16 +2909,17 @@ export const tracker = { applySettings, loadLiveOdds, liveBooksFor, trackLive, r
 // ─── JARVIS / MATRIX THEME ───────────────────────────────────────────────────
 // BOBBY'S BOARDROOM palette. brand is the exact #8F00FF; it is dark for small text on a dark page, so text, borders
 // and highlights use the lighter tints below (all >= 5:1 against the page background).
-const T = { ink:"#F1E6FF", dim:"#B9A2D6", faint:"#8E75AE", line:"rgba(167,80,255,.30)", chrome:"#C27BFF", brand:"#8F00FF", panel:"rgba(14,4,26,.78)" };
-const F = { d:"'Orbitron','Rajdhani',ui-sans-serif,sans-serif", m:"'Share Tech Mono','JetBrains Mono',ui-monospace,monospace" };
+const T = { ink:"#F1E6FF", dim:"#B9A2D6", faint:"#8E75AE", line:"rgba(214,196,255,.14)", chrome:"#C27BFF", brand:"#8F00FF", panel:"#130A1F" };
+const F = { w:"'Orbitron',ui-sans-serif,sans-serif", m:"'Share Tech Mono','JetBrains Mono',ui-monospace,monospace" };
 const SEG = "repeating-linear-gradient(90deg,#000 0 7px,transparent 7px 9px)";
-const CSS = `@import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Share+Tech+Mono&display=swap');
+const CSS = `@import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@500&family=Share+Tech+Mono&display=swap');
 @keyframes spin{to{transform:rotate(360deg)}}
-@keyframes scan{from{transform:translateY(-140px)}to{transform:translateY(100vh)}}
 @keyframes blink{50%{opacity:.2}}
 @keyframes boot{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 button{font-family:inherit}button:focus-visible,input:focus-visible{outline:2px solid #C27BFF;outline-offset:2px}
 ::-webkit-scrollbar{display:none}
+b,strong{font-weight:500}
+.bb-views{display:flex;overflow-x:auto;scrollbar-width:none}.bb-views>button{flex:1 0 auto}
 .bb-top{grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"brand status clock"}
 .bb-top>span:nth-child(2){text-align:center}
 @media (max-width:520px){.bb-top{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"brand clock" "status status"}.bb-top>span:nth-child(2){text-align:left}}
@@ -2962,33 +2964,14 @@ function clash(a,b){const A=hsl(a),B=hsl(b),ga=A.s<.25,gb=B.s<.25;if(ga&&gb)retu
 function teamColors(away,home){const A=NEON[away.color]||AWAY_DEF;let H=NEON[home.color]||HOME_DEF;if(clash(A,H))H=POOL.find(c=>!clash(A,c))||HOME_DEF;return{A,H};}
 
 // ─── HUD PRIMITIVES ──────────────────────────────────────────────────────────
-function Rain(){
-  const ref=useRef(null);
-  useEffect(()=>{
-    if(window.matchMedia&&matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const c=ref.current,x=c.getContext("2d"),ch="アイウエオカキクケコサシスセソタチツテト0123456789ABCDEF";
-    let w,h,cols,drops,id,last=0;
-    const fit=()=>{w=c.width=innerWidth;h=c.height=innerHeight;cols=Math.ceil(w/16);drops=Array.from({length:cols},()=>Math.random()*h/16);};
-    fit();addEventListener("resize",fit);
-    const tick=t=>{id=requestAnimationFrame(tick);if(t-last<65)return;last=t;
-      x.fillStyle="rgba(7,1,13,.13)";x.fillRect(0,0,w,h);x.font="14px monospace";
-      for(let i=0;i<cols;i++){const y=drops[i]*16;x.fillStyle=Math.random()>.97?"#EBD6FF":"#8F00FF";x.fillText(ch[Math.random()*ch.length|0],i*16,y);if(y>h&&Math.random()>.975)drops[i]=0;drops[i]++;}};
-    id=requestAnimationFrame(tick);
-    return()=>{cancelAnimationFrame(id);removeEventListener("resize",fit);};
-  },[]);
-  return <canvas ref={ref} style={{position:"fixed",inset:0,zIndex:0,opacity:.2,pointerEvents:"none"}}/>;
-}
 function Clock(){const [t,setT]=useState(new Date());useEffect(()=>{const i=setInterval(()=>setT(new Date()),1000);return()=>clearInterval(i);},[]);return <span>{t.toLocaleTimeString([], {hour12:false})}</span>;}
 function Shell({children,status="online",wide=false}){
-  const fx={position:"fixed",left:0,right:0,zIndex:1,pointerEvents:"none"};
-  return <div style={{minHeight:"100vh",background:"radial-gradient(ellipse at 50% -10%,#2b0a52 0%,#12031f 45%,#07010d 100%)",color:T.ink,fontFamily:F.m,position:"relative",overflow:"hidden"}}>
-    <style>{CSS}</style><Rain/>
-    <div style={{...fx,top:0,bottom:0,background:"repeating-linear-gradient(0deg,rgba(0,0,0,.26) 0 1px,transparent 1px 3px)"}}/>
-    <div style={{...fx,top:0,height:140,background:"linear-gradient(180deg,transparent,rgba(143,0,255,0.13),transparent)",animation:"scan 8s linear infinite"}}/>
-    <div style={{position:"relative",zIndex:2,maxWidth:wide?1180:940,margin:"0 auto",padding:"0 14px 56px",animation:"boot .7s ease-out"}}>
-      <div className="bb-top" style={{display:"grid",columnGap:12,rowGap:6,alignItems:"center",padding:"12px 2px",borderBottom:`1px solid ${T.line}`,fontSize:11,color:T.dim}}>
-        <span style={{gridArea:"brand",fontFamily:F.d,letterSpacing:3,color:T.chrome,fontSize:11,whiteSpace:"nowrap"}}>BOBBY'S BOARDROOM</span>
-        <span style={{gridArea:"status",minWidth:0,lineHeight:1.4}}><span style={{color:T.chrome,animation:"blink 1.6s infinite"}}>●</span> {status}</span>
+  return <div style={{minHeight:"100vh",background:"#0B0612",color:T.ink,fontFamily:F.m,position:"relative",overflow:"hidden"}}>
+    <style>{CSS}</style>
+    <div style={{position:"relative",zIndex:2,maxWidth:wide?1180:940,margin:"0 auto",padding:"0 16px 56px",animation:"boot .3s ease-out"}}>
+      <div className="bb-top" style={{display:"grid",columnGap:12,rowGap:8,alignItems:"center",padding:"12px 4px",borderBottom:`1px solid ${T.line}`,fontSize:12,color:T.dim}}>
+        <span style={{gridArea:"brand",fontFamily:F.w,letterSpacing:3,color:T.chrome,fontSize:12,whiteSpace:"nowrap"}}>BOBBY'S BOARDROOM</span>
+        <span style={{gridArea:"status",minWidth:0,lineHeight:1.4}}><span style={{color:T.chrome}}>●</span> {status}</span>
         <span style={{gridArea:"clock",whiteSpace:"nowrap",textAlign:"right"}}><Clock/></span>
       </div>
       {children}
@@ -2996,26 +2979,24 @@ function Shell({children,status="online",wide=false}){
   </div>;
 }
 function Panel({title,right,color=T.chrome,children,style}){
-  const k=(v,h)=>({position:"absolute",width:10,height:10,[v]:-1,[h]:-1,[`border${v[0].toUpperCase()+v.slice(1)}`]:`2px solid ${color}`,[`border${h[0].toUpperCase()+h.slice(1)}`]:`2px solid ${color}`});
-  return <section style={{position:"relative",background:T.panel,backdropFilter:"blur(6px)",border:`1px solid ${T.line}`,padding:"14px 14px 12px",marginTop:14,...style}}>
-    <i style={k("top","left")}/><i style={k("top","right")}/><i style={k("bottom","left")}/><i style={k("bottom","right")}/>
-    {title&&<div style={{display:"flex",justifyContent:"space-between",alignItems:"baseline",marginBottom:11,gap:8}}><span style={{fontFamily:F.d,fontSize:11,letterSpacing:2,color}}>{title}</span>{right&&<span style={{fontSize:11,color:T.dim}}>{right}</span>}</div>}
+  return <section style={{position:"relative",background:T.panel,border:`1px solid ${T.line}`,padding:"16px 16px 12px",marginTop:16,...style}}>
+    {title&&<div style={{display:"flex",justifyContent:"space-between",alignItems:"baseline",marginBottom:12,gap:8}}><span style={{fontFamily:F.m,fontSize:13,color}}>{title}</span>{right&&<span style={{fontSize:12,color:T.dim}}>{right}</span>}</div>}
     {children}
   </section>;
 }
-const Ico=({children})=><span style={{filter:"grayscale(1) brightness(1.5)"}}>{children}</span>;
+const cap = s => s ? s[0].toUpperCase() + s.slice(1) : s;
+const Ico=({children})=><SportIcon>{children}</SportIcon>;
 function Ring({pct,color,size=108,label}){
   const [on,setOn]=useState(false);useEffect(()=>{const t=setTimeout(()=>setOn(true),90);return()=>clearTimeout(t);},[]);
   const c=size/2,r=c-9,C=2*Math.PI*r;
   return <div style={{position:"relative",width:"100%",maxWidth:size,aspectRatio:"1 / 1",margin:"0 auto"}}>
     <svg width="100%" height="100%" viewBox={`0 0 ${size} ${size}`} style={{transform:"rotate(-90deg)"}}>
-      <circle cx={c} cy={c} r={c-1.5} fill="none" stroke={color} strokeOpacity=".4" strokeDasharray="2 6" style={{transformOrigin:`${c}px ${c}px`,animation:"spin 28s linear infinite"}}/>
       <circle cx={c} cy={c} r={r} fill="none" stroke="rgba(143,0,255,0.22)" strokeWidth="7"/>
-      <circle cx={c} cy={c} r={r} fill="none" stroke={color} strokeWidth="7" strokeDasharray={`${on?C*Math.min(pct,100)/100:0} ${C}`} style={{filter:`drop-shadow(0 0 6px ${color})`,transition:"stroke-dasharray 1.5s cubic-bezier(.2,.8,.2,1)"}}/>
+      <circle cx={c} cy={c} r={r} fill="none" stroke={color} strokeWidth="7" strokeDasharray={`${on?C*Math.min(pct,100)/100:0} ${C}`} style={{transition:"stroke-dasharray 1.5s cubic-bezier(.2,.8,.2,1)"}}/>
     </svg>
     <div style={{position:"absolute",inset:0,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center"}}>
-      <div style={{fontFamily:F.d,fontSize:`min(${size*.19}px, ${(size*.19/108*26).toFixed(2)}vw)`,fontWeight:700,color,textShadow:`0 0 10px ${color}88`,whiteSpace:"nowrap"}}>{pct.toFixed(1)}%</div>
-      <div style={{fontSize:11,color:T.dim,marginTop:2,whiteSpace:"nowrap"}}>{label}</div>
+      <div style={{fontFamily:F.m,fontSize:`min(${size*.19}px, ${(size*.19/108*26).toFixed(2)}vw)`,fontWeight:500,color,whiteSpace:"nowrap"}}>{pct.toFixed(1)}%</div>
+      <div style={{fontSize:12,color:T.dim,marginTop:2,whiteSpace:"nowrap"}}>{label}</div>
     </div>
   </div>;
 }
@@ -3023,13 +3004,13 @@ function StatBar({label,valA,valB,colorA,colorB,fmtA,fmtB,lowerIsBetter}){
   const g=v=>Math.max(v,0.01),eA=lowerIsBetter?1/g(valA):valA,eB=lowerIsBetter?1/g(valB):valB,tot=eA+eB||1;
   return <div style={{marginBottom:14}}>
     <div style={{display:"grid",gridTemplateColumns:"auto minmax(0,1fr) auto",gap:10,alignItems:"baseline",marginBottom:5}}>
-      <b style={{color:colorA,fontFamily:F.d,fontSize:13,whiteSpace:"nowrap"}}>{fmtA??valA.toFixed(2)}</b>
-      <span style={{color:T.dim,fontSize:11,textAlign:"center",lineHeight:1.35}}>{label}</span>
-      <b style={{color:colorB,fontFamily:F.d,fontSize:13,whiteSpace:"nowrap",textAlign:"right"}}>{fmtB??valB.toFixed(2)}</b>
+      <b style={{color:colorA,fontFamily:F.m,fontSize:13,whiteSpace:"nowrap"}}>{fmtA??valA.toFixed(2)}</b>
+      <span style={{color:T.dim,fontSize:12,textAlign:"center",lineHeight:1.35}}>{label}</span>
+      <b style={{color:colorB,fontFamily:F.m,fontSize:13,whiteSpace:"nowrap",textAlign:"right"}}>{fmtB??valB.toFixed(2)}</b>
     </div>
     <div style={{display:"flex",height:7,gap:2,WebkitMaskImage:SEG,maskImage:SEG}}>
-      <div style={{width:`${(eA/tot)*100}%`,background:colorA,boxShadow:`0 0 10px ${colorA}`,transition:"width 1.2s"}}/>
-      <div style={{flex:1,background:colorB,boxShadow:`0 0 10px ${colorB}`}}/>
+      <div style={{width:`${(eA/tot)*100}%`,background:colorA,transition:"width 1.2s"}}/>
+      <div style={{flex:1,background:colorB}}/>
     </div>
   </div>;
 }
@@ -3041,12 +3022,12 @@ function FactorRow({factor,awayColor,homeColor,awayAbbr,homeAbbr}){
     <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",gap:8}}>
       <div style={{fontSize:13,color:T.ink}}><Ico>{factor.icon}</Ico> {factor.label}</div>
       <div style={{textAlign:"right"}}>
-        <div style={{fontSize:12,color:col===T.faint?T.dim:col,fontFamily:F.d}}>{side}</div>
-        {show&&<div style={{fontSize:10,marginTop:2}}><span style={{color:homeColor}}>{homeAbbr} {hP>0?"+":""}{hP}%</span><span style={{color:T.faint}}> · </span><span style={{color:awayColor}}>{awayAbbr} {aP>0?"+":""}{aP}%</span></div>}
+        <div style={{fontSize:13,color:col===T.faint?T.dim:col,fontFamily:F.m}}>{side}</div>
+        {show&&<div style={{fontSize:11,marginTop:2}}><span style={{color:homeColor}}>{homeAbbr} {hP>0?"+":""}{hP}%</span><span style={{color:T.faint}}> · </span><span style={{color:awayColor}}>{awayAbbr} {aP>0?"+":""}{aP}%</span></div>}
       </div>
     </div>
-    <div style={{fontSize:12,color:T.dim,marginTop:4}}>{factor.desc}</div>
-    {factor.note&&<div style={{fontSize:11,color:T.faint,marginTop:2}}>{factor.note}</div>}
+    <div style={{fontSize:13,color:T.dim,marginTop:4}}>{factor.desc}</div>
+    {factor.note&&<div style={{fontSize:12,color:T.faint,marginTop:2}}>{factor.note}</div>}
   </div>;
 }
 // The lineup's team rating, shown above the team's scoring numbers, with what it's worth in tonight's projection.
@@ -3057,52 +3038,52 @@ function TeamRating({ team, col }) {
   const lit = Math.max(1, Math.min(10, Math.round((r - 60) / 3.7)));
   return <div style={{ marginTop: 12, padding: "10px 12px", border: `1px solid ${col}66`, background: `${col}14` }}>
     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-      <div><div style={{ fontSize: 10, color: T.dim, letterSpacing: 1.5 }}>TEAM RATING</div>
-        <div style={{ fontSize: 10, color: T.faint, marginTop: 2 }}>{li.rated} rated player{li.rated === 1 ? "" : "s"}{top.length ? ` · top 3 avg ${(top.reduce((a, b) => a + b, 0) / top.length).toFixed(1)}` : ""}</div></div>
+      <div><div style={{ fontSize: 11, color: T.dim }}>Team rating</div>
+        <div style={{ fontSize: 11, color: T.faint, marginTop: 2 }}>{li.rated} rated player{li.rated === 1 ? "" : "s"}{top.length ? ` · top 3 avg ${(top.reduce((a, b) => a + b, 0) / top.length).toFixed(1)}` : ""}</div></div>
       <div style={{ textAlign: "right" }}>
-        <div style={{ fontFamily: F.d, fontSize: 22, fontWeight: 700, color: col, textShadow: `0 0 10px ${col}88` }}>{r.toFixed(1)}</div>
+        <div style={{ fontFamily: F.m, fontSize: 22, fontWeight:500, color: col }}>{r.toFixed(1)}</div>
         <div style={{ display: "flex", gap: 1, justifyContent: "flex-end", marginTop: 2 }}>{Array.from({ length: 10 }, (_, i) => <i key={i} style={{ width: 5, height: 5, background: i < lit ? col : T.faint, opacity: i < lit ? 1 : .4 }} />)}</div>
       </div>
     </div>
-    {li.edge != null && <div style={{ fontSize: 10, color: T.dim, marginTop: 6 }}>In the projection: {li.edge >= 1 ? "+" : ""}{((li.edge - 1) * 100).toFixed(1)}% to their scoring against tonight's opponent lineup.</div>}
+    {li.edge != null && <div style={{ fontSize: 11, color: T.dim, marginTop: 6 }}>In the projection: {li.edge >= 1 ? "+" : ""}{((li.edge - 1) * 100).toFixed(1)}% to their scoring against tonight's opponent lineup.</div>}
   </div>;
 }
 function LineupBlock({ team, col, sport }) {
   const li = team.lineupInfo;
   if (!li) return null;
   const when = li.from?.date ? new Date(li.from.date).toLocaleDateString("en-US", { timeZone: "America/New_York", month: "short", day: "numeric" }) : "";
-  const head = li.status === "official" ? (li.live ? "LIVE · this game's lineup and stats" : "OFFICIAL LINEUP · posted") : `PROBABLE LINEUP · last game${when ? ` (${when}${li.from?.name ? `, ${li.from.name}` : ""})` : ""}${li.moves?.length ? ", adjusted for injuries" : ""}`;
+  const head = li.status === "official" ? (li.live ? "Live · this game's lineup and stats" : "Official lineup · posted") : `Probable lineup · last game${when ? ` (${when}${li.from?.name ? `, ${li.from.name}` : ""})` : ""}${li.moves?.length ? ", adjusted for injuries" : ""}`;
   const stat = p => [p.min != null ? `${Math.round(p.min)} min` : "", p.pts != null ? `${p.pts} ${SPORT_CFG[sport].unit === "G" ? "pts" : SPORT_CFG[sport].unit}` : ""].filter(Boolean).join(" · ");
   return <div style={{ marginBottom: 10 }}>
-    <div style={{ fontSize: 10, color: li.status === "official" ? NEON.green : T.chrome, letterSpacing: 1.5, marginBottom: 4 }}>{head}{li.formation ? ` · ${li.formation}` : ""}</div>
+    <div style={{ fontSize: 11, color: li.status === "official" ? NEON.green : T.chrome, marginBottom: 4 }}>{head}{li.formation ? ` · ${li.formation}` : ""}</div>
     {li.players.map((p, j) => <div key={p.id || j} style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 2px", borderBottom: `1px solid ${T.line}` }}>
-      <div style={{ width: 26, fontSize: 11, color: T.dim }}>{p.pos}</div>
+      <div style={{ width: 26, fontSize: 12, color: T.dim }}>{p.pos}</div>
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ fontSize: 13, color: p.note ? col : T.ink, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{p.name}</div>
-        {p.note && <div style={{ fontSize: 10, color: T.faint, marginTop: 1 }}>{p.note}</div>}
-        {p.why && <div style={{ fontSize: 10, color: T.faint, marginTop: 1 }}>season: {p.why}</div>}
+        {p.note && <div style={{ fontSize: 11, color: T.faint, marginTop: 1 }}>{p.note}</div>}
+        {p.why && <div style={{ fontSize: 11, color: T.faint, marginTop: 1 }}>season: {p.why}</div>}
       </div>
       <div style={{ flexShrink: 0, maxWidth: "55%", textAlign: "right" }}>
-        {(li.status === "official" ? p.line : stat(p)) && <div style={{ fontSize: 10, color: li.live ? NEON.green : T.dim }}>{li.live && !p.starter ? "SUB · " : ""}{li.status === "official" ? p.line : stat(p)}</div>}
-        {p.rating != null && <><div style={{ fontFamily: F.d, fontSize: 14, fontWeight: 700, color: col, textShadow: `0 0 8px ${col}77` }}>{p.rating}</div>
+        {(li.status === "official" ? p.line : stat(p)) && <div style={{ fontSize: 11, color: li.live ? NEON.green : T.dim }}>{li.live && !p.starter ? "SUB · " : ""}{li.status === "official" ? p.line : stat(p)}</div>}
+        {p.rating != null && <><div style={{ fontFamily: F.m, fontSize: 14, fontWeight:500, color: col }}>{p.rating}</div>
           <div style={{ display: "flex", gap: 1, justifyContent: "flex-end", marginTop: 2 }}>{Array.from({ length: 10 }, (_, i) => { const lit = Math.max(1, Math.min(10, Math.round((p.rating - 60) / 3.7))); return <i key={i} style={{ width: 4, height: 4, background: i < lit ? col : T.faint, opacity: i < lit ? 1 : .4 }} />; })}</div></>}
       </div>
     </div>)}
-    {li.out?.length > 0 && <div style={{ fontSize: 11, color: "#FF8095", marginTop: 6 }}>Out of last game's lineup: {li.out.map(o => `${o.name} (${o.status})`).join(", ")}{li.adj < 1 ? ` · about ${((1 - li.adj) * 100).toFixed(1)}% off their scoring` : ""}</div>}
-    {li.status !== "official" && <div style={{ fontSize: 10, color: T.faint, marginTop: 4 }}>Switches to the posted lineup automatically when it's announced.</div>}
+    {li.out?.length > 0 && <div style={{ fontSize: 12, color: "#FF8095", marginTop: 6 }}>Out of last game's lineup: {li.out.map(o => `${o.name} (${o.status})`).join(", ")}{li.adj < 1 ? ` · about ${((1 - li.adj) * 100).toFixed(1)}% off their scoring` : ""}</div>}
+    {li.status !== "official" && <div style={{ fontSize: 11, color: T.faint, marginTop: 4 }}>Switches to the posted lineup automatically when it's announced.</div>}
   </div>;
 }
 function SkaterRow({player,color,sport}){
   const cfg=SPORT_CFG[sport],lit=Math.max(1,Math.min(10,Math.round((player.rating-60)/3.7)));
   return <div style={{display:"flex",alignItems:"center",gap:8,padding:"7px 2px",borderBottom:`1px solid ${T.line}`}}>
-    <div style={{width:26,fontSize:11,color:T.dim}}>{player.pos}</div>
+    <div style={{width:26,fontSize:12,color:T.dim}}>{player.pos}</div>
     <div style={{flex:1,minWidth:0}}>
       <div style={{fontSize:13,color:T.ink,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{player.name}</div>
-      {player.note&&<div style={{fontSize:10,color:T.faint,marginTop:1}}>{player.note}</div>}
+      {player.note&&<div style={{fontSize:11,color:T.faint,marginTop:1}}>{player.note}</div>}
     </div>
     <div style={{textAlign:"right",flexShrink:0}}>
-      <div style={{fontSize:10,color:T.dim}}>{cfg.sk2} {player.pts}</div>
-      <div style={{fontFamily:F.d,fontSize:14,fontWeight:700,color,textShadow:`0 0 8px ${color}77`}}>{player.rating}</div>
+      <div style={{fontSize:11,color:T.dim}}>{cfg.sk2} {player.pts}</div>
+      <div style={{fontFamily:F.m,fontSize:14,fontWeight:500,color}}>{player.rating}</div>
       <div style={{display:"flex",gap:1,justifyContent:"flex-end",marginTop:2}}>{Array.from({length:10},(_,i)=><i key={i} style={{width:4,height:4,background:i<lit?color:T.faint,opacity:i<lit?1:.4}}/>)}</div>
     </div>
   </div>;
@@ -3111,7 +3092,7 @@ function SkaterRow({player,color,sport}){
 // ─── SIGNALS + PUBLIC BETTING ────────────────────────────────────────────────
 const TONE={sharp:"#FFFFFF",model:"#C27BFF",info:"#B7A6CC",neutral:"#9A86B8"};
 function SplitBar({l,lc,rc}){
-  const s=(w,bg,al)=>({width:`${w}%`,background:bg,display:"flex",alignItems:"center",justifyContent:al,padding:"0 10px",fontSize:12,fontFamily:F.d,fontWeight:700,color:"#fff",textShadow:"0 0 6px #000",boxSizing:"border-box",minWidth:0});
+  const s=(w,bg,al)=>({width:`${w}%`,background:bg,display:"flex",alignItems:"center",justifyContent:al,padding:"0 10px",fontSize:13,fontFamily:F.m,fontWeight:500,color:"#fff",boxSizing:"border-box",minWidth:0});
   return <div style={{display:"flex",height:24,border:`1px solid ${T.line}`,overflow:"hidden"}}><div style={s(l,lc,"flex-start")}>{l}%</div><div style={s(100-l,rc,"flex-end")}>{100-l}%</div></div>;
 }
 function MoveChart({series}){
@@ -3122,7 +3103,7 @@ function MoveChart({series}){
   return <svg viewBox={`0 0 ${W} ${H}`} style={{width:"100%",height:H}}>
     {[0.25,0.5,0.75].map(f=><line key={f} x1={0} x2={W-36} y1={H*f} y2={H*f} stroke="rgba(143,0,255,0.25)" strokeDasharray="2 4"/>)}
     {ok.map((s,i)=><g key={i}>
-      <line x1={x0} y1={y(s.open)} x2={x1} y2={y(s.now)} stroke={s.color} strokeWidth="2" strokeDasharray={s.dash?"5 4":undefined} style={{filter:`drop-shadow(0 0 4px ${s.color})`}}/>
+      <line x1={x0} y1={y(s.open)} x2={x1} y2={y(s.now)} stroke={s.color} strokeWidth="2" strokeDasharray={s.dash?"5 4":undefined}/>
       <circle cx={x0} cy={y(s.open)} r="3" fill={s.color}/><circle cx={x1} cy={y(s.now)} r="3" fill={s.color}/>
       <text x={x1+8} y={y(s.now)+3} fontSize="10" fill={s.color} fontFamily="monospace">{s.fmt(s.now)}</text></g>)}
   </svg>;
@@ -3130,10 +3111,10 @@ function MoveChart({series}){
 function SignalList({list}){
   const sharp=list.some(s=>s.tone==="sharp");
   return <div>
-    {list.map((s,i)=><div key={i} style={{marginBottom:6,padding:"8px 11px",background:"rgba(14,4,26,.6)",border:`1px solid ${T.line}`,borderLeft:`3px solid ${TONE[s.tone]}`,boxShadow:s.tone==="sharp"?"0 0 12px rgba(255,255,255,.12)":"none"}}>
-      <div style={{fontSize:12,color:TONE[s.tone],fontFamily:F.d}}><Ico>{s.icon}</Ico> {s.label}</div>
-      <div style={{fontSize:12,color:T.dim,marginTop:3,lineHeight:1.5}}>{s.text}</div></div>)}
-    {!sharp&&<div style={{fontSize:12,color:T.dim,padding:"4px 2px"}}>No sharp signals firing{list.length?"":" (no sourced market data found)"}.</div>}
+    {list.map((s,i)=><div key={i} style={{marginBottom:6,padding:"8px 11px",background:"rgba(14,4,26,.6)",border:`1px solid ${T.line}`,borderLeft:`3px solid ${TONE[s.tone]}`}}>
+      <div style={{fontSize:13,color:TONE[s.tone],fontFamily:F.m}}><Ico>{s.icon}</Ico> {s.label}</div>
+      <div style={{fontSize:13,color:T.dim,marginTop:3,lineHeight:1.5}}>{s.text}</div></div>)}
+    {!sharp&&<div style={{fontSize:13,color:T.dim,padding:"4px 2px"}}>No sharp signals firing{list.length?"":" (no sourced market data found)"}.</div>}
   </div>;
 }
 const splitNote = src => src === "DraftKings" ? "DraftKings (bets and handle at DraftKings Sportsbook)" : src === "Action Network" ? "Action Network (consensus tickets and money across books)" : `${src} (each market from whichever posted it first)`;
@@ -3154,30 +3135,30 @@ function PublicBetting({md,signals,AWAY_C,HOME_C}){
     series=[{color:AWAY_C,dash:true,open:d.awayMLOpen,now:d.awayML,fmt:sg},{color:HOME_C,open:d.homeMLOpen,now:d.homeML,fmt:sg}];
     legend=[[AWAY_C,`${A} open ${sg(d.awayMLOpen)}`],[HOME_C,`${H} open ${sg(d.homeMLOpen)}`]];}
   const lc=mk==="ou"?"rgba(143,0,255,0.4)":`${AWAY_C}AA`, rc=mk==="ou"?"rgba(143,0,255,0.9)":`${HOME_C}AA`;
-  const lab={fontSize:12,color:T.dim,margin:"11px 0 5px"};
+  const lab={fontSize:13,color:T.dim,margin:"11px 0 5px"};
   return <div>
-    <Panel title="PUBLIC BETTING" right={<span style={{display:"flex",gap:4}}>{[["ats","ATS"],["ou","O/U"],["ml","ML"]].map(([k,t])=>
-      <button key={k} onClick={()=>setMk(k)} style={{padding:"4px 10px",border:`1px solid ${mk===k?T.chrome:T.line}`,background:mk===k?"rgba(143,0,255,0.25)":"none",color:mk===k?T.chrome:T.dim,fontSize:11,cursor:"pointer"}}>{t}</button>)}</span>}>
-      {(!d||L==null)?<div style={{fontSize:12,color:T.dim,padding:"16px 0"}}>{pb.source?`${pb.source} has no split posted for this market yet.`:"Neither Action Network nor DraftKings has posted splits for this game yet (they usually appear a day or two before the start)."}</div>:<>
+    <Panel title="Public betting" right={<span style={{display:"flex",gap:4}}>{[["ats","ATS"],["ou","O/U"],["ml","ML"]].map(([k,t])=>
+      <button key={k} onClick={()=>setMk(k)} style={{padding:"4px 10px",border:`1px solid ${mk===k?T.chrome:T.line}`,background:mk===k?"rgba(143,0,255,0.25)":"none",color:mk===k?T.chrome:T.dim,fontSize:12,cursor:"pointer"}}>{t}</button>)}</span>}>
+      {(!d||L==null)?<div style={{fontSize:13,color:T.dim,padding:"16px 0"}}>{pb.source?`${pb.source} has no split posted for this market yet.`:"Neither Action Network nor DraftKings has posted splits for this game yet (they usually appear a day or two before the start)."}</div>:<>
         <div style={lab}>bets</div><SplitBar l={L} lc={lc} rc={rc}/>
         {Ld!=null&&<><div style={lab}>dollars</div><SplitBar l={Ld} lc={lc} rc={rc}/></>}
-        <div style={{display:"flex",justifyContent:"space-between",fontSize:14,fontFamily:F.d,marginTop:10}}><span style={{color:labs[0][2]}}>{labs[0][1]}</span><span style={{color:labs[1][2]}}>{labs[1][1]}</span></div>
-        {mk==="ml"&&d.drawBetsPct!=null&&<div style={{fontSize:11,color:T.dim,textAlign:"center",marginTop:4}}>draw: {d.drawBetsPct}% of bets{d.drawDollarsPct!=null?` · ${d.drawDollarsPct}% of money`:""} (bars split the rest between the two sides)</div>}
-        {pb.source&&<div style={{fontSize:10,color:T.faint,textAlign:"center",marginTop:4}}>splits: {splitNote(pb.source)}</div>}
+        <div style={{display:"flex",justifyContent:"space-between",fontSize:14,fontFamily:F.m,marginTop:10}}><span style={{color:labs[0][2]}}>{labs[0][1]}</span><span style={{color:labs[1][2]}}>{labs[1][1]}</span></div>
+        {mk==="ml"&&d.drawBetsPct!=null&&<div style={{fontSize:12,color:T.dim,textAlign:"center",marginTop:4}}>draw: {d.drawBetsPct}% of bets{d.drawDollarsPct!=null?` · ${d.drawDollarsPct}% of money`:""} (bars split the rest between the two sides)</div>}
+        {pb.source&&<div style={{fontSize:11,color:T.faint,textAlign:"center",marginTop:4}}>splits: {splitNote(pb.source)}</div>}
         <div style={{...lab,marginTop:18}}>line movement <span style={{color:T.faint}}>open → now</span></div>
         <MoveChart series={series}/>
-        <div style={{display:"flex",gap:14,flexWrap:"wrap",justifyContent:"center",fontSize:11,color:T.dim,marginTop:4}}>{legend.map(([c,t],i)=><span key={i}><span style={{color:c}}>● </span>{t}</span>)}</div>
-        <div style={{fontSize:10,color:T.faint,textAlign:"center",marginTop:5}}>Intraday line history isn't sourced, so only open and current are plotted.</div>
+        <div style={{display:"flex",gap:14,flexWrap:"wrap",justifyContent:"center",fontSize:12,color:T.dim,marginTop:4}}>{legend.map(([c,t],i)=><span key={i}><span style={{color:c}}>● </span>{t}</span>)}</div>
+        <div style={{fontSize:11,color:T.faint,textAlign:"center",marginTop:5}}>Intraday line history isn't sourced, so only open and current are plotted.</div>
       </>}
       {pin&&(pin.lean||pin.text)&&<div style={{marginTop:16,paddingTop:12,borderTop:`1px solid ${T.line}`}}>
-        <div style={{fontFamily:F.d,fontSize:11,letterSpacing:2,color:T.chrome,marginBottom:6}}>PINNACLE REPORT</div>
+        <div style={{fontFamily:F.m,fontSize:12,color:T.chrome,marginBottom:6}}>Pinnacle report</div>
         {pin.lean&&<div style={{fontSize:13,color:"#fff",marginBottom:4}}>● {pin.lean}</div>}
-        {pin.text&&<div style={{fontSize:12,color:T.dim}}>{pin.text}</div>}
-        {pin.move&&<div style={{fontSize:12,color:T.dim,marginTop:2}}>movement: {pin.move}</div>}
+        {pin.text&&<div style={{fontSize:13,color:T.dim}}>{pin.text}</div>}
+        {pin.move&&<div style={{fontSize:13,color:T.dim,marginTop:2}}>movement: {pin.move}</div>}
       </div>}
     </Panel>
-    <Panel title="SIGNALS"><SignalList list={signals.list}/></Panel>
-    {md.sources&&md.sources.length>0&&<div style={{fontSize:10,color:T.faint,marginTop:10}}>sources: {md.sources.join(" · ")}</div>}
+    <Panel title="Signals"><SignalList list={signals.list}/></Panel>
+    {md.sources&&md.sources.length>0&&<div style={{fontSize:11,color:T.faint,marginTop:10}}>sources: {md.sources.join(" · ")}</div>}
   </div>;
 }
 
@@ -3225,38 +3206,38 @@ function LiveScores({ sport, league = null, onPick, onFinal, onBox, dense = fals
     const leg = legFromRow({ ...r, sport, league: r.slug, title: sport === "Tennis" || sport === "MMA" ? r.league : "" }, { market: "ml", side: which }), on = inCart.has(pickKey(leg)), nm = r[which].full || r[which].name;
     return <button aria-label={on ? `take ${nm} off the slip` : `add ${nm} to the slip`} aria-pressed={on} title={on ? "On your slip: tap to take it off" : "Add to your Kalshi slip"}
       onClick={e => { e.stopPropagation(); cartToggle(leg); }} onKeyDown={e => e.stopPropagation()}
-      style={{ flexShrink: 0, width: 22, height: 22, padding: 0, display: "inline-grid", placeItems: "center", border: `1px solid ${on ? NEON.teal : T.chrome}88`, background: on ? "rgba(23,242,208,.18)" : "rgba(143,0,255,.14)", color: on ? NEON.teal : "#fff", fontFamily: F.d, fontSize: on ? 11 : 14, lineHeight: 1, cursor: "pointer" }}>{on ? "✓" : "+"}</button>;
+      style={{ flexShrink: 0, width: 22, height: 22, padding: 0, display: "inline-grid", placeItems: "center", border: `1px solid ${on ? NEON.teal : T.chrome}88`, background: on ? "rgba(23,242,208,.18)" : "rgba(143,0,255,.14)", color: on ? NEON.teal : "#fff", fontFamily: F.m, fontSize: on ? 11 : 14, lineHeight: 1, cursor: "pointer" }}>{on ? "✓" : "+"}</button>;
   };
   const side = (x, r, which) => {
     const sets = String(x.score || "").split(" ").filter(Boolean), tennis = sport === "Tennis" && sets.length > 1;
     return <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", gap: 10, alignItems: "center" }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0, fontSize: 12, color: x.win ? "#fff" : r.state === "post" ? T.dim : T.ink, fontWeight: x.win ? 700 : 400 }}>
-        {x.abbr && <span style={{ fontFamily: F.d, fontWeight: 700, letterSpacing: 1, flexShrink: 0 }}>{x.abbr}</span>}
+      <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0, fontSize: 13, color: x.win ? "#fff" : r.state === "post" ? T.dim : T.ink, fontWeight: x.win ? 500 : 400 }}>
+        {x.abbr && <span style={{ fontFamily: F.m, fontWeight:500, flexShrink: 0 }}>{x.abbr}</span>}
         <span style={{ minWidth: 0, overflowWrap: "break-word", lineHeight: 1.3, color: x.abbr ? T.dim : undefined }} title={x.full || x.name}>{x.name}</span>
         {x.win && r.state === "post" && <span style={{ color: NEON.green, flexShrink: 0 }}>✓</span>}
         {plus(r, which)}
       </div>
       {tennis
-        ? <div style={{ display: "grid", gridAutoFlow: "column", gridAutoColumns: "16px", gap: 2, fontFamily: F.d, fontSize: 13, fontWeight: 700, textAlign: "center", color: r.state === "in" ? "#fff" : x.win ? "#fff" : T.dim }}>{sets.map((v, i) => <span key={i}>{v}</span>)}</div>
-        : <span style={{ fontFamily: F.d, fontSize: 14, fontWeight: 700, color: r.state === "in" ? "#fff" : x.win ? "#fff" : T.dim, whiteSpace: "nowrap", textAlign: "right" }}>{x.score}</span>}
+        ? <div style={{ display: "grid", gridAutoFlow: "column", gridAutoColumns: "16px", gap: 2, fontFamily: F.m, fontSize: 13, fontWeight:500, textAlign: "center", color: r.state === "in" ? "#fff" : x.win ? "#fff" : T.dim }}>{sets.map((v, i) => <span key={i}>{v}</span>)}</div>
+        : <span style={{ fontFamily: F.m, fontSize: 14, fontWeight:500, color: r.state === "in" ? "#fff" : x.win ? "#fff" : T.dim, whiteSpace: "nowrap", textAlign: "right" }}>{x.score}</span>}
     </div>;
   };
-  return <Panel title={live.length ? `LIVE NOW · ${live.length}` : "TODAY'S " + what.toUpperCase()} right={`${label}${rows ? ` · ${show.length} today` : ""}`} color={live.length ? NEON.red : T.chrome}>
-    {!rows && !st.err && <div style={{ fontSize: 12, color: T.dim }}>Loading the {label} scoreboard…</div>}
-    {st.err && <div style={{ fontSize: 12, color: "#FF8095" }}>{st.err}</div>}
-    {rows && !show.length && !st.err && <div style={{ fontSize: 12, color: T.dim }}>No {label} {what} today.</div>}
-    {show.some(r => r.state !== "post") && <div style={{ fontSize: 10, color: T.faint, marginBottom: 8, lineHeight: 1.5 }}>Tap <b style={{ color: T.ink }}>+</b> next to a team to put it on your Kalshi slip.</div>}
+  return <Panel title={live.length ? `Live now · ${live.length}` : "Today's " + what} right={`${label}${rows ? ` · ${show.length} today` : ""}`} color={live.length ? NEON.red : T.chrome}>
+    {!rows && !st.err && <div style={{ fontSize: 13, color: T.dim }}>Loading the {label} scoreboard…</div>}
+    {st.err && <div style={{ fontSize: 13, color: "#FF8095" }}>{st.err}</div>}
+    {rows && !show.length && !st.err && <div style={{ fontSize: 13, color: T.dim }}>No {label} {what} today.</div>}
+    {show.some(r => r.state !== "post") && <div style={{ fontSize: 11, color: T.faint, marginBottom: 8, lineHeight: 1.5 }}>Tap <b style={{ color: T.ink }}>+</b> next to a team to put it on your Kalshi slip.</div>}
     {show.length > 0 && dense && <div style={{ display: "grid", maxHeight: 620, overflowY: "auto", borderTop: `1px solid ${T.line}` }}>
       {show.map(r => { const fin = r.state === "post" && !!onFinal, c = r.state === "in" ? NEON.red : r.state === "post" ? NEON.green : T.chrome;
-        const act = (t, fn, col = T.chrome) => <button key={t} onClick={fn} style={{ padding: "5px 7px", border: `1px solid ${col}66`, background: "none", color: col === T.chrome ? T.ink : "#fff", fontFamily: F.d, fontSize: 9, letterSpacing: 1, cursor: "pointer", whiteSpace: "nowrap" }}>{t}</button>;
+        const act = (t, fn, col = T.chrome) => <button key={t} onClick={fn} style={{ padding: "5px 7px", border: `1px solid ${col}66`, background: "none", color: col === T.chrome ? T.ink : "#fff", fontFamily: F.m, fontSize: 11, cursor: "pointer", whiteSpace: "nowrap" }}>{t}</button>;
         return <div key={r.id} style={{ display: "grid", gridTemplateColumns: "58px minmax(0,1fr) auto", gap: 10, alignItems: "center", padding: "8px 2px", borderBottom: `1px solid ${T.line}`, borderLeft: `2px solid ${r.state === "pre" ? "transparent" : c}`, paddingLeft: 8 }}>
-          <div style={{ minWidth: 0, fontSize: 10, lineHeight: 1.35 }}>
-            <div style={{ color: c, fontFamily: F.d, overflowWrap: "anywhere" }}>{r.state === "in" ? `● ${r.detail || "LIVE"}` : r.state === "post" ? (r.detail || "Final") : (etTime(r.date) || r.detail).replace(" ET", "")}</div>
+          <div style={{ minWidth: 0, fontSize: 11, lineHeight: 1.35 }}>
+            <div style={{ color: c, fontFamily: F.m, overflowWrap: "anywhere" }}>{r.state === "in" ? `● ${r.detail || "Live"}` : r.state === "post" ? (r.detail || "Final") : (etTime(r.date) || r.detail).replace(" ET", "")}</div>
             {(manyLeagues(sport) || sport === "Tennis" || sport === "MMA") && r.league && <div style={{ color: T.faint, overflowWrap: "anywhere" }}>{r.league}</div>}
           </div>
           <div style={{ minWidth: 0, display: "grid", gap: 3 }}>{side(r.away, r, "away")}{side(r.home, r, "home")}</div>
           <div style={{ display: "grid", gap: 4 }}>
-            {r.state === "post" ? (fin ? act("FINAL ▸", () => onFinal(r), NEON.green) : null) : <>{onPick && act("SIM ▸", () => onPick(r))}{r.state === "in" && onBox && act("BOX ▸", () => onBox(r), NEON.red)}</>}
+            {r.state === "post" ? (fin ? act("Final ▸", () => onFinal(r), NEON.green) : null) : <>{onPick && act("SIM ▸", () => onPick(r))}{r.state === "in" && onBox && act("BOX ▸", () => onBox(r), NEON.red)}</>}
           </div>
         </div>; })}
     </div>}
@@ -3265,20 +3246,20 @@ function LiveScores({ sport, league = null, onPick, onFinal, onBox, dense = fals
         return <div key={r.id} role={can ? "button" : undefined} tabIndex={can ? 0 : undefined} title={fin ? "Open the final report" : can ? "Open the full simulation" : undefined}
         onClick={can ? go : undefined} onKeyDown={can ? e => { if (e.key === "Enter") go(); } : undefined}
         style={{ border: `1px solid ${r.state === "in" ? NEON.red + "88" : r.state === "post" ? NEON.green + "88" : T.line}`, background: r.state === "post" ? "rgba(43,255,136,.05)" : "rgba(14,4,26,.6)", padding: "8px 10px", display: "grid", gap: 3, cursor: can ? "pointer" : "default" }}>
-        <div style={{ display: "grid", gridTemplateColumns: "auto minmax(0,1fr)", gap: 8, fontSize: 10, letterSpacing: 1 }}>
-          <span style={{ color: r.state === "in" ? NEON.red : r.state === "post" ? NEON.green : T.chrome, fontFamily: F.d, whiteSpace: "nowrap" }}>{r.state === "in" ? `● ${r.detail || "LIVE"}` : r.state === "post" ? (r.detail || "Final") : etTime(r.date) || r.detail}</span>
+        <div style={{ display: "grid", gridTemplateColumns: "auto minmax(0,1fr)", gap: 8, fontSize: 11 }}>
+          <span style={{ color: r.state === "in" ? NEON.red : r.state === "post" ? NEON.green : T.chrome, fontFamily: F.m, whiteSpace: "nowrap" }}>{r.state === "in" ? `● ${r.detail || "Live"}` : r.state === "post" ? (r.detail || "Final") : etTime(r.date) || r.detail}</span>
           <span style={{ color: T.faint, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0, textAlign: "right" }}>{[manyLeagues(sport) || sport === "Tennis" || sport === "MMA" ? r.league : "", r.note].filter(Boolean).join(" · ")}</span>
         </div>
         {side(r.away, r, "away")}
         {side(r.home, r, "home")}
-        {can && <div style={{ fontSize: 9, color: fin ? NEON.green : T.faint, letterSpacing: 1.5, textAlign: "right" }}>{fin ? "FINAL REPORT ▸" : "SIMULATE ▸"}</div>}
+        {can && <div style={{ fontSize: 11, color: fin ? NEON.green : T.faint, textAlign: "right" }}>{fin ? "Final report ▸" : "Simulate ▸"}</div>}
         {two && <div style={{ display: "grid", gridTemplateColumns: onPick ? "repeat(2,minmax(0,1fr))" : "minmax(0,1fr)", gap: 6, marginTop: 4 }}>
-          {onPick && <button onClick={() => onPick(r)} style={{ padding: "7px 4px", border: `1px solid ${T.line}`, background: "rgba(143,0,255,.14)", color: T.ink, fontFamily: F.d, fontSize: 10, letterSpacing: 1.5, cursor: "pointer", whiteSpace: "nowrap" }}>SIMULATE ▸</button>}
-          <button onClick={() => onBox(r)} style={{ padding: "7px 4px", border: `1px solid ${NEON.red}88`, background: "rgba(255,51,85,.10)", color: "#fff", fontFamily: F.d, fontSize: 10, letterSpacing: 1.5, cursor: "pointer", whiteSpace: "nowrap" }}>BOX SCORE ▸</button>
+          {onPick && <button onClick={() => onPick(r)} style={{ padding: "7px 4px", border: `1px solid ${T.line}`, background: "rgba(143,0,255,.14)", color: T.ink, fontFamily: F.m, fontSize: 11, cursor: "pointer", whiteSpace: "nowrap" }}>Simulate ▸</button>}
+          <button onClick={() => onBox(r)} style={{ padding: "7px 4px", border: `1px solid ${NEON.red}88`, background: "rgba(255,51,85,.10)", color: "#fff", fontFamily: F.m, fontSize: 11, cursor: "pointer", whiteSpace: "nowrap" }}>Box score ▸</button>
         </div>}
       </div>; })}
     </div>}
-    {rows && <div style={{ fontSize: 10, color: T.faint, marginTop: 8 }}>{live.length ? `${live.length} live, ${show.length - live.length} more ${show.length - live.length === 1 ? one : what} today. Updates every 30 seconds.` : "Updates every 2 minutes."}</div>}
+    {rows && <div style={{ fontSize: 11, color: T.faint, marginTop: 8 }}>{live.length ? `${live.length} live, ${show.length - live.length} more ${show.length - live.length === 1 ? one : what} today. Updates every 30 seconds.` : "Updates every 2 minutes."}</div>}
   </Panel>;
 }
 // ─── SPORTSBOOK VIEWS: Terminal, Feed and Arena (the three renditions), built on the same data as everything else ───
@@ -3358,9 +3339,9 @@ function boardGames(rows, ranked, sport, liveCtx = {}) {
     const R = asRow(row, rec), m = rec?.mkt || {}, bet = k => (rec?.bets || []).find(b => b.key === k) || null, dflt = rec?.live ? null : -110;   // live: Kalshi's price only
     const side = (market, sd, line, odds, key, label) => ({ leg: legFromRow(R, { market, side: sd, line }), odds, bet: key ? bet(key) : null, label });
     const cols = [];
-    cols.push({ t: "SPREAD", a: m.awaySpread != null ? side("spread", "away", m.awaySpread, m.awaySpreadOdds ?? dflt, "sp-away", fmtLine(m.awaySpread)) : null, h: m.awaySpread != null ? side("spread", "home", -m.awaySpread, m.homeSpreadOdds ?? dflt, "sp-home", fmtLine(-m.awaySpread)) : null });
-    cols.push({ t: "TOTAL", a: m.total != null ? side("total", "over", m.total, m.overOdds ?? dflt, "tot-over", `O ${m.total}`) : null, h: m.total != null ? side("total", "under", m.total, m.underOdds ?? dflt, "tot-under", `U ${m.total}`) : null });
-    cols.push({ t: "MONEYLINE", a: side("ml", "away", null, m.awayML ?? null, "ml-away", R.away.abbr || R.away.name), h: side("ml", "home", null, m.homeML ?? null, "ml-home", R.home.abbr || R.home.name) });
+    cols.push({ t: "Spread", a: m.awaySpread != null ? side("spread", "away", m.awaySpread, m.awaySpreadOdds ?? dflt, "sp-away", fmtLine(m.awaySpread)) : null, h: m.awaySpread != null ? side("spread", "home", -m.awaySpread, m.homeSpreadOdds ?? dflt, "sp-home", fmtLine(-m.awaySpread)) : null });
+    cols.push({ t: "Total", a: m.total != null ? side("total", "over", m.total, m.overOdds ?? dflt, "tot-over", `O ${m.total}`) : null, h: m.total != null ? side("total", "under", m.total, m.underOdds ?? dflt, "tot-under", `U ${m.total}`) : null });
+    cols.push({ t: "Moneyline", a: side("ml", "away", null, m.awayML ?? null, "ml-away", R.away.abbr || R.away.name), h: side("ml", "home", null, m.homeML ?? null, "ml-home", R.home.abbr || R.home.name) });
     return { id: R.id, row: row || null, rec: rec || null, R, cols, state: row ? row.state : "pre", date: R.date, grade: rec?.grade || null, pick: rec?.status === "bet" ? rec.pick : null, liveInfo: rec?.info || null };
   };
   for (const row of rows || []) {
@@ -3377,14 +3358,14 @@ function boardGames(rows, ranked, sport, liveCtx = {}) {
 const GRADE_C = g => (g === "A" ? NEON.green : g === "B" ? T.chrome : g === "C" ? NEON.gold : T.faint);
 // one price button: Kalshi's price when Kalshi lists that exact bet, else the posted line; tap = on / off the slip
 function PriceBtn({ s, k, inCart, compact = false }) {
-  if (!s) return <div style={{ padding: compact ? "6px 2px" : "8px", border: `1px dashed ${T.line}`, color: T.faint, fontSize: 11, textAlign: "center" }}>–</div>;
+  if (!s) return <div style={{ padding: compact ? "6px 2px" : "8px", border: `1px dashed ${T.line}`, color: T.faint, fontSize: 12, textAlign: "center" }}>–</div>;
   const on = inCart.has(pickKey(s.leg)), kp = k && k.ok ? k : null;
   const price = kp ? fmtAm(kp.am) : s.odds != null ? fmtOdds(s.odds) : "";
   // v7: a model-vs-price gap is not a bet (pre-game or live), so the board no longer lights it up as one
   const edge = s.bet && kp ? Math.round((s.bet.wc - kp.price) * 100) : null, hot = false;
   const nm = legLabel(s.leg);
   return <button onClick={() => cartToggle(s.leg)} aria-pressed={on} aria-label={`${on ? "take off the slip" : "add to the slip"}: ${nm}`} title={kp ? `Kalshi ${cents(kp.price)}${s.bet ? ` · ${s.bet.live ? "live algo" : "sim"} ${Math.round(s.bet.wc * 100)}%` : ""}` : s.odds != null ? "posted line (Kalshi prices it on the slip)" : "Kalshi prices it on the slip"}
-    style={{ display: "grid", gridTemplateColumns: compact ? "minmax(0,1fr)" : "minmax(0,1fr) auto", gap: compact ? 2 : 4, alignItems: "center", width: "100%", padding: compact ? "5px 5px" : "8px", border: `1px solid ${on ? NEON.teal : hot ? NEON.green : T.line}`, background: on ? "rgba(23,242,208,.16)" : hot ? "rgba(43,255,136,.08)" : "rgba(9,2,17,.6)", boxShadow: hot && !on ? `0 0 10px ${NEON.green}55` : "none", color: T.ink, fontFamily: F.m, fontSize: compact ? 11 : 12, cursor: "pointer", textAlign: "left" }}>
+    style={{ display: "grid", gridTemplateColumns: compact ? "minmax(0,1fr)" : "minmax(0,1fr) auto", gap: compact ? 2 : 4, alignItems: "center", width: "100%", padding: compact ? "5px 5px" : "8px", border: `1px solid ${on ? NEON.teal : hot ? NEON.green : T.line}`, background: on ? "rgba(23,242,208,.16)" : hot ? "rgba(43,255,136,.08)" : "rgba(9,2,17,.6)", color: T.ink, fontFamily: F.m, fontSize: compact ? 11 : 12, cursor: "pointer", textAlign: "left" }}>
     <span style={{ minWidth: 0, overflowWrap: "anywhere", fontSize: compact ? 10 : undefined, color: compact ? T.dim : undefined }}>{s.label}</span>
     <b style={{ color: kp ? NEON.teal : "#fff", whiteSpace: "nowrap" }}>{price || "+"}</b>
   </button>;
@@ -3399,13 +3380,13 @@ const edgeLine = col => {
     const lv = sides.filter(s => s.bet.bookFair != null).map(s => ({ s, v: Math.round((s.bet.wc - s.bet.bookFair) * 100) })).sort((x, y) => y.v - x.v)[0];
     if (!lv) { const b = sides.map(s => s.bet).sort((x, y) => y.wc - x.wc)[0]; return { t: `live algo ${Math.round(b.wc * 100)}% · no live book price`, c: T.faint }; }
     const b = lv.s.bet;
-    return lv.v >= V7.liveEdge ? { t: `LIVE PRACTICE · ${lv.s.label} · live algo ${Math.round(b.wc * 100)}% vs books ${Math.round(b.bookFair * 100)}% (+${lv.v}) · ${fmtOdds(b.bookOdds)}${b.book ? ` ${b.book}` : ""} (not a bet)`, c: NEON.teal }
+    return lv.v >= V7.liveEdge ? { t: `Live practice · ${lv.s.label} · live algo ${Math.round(b.wc * 100)}% vs books ${Math.round(b.bookFair * 100)}% (+${lv.v}) · ${fmtOdds(b.bookOdds)}${b.book ? ` ${b.book}` : ""} (not a bet)`, c: NEON.teal }
       : { t: `live algo ${Math.round(b.wc * 100)}% vs books ${Math.round(b.bookFair * 100)}% · no edge (live needs +${V7.liveEdge})`, c: T.faint };
   }
   const g = sides.filter(s => s.bet.mev != null).sort((x, y) => y.bet.mev - x.bet.mev)[0];
   if (!g) { const b = sides.map(s => s.bet).sort((x, y) => (y.edge ?? 0) - (x.edge ?? 0))[0]; return { t: `sim ${Math.round(b.wc * 100)}% · no fresh book price`, c: T.faint }; }
   const b = g.bet, on = b.mev >= V7.minGap && b.mev <= V7.maxGap;
-  return { t: `${on ? (b.bar ? (b.practice ? "PRACTICE · " : "") : "PICK · ") : ""}${g.label} · gap ${pc(b.mev)} vs the books' fair${b.book ? ` at ${b.book}` : ""}`, c: on && !b.bar ? NEON.green : on && b.practice ? NEON.teal : T.faint };
+  return { t: `${on ? (b.bar ? (b.practice ? "Practice · " : "") : "Pick · ") : ""}${g.label} · gap ${pc(b.mev)} vs the books' fair${b.book ? ` at ${b.book}` : ""}`, c: on && !b.bar ? NEON.green : on && b.practice ? NEON.teal : T.faint };
 };
 // the Kalshi price of every side on the board (public prices: no key needed to look). One object, so the price
 // lookups don't restart on every render.
@@ -3416,7 +3397,7 @@ function useBoardPrices(games, kal) {
   let i = 0;
   return games.map(g => g.cols.map(() => ({ a: ks[i++], h: ks[i++] })));
 }
-const statusTxt = g => (g.state === "in" ? `● ${g.row?.detail || "LIVE"}` : etTime(g.date) ? `${etDayLabel(g.date) !== etDayLabel(new Date().toISOString()) ? etDayLabel(g.date) + " · " : ""}${etTime(g.date)}` : "");
+const statusTxt = g => (g.state === "in" ? `● ${g.row?.detail || "Live"}` : etTime(g.date) ? `${etDayLabel(g.date) !== etDayLabel(new Date().toISOString()) ? etDayLabel(g.date) + " · " : ""}${etTime(g.date)}` : "");
 // what the live price is reading beyond the score and clock: the ball, foul trouble (they move the number), and the
 // scoring run, fouls and injury reports (shown, no weight)
 function LiveInputs({ info, away, home }) {
@@ -3424,33 +3405,33 @@ function LiveInputs({ info, away, home }) {
   if (info.fouls) bits.push(`fouls ${away} ${info.fouls.a} · ${home} ${info.fouls.h}`);
   if (info.run && (info.run.a || info.run.h)) bits.push(`run ${away} ${info.run.a}-${info.run.h} ${home}${info.run.since ? ` since ${info.run.since}` : ""} (shown, no weight)`);
   if (!bits.length && !info.injuries.length) return null;
-  return <div style={{ marginTop: 4, fontSize: 10, color: T.dim, lineHeight: 1.5, overflowWrap: "anywhere" }}>
-    {bits.length > 0 && <div><span style={{ color: T.faint }}>LIVE INPUTS · </span>{bits.join(" · ")}</div>}
-    {info.injuries.slice(0, 2).map((x, i) => <div key={i} style={{ color: NEON.gold }}>⚠ injury report{x.side ? ` (${x.side === "home" ? home : away})` : ""}: {x.text}</div>)}
+  return <div style={{ marginTop: 4, fontSize: 11, color: T.dim, lineHeight: 1.5, overflowWrap: "anywhere" }}>
+    {bits.length > 0 && <div><span style={{ color: T.faint }}>Live inputs · </span>{bits.join(" · ")}</div>}
+    {info.injuries.slice(0, 2).map((x, i) => <div key={i} style={{ color: NEON.gold }}><Icon name="alert"/> injury report{x.side ? ` (${x.side === "home" ? home : away})` : ""}: {x.text}</div>)}
   </div>;
 }
 function OddsBoard({ games, prices, inCart, onPick, onBox, compact = false, kal = null }) {
   if (!games.length) return null;
-  const head = { fontFamily: F.d, fontSize: 9, letterSpacing: 2, color: T.faint };
+  const head = { fontFamily: F.m, fontSize: 11, color: T.faint };
   const cols = compact ? "minmax(64px,1fr) repeat(3,minmax(74px,1fr))" : "minmax(130px,1.4fr) repeat(3,minmax(92px,1fr))";
   return <div style={{ overflowX: "auto" }}>
     <div style={{ minWidth: compact ? 330 : 440 }}>
-      <div style={{ display: "grid", gridTemplateColumns: cols, gap: 8, padding: "6px 2px", ...head }}><span>GAME</span><span>SPREAD</span><span>TOTAL</span><span>{compact ? "ML" : "MONEYLINE"}</span></div>
+      <div style={{ display: "grid", gridTemplateColumns: cols, gap: 8, padding: "6px 2px", ...head }}><span>Game</span><span>Spread</span><span>Total</span><span>{compact ? "ML" : "Moneyline"}</span></div>
       {games.map((g, gi) => { const pr = prices[gi] || [], live = g.state === "in", sc = x => (live && g.row ? <b style={{ color: "#fff", marginLeft: "auto" }}>{x.score}</b> : null);
         const el = [0, 1, 2].map(c => edgeLine(g.cols[c], pr[c]?.a, pr[c]?.h)).filter(Boolean).sort((x, y) => (y.c === NEON.green) - (x.c === NEON.green))[0];
         return <div key={g.id} style={{ padding: "10px 2px", borderTop: `1px solid ${T.line}` }}>
           <div style={{ display: "grid", gridTemplateColumns: cols, gap: 8, alignItems: "center" }}>
             <div style={{ minWidth: 0, display: "grid", gap: 6 }}>
-              <span style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", fontFamily: F.d, fontSize: 9, letterSpacing: 1, color: live ? NEON.red : T.chrome }}><span style={{ overflowWrap: "anywhere" }}>{statusTxt(g)}</span>{g.grade && <span title="the slate's grade" style={{ padding: "1px 5px", border: `1px solid ${GRADE_C(g.grade)}`, color: GRADE_C(g.grade), fontWeight: 900 }}>{g.grade}</span>}</span>
-              {[g.R.away, g.R.home].map((x, i) => <span key={i} style={{ display: "flex", gap: 6, alignItems: "baseline", minWidth: 0 }}><b style={{ fontFamily: F.d, fontSize: 12 }}>{x.abbr || ""}</b>{!compact && <span style={{ color: T.dim, fontSize: 12, overflowWrap: "anywhere", minWidth: 0 }}>{x.name}</span>}{g.row && sc(g.row[i ? "home" : "away"])}</span>)}
+              <span style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", fontFamily: F.m, fontSize: 11, color: live ? NEON.red : T.chrome }}><span style={{ overflowWrap: "anywhere" }}>{statusTxt(g)}</span>{g.grade && <span title="the slate's grade" style={{ padding: "1px 5px", border: `1px solid ${GRADE_C(g.grade)}`, color: GRADE_C(g.grade), fontWeight:500 }}>{g.grade}</span>}</span>
+              {[g.R.away, g.R.home].map((x, i) => <span key={i} style={{ display: "flex", gap: 6, alignItems: "baseline", minWidth: 0 }}><b style={{ fontFamily: F.m, fontSize: 13 }}>{x.abbr || ""}</b>{!compact && <span style={{ color: T.dim, fontSize: 13, overflowWrap: "anywhere", minWidth: 0 }}>{x.name}</span>}{g.row && sc(g.row[i ? "home" : "away"])}</span>)}
             </div>
             {g.cols.map((c, ci) => <div key={c.t} style={{ display: "grid", gap: 5 }}><PriceBtn s={c.a} k={pr[ci]?.a} inCart={inCart} compact={compact}/><PriceBtn s={c.h} k={pr[ci]?.h} inCart={inCart} compact={compact}/></div>)}
           </div>
-          <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: 8, marginTop: 6, fontSize: 10 }}>
+          <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: 8, marginTop: 6, fontSize: 11 }}>
             <span style={{ color: el?.c || T.faint, overflowWrap: "anywhere" }}>{el?.t || (live ? "live: Kalshi's price" : g.rec ? "" : "no posted line yet")}</span>
             <span style={{ display: "flex", gap: 6 }}>
-              {onPick && <button onClick={() => onPick(g.row || { away: { name: g.R.away.name }, home: { name: g.R.home.name } })} style={{ padding: "3px 7px", border: `1px solid ${T.line}`, background: "none", color: T.dim, fontFamily: F.d, fontSize: 9, letterSpacing: 1, cursor: "pointer" }}>SIM ▸</button>}
-              {live && onBox && g.row && <button onClick={() => onBox(g.row)} style={{ padding: "3px 7px", border: `1px solid ${NEON.red}88`, background: "none", color: "#fff", fontFamily: F.d, fontSize: 9, letterSpacing: 1, cursor: "pointer" }}>BOX ▸</button>}
+              {onPick && <button onClick={() => onPick(g.row || { away: { name: g.R.away.name }, home: { name: g.R.home.name } })} style={{ padding: "3px 7px", border: `1px solid ${T.line}`, background: "none", color: T.dim, fontFamily: F.m, fontSize: 11, cursor: "pointer" }}>SIM ▸</button>}
+              {live && onBox && g.row && <button onClick={() => onBox(g.row)} style={{ padding: "3px 7px", border: `1px solid ${NEON.red}88`, background: "none", color: "#fff", fontFamily: F.m, fontSize: 11, cursor: "pointer" }}>Box ▸</button>}
             </span>
           </div>
           {live && g.liveInfo && <LiveInputs info={g.liveInfo} away={g.R.away.abbr} home={g.R.home.abbr}/>}
@@ -3463,14 +3444,14 @@ function Ticker({ rows, onBox, onPick }) {
   if (!rows?.length) return null;
   return <div style={{ display: "flex", overflowX: "auto", marginTop: 10, border: `1px solid ${T.line}`, background: T.panel }}>
     {rows.map(r => { const c = r.state === "in" ? NEON.red : r.state === "post" ? NEON.green : T.chrome, go = r.state === "in" ? () => onBox && onBox(r) : r.state === "pre" ? () => onPick && onPick(r) : null;
-      return <button key={r.id} onClick={go || undefined} style={{ flex: "0 0 auto", display: "grid", gap: 2, padding: "7px 14px", border: "none", borderRight: `1px solid ${T.line}`, background: "none", color: T.ink, fontFamily: F.m, fontSize: 11, textAlign: "left", cursor: go ? "pointer" : "default" }}>
-        <span style={{ color: c, fontFamily: F.d, fontSize: 9, letterSpacing: 1, whiteSpace: "nowrap" }}>{r.state === "in" ? `● ${r.detail || "LIVE"}` : r.state === "post" ? (r.detail || "FINAL") : etTime(r.date)}</span>
+      return <button key={r.id} onClick={go || undefined} style={{ flex: "0 0 auto", display: "grid", gap: 2, padding: "7px 14px", border: "none", borderRight: `1px solid ${T.line}`, background: "none", color: T.ink, fontFamily: F.m, fontSize: 12, textAlign: "left", cursor: go ? "pointer" : "default" }}>
+        <span style={{ color: c, fontFamily: F.m, fontSize: 11, whiteSpace: "nowrap" }}>{r.state === "in" ? `● ${r.detail || "Live"}` : r.state === "post" ? (r.detail || "Final") : etTime(r.date)}</span>
         <span style={{ whiteSpace: "nowrap" }}>{r.away.abbr || r.away.name} <b>{r.away.score}</b></span>
         <span style={{ whiteSpace: "nowrap" }}>{r.home.abbr || r.home.name} <b>{r.home.score}</b></span>
       </button>; })}
   </div>;
 }
-const railBtn = (t, sub, fn, c = T.chrome, off = false) => <button key={t} onClick={() => fn && fn()} disabled={off} style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", gap: 6, width: "100%", padding: "9px 10px", marginTop: 6, border: `1px solid ${c}66`, background: `${c}14`, color: "#fff", fontFamily: F.d, fontSize: 10, letterSpacing: 1.5, cursor: off ? "not-allowed" : "pointer", opacity: off ? .5 : 1, textAlign: "left" }}><span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{t}<span style={{ display: "block", fontFamily: F.m, fontSize: 10, letterSpacing: 0, color: T.dim, marginTop: 2 }}>{sub}</span></span><span style={{ color: c }}>▸</span></button>;
+const railBtn = (ic, t, sub, fn, c = T.chrome, off = false) => <button key={t} onClick={() => fn && fn()} disabled={off} style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", gap: 6, width: "100%", padding: "9px 10px", marginTop: 6, border: `1px solid ${c}66`, background: `${c}14`, color: "#fff", fontFamily: F.m, fontSize: 11, cursor: off ? "not-allowed" : "pointer", opacity: off ? .5 : 1, textAlign: "left" }}><span style={{ minWidth: 0, overflowWrap: "anywhere" }}><Icon name={ic}/> {t}<span style={{ display: "block", fontFamily: F.m, fontSize: 11, color: T.dim, marginTop: 2 }}>{sub}</span></span><span style={{ color: c }}>▸</span></button>;
 // the slip, right on the page (the same slip as the corner and NEW SLIP)
 function PageSlip({ kal, onPlaced, onTools }) {
   return <div className="bb-pageslip"><NewSlip kal={kal} onTools={onTools} onPlaced={onPlaced}/></div>;
@@ -3513,14 +3494,14 @@ function useGroupPrices(groups, env, openSet) {
   }, [wkey, env]);
   return px;
 }
-const KIND_T = { game: "GAME", periods: "HALVES · QUARTERS · PERIODS", props: "PLAYER PROPS" };
+const KIND_T = { game: "Game", periods: "Halves · quarters · periods", props: "Player props" };
 function GameMarkets({ leg, kal = null, startOpen = false, inCart }) {
   const env = kal?.env || "live", { code, groups } = useGameMarkets(leg, env, true);
   const [open, setOpen] = useState(startOpen), [openEv, setOpenEv] = useState(() => new Set()), [q, setQ] = useState("");
   // the game's own markets open first; props open as you tap them
   useEffect(() => { if (groups && openEv.size === 0) setOpenEv(new Set(groups.filter(g => g.kind === "game").map(g => g.event))); }, [groups]);
   const px = useGroupPrices(open ? groups : null, env, openEv);
-  if (!groups) return <div style={{ fontSize: 10, color: T.faint, marginTop: 6 }}>Finding this game on Kalshi…</div>;
+  if (!groups) return <div style={{ fontSize: 11, color: T.faint, marginTop: 6 }}>Finding this game on Kalshi…</div>;
   if (!groups.length) return null;
   const total = groups.reduce((a, g) => a + g.markets.length, 0), ql = q.trim().toLowerCase();
   const toggleEv = e => setOpenEv(s => { const n = new Set(s); n.has(e) ? n.delete(e) : n.add(e); return n; });
@@ -3528,32 +3509,32 @@ function GameMarkets({ leg, kal = null, startOpen = false, inCart }) {
     const mk = px[g.event]?.[m.ticker], p = mk ? sidePrices(mk)[side] : null;
     const l = { ...kalshiLeg({ ...m, sport: leg.sport }), side }, on = inCart.has(pickKey(l));
     return <button key={side} onClick={() => cartToggle(l)} disabled={mk && !p} aria-pressed={on} aria-label={`${on ? "take off the slip" : "add to the slip"}: ${m.sub} ${side.toUpperCase()}`}
-      style={{ minWidth: 0, padding: "6px 6px", border: `1px solid ${on ? NEON.teal : T.line}`, background: on ? "rgba(23,242,208,.16)" : "rgba(9,2,17,.6)", color: mk && !p ? T.faint : T.ink, fontFamily: F.m, fontSize: 11, cursor: mk && !p ? "not-allowed" : "pointer", whiteSpace: "nowrap" }}>
+      style={{ minWidth: 0, padding: "6px 6px", border: `1px solid ${on ? NEON.teal : T.line}`, background: on ? "rgba(23,242,208,.16)" : "rgba(9,2,17,.6)", color: mk && !p ? T.faint : T.ink, fontFamily: F.m, fontSize: 12, cursor: mk && !p ? "not-allowed" : "pointer", whiteSpace: "nowrap" }}>
       <span style={{ color: T.dim }}>{side.toUpperCase()} </span><b style={{ color: p ? NEON.teal : T.faint }}>{p ? `${Math.round(p * 100)}¢` : mk ? "–" : "…"}</b>{p ? <span style={{ color: T.dim }}> {fmtAm(priceToAm(p))}</span> : null}
     </button>;
   };
   return <div style={{ marginTop: 8 }}>
-    <button onClick={() => setOpen(!open)} aria-expanded={open} style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", gap: 8, width: "100%", padding: "8px 10px", border: `1px solid ${NEON.teal}66`, background: "rgba(23,242,208,.06)", color: "#fff", fontFamily: F.d, fontSize: 10, letterSpacing: 1.5, cursor: "pointer", textAlign: "left" }}>
-      <span style={{ overflowWrap: "anywhere" }}>ALL KALSHI MARKETS · {total} <span style={{ fontFamily: F.m, letterSpacing: 0, color: T.dim }}>({groups.length} kinds{groups.some(g => g.kind === "props") ? ", player props" : ""})</span></span><span style={{ color: NEON.teal }}>{open ? "▴" : "▾"}</span>
+    <button onClick={() => setOpen(!open)} aria-expanded={open} style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", gap: 8, width: "100%", padding: "8px 10px", border: `1px solid ${NEON.teal}66`, background: "rgba(23,242,208,.06)", color: "#fff", fontFamily: F.m, fontSize: 11, cursor: "pointer", textAlign: "left" }}>
+      <span style={{ overflowWrap: "anywhere" }}>All Kalshi markets · {total} <span style={{ fontFamily: F.m, color: T.dim }}>({groups.length} kinds{groups.some(g => g.kind === "props") ? ", player props" : ""})</span></span><span style={{ color: NEON.teal }}>{open ? "▴" : "▾"}</span>
     </button>
     {open && <div style={{ border: `1px solid ${T.line}`, borderTop: "none", padding: 10 }}>
-      {groups.some(g => g.kind === "props") && <input aria-label="find a market or player" value={q} onChange={e => setQ(e.target.value)} placeholder="Find a player or market…" style={{ ...fieldStyle(), padding: "8px 10px", fontSize: 12, marginBottom: 8 }}/>}
+      {groups.some(g => g.kind === "props") && <input aria-label="find a market or player" value={q} onChange={e => setQ(e.target.value)} placeholder="Find a player or market…" style={{ ...fieldStyle(), padding: "8px 10px", fontSize: 13, marginBottom: 8 }}/>}
       {["game", "periods", "props"].map(kind => { const gs = groups.filter(g => g.kind === kind && (!ql || g.name.toLowerCase().includes(ql) || g.markets.some(m => m.sub.toLowerCase().includes(ql)))); if (!gs.length) return null;
         return <div key={kind} style={{ marginTop: 6 }}>
-          <div style={{ fontFamily: F.d, fontSize: 9, letterSpacing: 2, color: T.faint, margin: "8px 0 6px" }}>{KIND_T[kind]}</div>
+          <div style={{ fontFamily: F.m, fontSize: 11, color: T.faint, margin: "8px 0 6px" }}>{KIND_T[kind]}</div>
           {gs.map(g => { const isOpen = openEv.has(g.event) || !!ql, ms = ql && !g.name.toLowerCase().includes(ql) ? g.markets.filter(m => m.sub.toLowerCase().includes(ql)) : g.markets;
             return <div key={g.event} style={{ borderTop: `1px solid ${T.line}` }}>
-              <button onClick={() => toggleEv(g.event)} aria-expanded={isOpen} style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", gap: 8, width: "100%", padding: "8px 2px", border: "none", background: "none", color: T.ink, fontFamily: F.m, fontSize: 12, cursor: "pointer", textAlign: "left" }}>
+              <button onClick={() => toggleEv(g.event)} aria-expanded={isOpen} style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", gap: 8, width: "100%", padding: "8px 2px", border: "none", background: "none", color: T.ink, fontFamily: F.m, fontSize: 13, cursor: "pointer", textAlign: "left" }}>
                 <span style={{ overflowWrap: "anywhere" }}>{g.kind === "game" && !/:/.test(g.title) ? "Winner" : g.name} <span style={{ color: T.faint }}>· {ms.length}</span></span><span style={{ color: T.chrome }}>{isOpen ? "▴" : "▾"}</span>
               </button>
               {isOpen && <div style={{ display: "grid", gap: 4, paddingBottom: 8 }}>
                 {ms.map(m => <div key={m.ticker} style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto auto", gap: 6, alignItems: "center" }}>
-                  <span style={{ minWidth: 0, fontSize: 12, overflowWrap: "anywhere" }}>{m.sub}</span>{sideBtn(g, m, "yes")}{sideBtn(g, m, "no")}
+                  <span style={{ minWidth: 0, fontSize: 13, overflowWrap: "anywhere" }}>{m.sub}</span>{sideBtn(g, m, "yes")}{sideBtn(g, m, "no")}
                 </div>)}
               </div>}
             </div>; })}
         </div>; })}
-      <div style={{ fontSize: 10, color: T.faint, marginTop: 8 }}>Prices are Kalshi's asks right now (refreshed every 20 s). Tap YES or NO to put it on the slip; it's bought on Kalshi from there.</div>
+      <div style={{ fontSize: 11, color: T.faint, marginTop: 8 }}>Prices are Kalshi's asks right now (refreshed every 20 s). Tap YES or NO to put it on the slip; it's bought on Kalshi from there.</div>
     </div>}
   </div>;
 }
@@ -3580,7 +3561,7 @@ function useLiveSummary(sport, row) {
 }
 const SIDE_C = { away: AWAY_DEF, home: HOME_DEF };
 function CourtView({ shots, away, home }) {
-  return <svg viewBox="-2 -2 98 54" role="img" aria-label={`Shot chart: ${shots.length} shots so far, ${away} at the left basket, ${home} at the right`} style={{ width: "100%", display: "block", background: "linear-gradient(90deg,rgba(143,0,255,.10),rgba(23,242,208,.05))" }}>
+  return <svg viewBox="-2 -2 98 54" role="img" aria-label={`Shot chart: ${shots.length} shots so far, ${away} at the left basket, ${home} at the right`} style={{ width: "100%", display: "block", background: "rgba(143,0,255,.10)" }}>
     <g fill="none" stroke="rgba(194,123,255,.55)" strokeWidth=".35">
       <rect x="0" y="0" width="94" height="50"/><line x1="47" y1="0" x2="47" y2="50"/><circle cx="47" cy="25" r="6"/>
       <rect x="0" y="17" width="19" height="16"/><rect x="75" y="17" width="19" height="16"/>
@@ -3594,7 +3575,7 @@ function CourtView({ shots, away, home }) {
   </svg>;
 }
 function RinkView({ shots }) {
-  return <svg viewBox="-2 -2 204 89" role="img" aria-label={`Shot map: ${shots.length} shots so far`} style={{ width: "100%", display: "block", background: "linear-gradient(90deg,rgba(47,155,255,.08),rgba(143,0,255,.08))" }}>
+  return <svg viewBox="-2 -2 204 89" role="img" aria-label={`Shot map: ${shots.length} shots so far`} style={{ width: "100%", display: "block", background: "rgba(143,0,255,.08)" }}>
     <g fill="none" strokeWidth=".6"><rect x="0" y="0" width="200" height="85" rx="28" stroke="rgba(194,123,255,.6)"/><line x1="100" y1="0" x2="100" y2="85" stroke="#FF335588"/>
       <line x1="75" y1="0" x2="75" y2="85" stroke="#2F9BFF88"/><line x1="125" y1="0" x2="125" y2="85" stroke="#2F9BFF88"/><line x1="11" y1="4" x2="11" y2="81" stroke="#FF335566"/><line x1="189" y1="4" x2="189" y2="81" stroke="#FF335566"/>
       <circle cx="100" cy="42.5" r="15" stroke="rgba(194,123,255,.4)"/></g>
@@ -3605,8 +3586,8 @@ function FieldView({ s, away, home }) {
   const X = v => 10 + v;
   return <svg viewBox="0 0 120 54" role="img" aria-label={`Field: ${s.text || "ball position"}`} style={{ width: "100%", display: "block", background: "rgba(43,255,136,.05)" }}>
     <rect x="0" y="0" width="10" height="54" fill={`${AWAY_DEF}33`}/><rect x="110" y="0" width="10" height="54" fill={`${HOME_DEF}33`}/>
-    <text x="5" y="27" fill={AWAY_DEF} fontSize="4" textAnchor="middle" transform="rotate(-90 5 27)" fontFamily="Orbitron, sans-serif">{away}</text>
-    <text x="115" y="27" fill={HOME_DEF} fontSize="4" textAnchor="middle" transform="rotate(90 115 27)" fontFamily="Orbitron, sans-serif">{home}</text>
+    <text x="5" y="27" fill={AWAY_DEF} fontSize="4" textAnchor="middle" transform="rotate(-90 5 27)" fontFamily={F.m}>{away}</text>
+    <text x="115" y="27" fill={HOME_DEF} fontSize="4" textAnchor="middle" transform="rotate(90 115 27)" fontFamily={F.m}>{home}</text>
     {Array.from({ length: 11 }, (_, i) => <line key={i} x1={10 + i * 10} y1="0" x2={10 + i * 10} y2="54" stroke="rgba(194,123,255,.35)" strokeWidth=".3"/>)}
     {[10, 20, 30, 40, 50, 40, 30, 20, 10].map((n, i) => <text key={i} x={20 + i * 10} y="50" fill="rgba(241,230,255,.45)" fontSize="3" textAnchor="middle">{n}</text>)}
     {s.firstDown != null && <line x1={X(s.firstDown)} y1="0" x2={X(s.firstDown)} y2="54" stroke={NEON.gold} strokeWidth=".6"/>}
@@ -3622,7 +3603,7 @@ function DiamondView({ s }) {
       {base(s.on[1], 50, 8, "2")}{base(s.on[0], 78, 34, "1")}{base(s.on[2], 22, 34, "3")}
       <path d="M46 62 h8 v3 l-4 3 l-4 -3 z" fill="#fff" opacity=".8"/>
     </svg>
-    <div style={{ display: "grid", gap: 8, fontSize: 11 }}>
+    <div style={{ display: "grid", gap: 8, fontSize: 12 }}>
       {[["B", s.balls, 4, NEON.green], ["S", s.strikes, 3, NEON.gold], ["O", s.outs, 3, NEON.red]].map(([t, n, of, c]) => <div key={t} style={{ display: "flex", alignItems: "center", gap: 6 }}><b style={{ width: 12 }}>{t}</b><svg width={of * 7 + 6} height="8" viewBox={`3 -4 ${of * 7 + 2} 8`} aria-hidden="true">{dots(n, of, c)}</svg></div>)}
     </div>
   </div>;
@@ -3632,30 +3613,30 @@ function WinProbLine({ wp, away, home }) {
   const W = 300, H = 60, pts = wp.map((v, i) => `${(i / (wp.length - 1)) * W},${H - v * H}`).join(" "), now = wp[wp.length - 1];
   const lead = now >= 0.5 ? { t: home, v: now, c: HOME_DEF } : { t: away, v: 1 - now, c: AWAY_DEF };
   return <div>
-    <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: T.dim }}><span>WIN PROBABILITY · live</span><span><b style={{ color: lead.c }}>{lead.t} {Math.round(lead.v * 100)}%</b></span></div>
+    <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, color: T.dim }}><span>Win probability · live</span><span><b style={{ color: lead.c }}>{lead.t} {Math.round(lead.v * 100)}%</b></span></div>
     <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label={`Win probability over the game: ${lead.t} ${Math.round(lead.v * 100)}% now`} style={{ width: "100%", height: 60, display: "block", marginTop: 4 }}>
       <line x1="0" y1={H / 2} x2={W} y2={H / 2} stroke="rgba(167,80,255,.3)" strokeDasharray="4 4"/>
       <polyline points={pts} fill="none" stroke={T.chrome} strokeWidth="2" vectorEffect="non-scaling-stroke"/>
     </svg>
-    <div style={{ display: "flex", justifyContent: "space-between", fontSize: 9, color: T.faint }}><span>{home} ▲</span><span>{away} ▼</span></div>
+    <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: T.faint }}><span>{home} ▲</span><span>{away} ▼</span></div>
   </div>;
 }
 function LiveTracker({ sport, row }) {
   const { feed: f, err, at } = useLiveSummary(sport, row);
   const [all, setAll] = useState(false);
   if (!row?.slug) return null;
-  if (!f) return <Panel title="LIVE TRACKER"><div style={{ fontSize: 12, color: err ? "#FF8095" : T.dim }}>{err || "Connecting to the live feed…"}</div></Panel>;
+  if (!f) return <Panel title="Live tracker"><div style={{ fontSize: 13, color: err ? "#FF8095" : T.dim }}>{err || "Connecting to the live feed…"}</div></Panel>;
   const A = f.F.away, H = f.F.home, nP = Math.max(A.lines.length, H.lines.length);
   const pLbl = i => (f.fam === "base" ? String(i + 1) : f.fam === "soccer" ? (i < 2 ? `${i + 1}H` : `ET${i - 1}`) : f.fam === "hockey" ? (i < 3 ? `P${i + 1}` : "OT") : i < (sport === "CBB" ? 2 : 4) ? (sport === "CBB" ? `${i + 1}H` : `Q${i + 1}`) : `OT${i - (sport === "CBB" ? 1 : 3) > 1 ? i - (sport === "CBB" ? 1 : 3) : ""}`);
-  const cell = { padding: "5px 6px", textAlign: "center", fontFamily: F.d, fontSize: 11 };
+  const cell = { padding: "5px 6px", textAlign: "center", fontFamily: F.m, fontSize: 12 };
   const plays = all ? f.plays.slice(0, 60) : f.plays.slice(0, 10);
-  return <Panel title={f.state === "post" ? "FINAL · TRACKER" : "● LIVE TRACKER"} right={at ? `updated ${new Date(at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", second: "2-digit" })}` : null} color={f.state === "in" ? NEON.red : T.chrome}>
+  return <Panel title={f.state === "post" ? "Final · tracker" : "● Live tracker"} right={at ? `updated ${new Date(at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", second: "2-digit" })}` : null} color={f.state === "in" ? NEON.red : T.chrome}>
     {nP > 0 && <div style={{ overflowX: "auto" }}><table style={{ borderCollapse: "collapse", width: "100%", minWidth: 220 }}>
-      <thead><tr><th style={{ ...cell, textAlign: "left", color: T.faint, fontSize: 9 }}/>{Array.from({ length: nP }, (_, i) => <th key={i} style={{ ...cell, color: T.faint, fontSize: 9 }}>{pLbl(i)}</th>)}<th style={{ ...cell, color: T.chrome, fontSize: 9 }}>T</th></tr></thead>
-      <tbody>{[A, H].map((t, k) => <tr key={k} style={{ borderTop: `1px solid ${T.line}` }}><td style={{ ...cell, textAlign: "left", color: k ? HOME_DEF : AWAY_DEF }}>{t.abbr}</td>{Array.from({ length: nP }, (_, i) => <td key={i} style={{ ...cell, color: T.ink, fontFamily: F.m }}>{t.lines[i] ?? ""}</td>)}<td style={{ ...cell, color: "#fff", fontWeight: 900 }}>{t.score ?? ""}</td></tr>)}</tbody>
+      <thead><tr><th style={{ ...cell, textAlign: "left", color: T.faint, fontSize: 11 }}/>{Array.from({ length: nP }, (_, i) => <th key={i} style={{ ...cell, color: T.faint, fontSize: 11 }}>{pLbl(i)}</th>)}<th style={{ ...cell, color: T.chrome, fontSize: 11 }}>T</th></tr></thead>
+      <tbody>{[A, H].map((t, k) => <tr key={k} style={{ borderTop: `1px solid ${T.line}` }}><td style={{ ...cell, textAlign: "left", color: k ? HOME_DEF : AWAY_DEF }}>{t.abbr}</td>{Array.from({ length: nP }, (_, i) => <td key={i} style={{ ...cell, color: T.ink, fontFamily: F.m }}>{t.lines[i] ?? ""}</td>)}<td style={{ ...cell, color: "#fff", fontWeight:500 }}>{t.score ?? ""}</td></tr>)}</tbody>
     </table></div>}
-    {f.last && <div style={{ marginTop: 10, padding: "9px 11px", borderLeft: `3px solid ${f.last.scoring ? NEON.green : T.chrome}`, background: f.last.scoring ? "rgba(43,255,136,.08)" : "rgba(143,0,255,.10)", fontSize: 12, lineHeight: 1.5 }}>
-      <span style={{ fontFamily: F.d, fontSize: 9, letterSpacing: 2, color: f.last.scoring ? NEON.green : T.chrome }}>LAST PLAY{f.last.clock ? ` · ${[f.last.period, f.last.clock].filter(Boolean).join(" ")}` : ""}</span>
+    {f.last && <div style={{ marginTop: 10, padding: "9px 11px", borderLeft: `3px solid ${f.last.scoring ? NEON.green : T.chrome}`, background: f.last.scoring ? "rgba(43,255,136,.08)" : "rgba(143,0,255,.10)", fontSize: 13, lineHeight: 1.5 }}>
+      <span style={{ fontFamily: F.m, fontSize: 11, color: f.last.scoring ? NEON.green : T.chrome }}>Last play{f.last.clock ? ` · ${[f.last.period, f.last.clock].filter(Boolean).join(" ")}` : ""}</span>
       <div style={{ overflowWrap: "anywhere" }}>{f.last.text}</div>
     </div>}
     <div style={{ marginTop: 10, border: `1px solid ${T.line}` }}>
@@ -3663,11 +3644,11 @@ function LiveTracker({ sport, row }) {
       {f.fam === "hockey" && <RinkView shots={f.shots}/>}
       {f.fam === "foot" && f.situation && <FieldView s={f.situation} away={A.abbr} home={H.abbr}/>}
       {f.fam === "base" && f.situation && <div style={{ padding: 10 }}><DiamondView s={f.situation}/></div>}
-      {f.fam === "soccer" && f.possession && <div style={{ padding: 10 }}><div style={{ display: "flex", justifyContent: "space-between", fontSize: 11 }}><span style={{ color: AWAY_DEF }}>{A.abbr} {f.possession.a}%</span><span style={{ color: T.faint }}>POSSESSION</span><span style={{ color: HOME_DEF }}>{f.possession.h}% {H.abbr}</span></div>
+      {f.fam === "soccer" && f.possession && <div style={{ padding: 10 }}><div style={{ display: "flex", justifyContent: "space-between", fontSize: 12 }}><span style={{ color: AWAY_DEF }}>{A.abbr} {f.possession.a}%</span><span style={{ color: T.faint }}>Possession</span><span style={{ color: HOME_DEF }}>{f.possession.h}% {H.abbr}</span></div>
         <div style={{ display: "flex", height: 8, marginTop: 6 }}><div style={{ width: `${f.possession.a}%`, background: AWAY_DEF }}/><div style={{ flex: 1, background: HOME_DEF }}/></div></div>}
-      <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: 8, padding: "6px 10px", fontSize: 10, color: T.dim, borderTop: `1px solid ${T.line}` }}>
+      <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: 8, padding: "6px 10px", fontSize: 11, color: T.dim, borderTop: `1px solid ${T.line}` }}>
         {f.fam === "basket" || f.fam === "hockey" ? <span>{f.shots.length} shots · filled = scored · <span style={{ color: AWAY_DEF }}>{A.abbr}</span> / <span style={{ color: HOME_DEF }}>{H.abbr}</span> · ringed = latest</span>
-          : f.fam === "foot" && f.situation ? <span style={{ color: f.situation.redZone ? NEON.red : T.dim }}>{f.situation.text || "Between plays"}{f.situation.poss ? ` · ${f.situation.poss === "away" ? A.abbr : H.abbr} ball` : ""}{f.situation.redZone ? " · RED ZONE" : ""}</span>
+          : f.fam === "foot" && f.situation ? <span style={{ color: f.situation.redZone ? NEON.red : T.dim }}>{f.situation.text || "Between plays"}{f.situation.poss ? ` · ${f.situation.poss === "away" ? A.abbr : H.abbr} ball` : ""}{f.situation.redZone ? " · red zone" : ""}</span>
           : f.fam === "base" && f.situation ? <span>{f.situation.inning}{f.situation.batter ? ` · AB: ${f.situation.batter}` : ""}{f.situation.pitcher ? ` · P: ${f.situation.pitcher}` : ""}</span>
           : <span>{f.detail}</span>}
         <span>{f.detail}</span>
@@ -3675,23 +3656,23 @@ function LiveTracker({ sport, row }) {
     </div>
     {f.wp.length > 2 && <div style={{ marginTop: 12 }}><WinProbLine wp={f.wp} away={A.abbr} home={H.abbr}/></div>}
     <div style={{ marginTop: 12 }}>
-      <div style={{ fontFamily: F.d, fontSize: 9, letterSpacing: 2, color: T.faint, marginBottom: 4 }}>PLAY BY PLAY</div>
-      {plays.length ? plays.map(p => <div key={p.id} style={{ display: "grid", gridTemplateColumns: "64px minmax(0,1fr) auto", gap: 8, padding: "6px 0", borderTop: `1px solid ${T.line}`, fontSize: 11, lineHeight: 1.45 }}>
+      <div style={{ fontFamily: F.m, fontSize: 11, color: T.faint, marginBottom: 4 }}>Play by play</div>
+      {plays.length ? plays.map(p => <div key={p.id} style={{ display: "grid", gridTemplateColumns: "64px minmax(0,1fr) auto", gap: 8, padding: "6px 0", borderTop: `1px solid ${T.line}`, fontSize: 12, lineHeight: 1.45 }}>
         <span style={{ color: T.faint, overflowWrap: "anywhere" }}>{[p.period, p.clock].filter(Boolean).join(" ")}</span>
-        <span style={{ color: p.scoring ? "#fff" : T.ink, fontWeight: p.scoring ? 700 : 400, overflowWrap: "anywhere" }}>{p.side && <span style={{ color: SIDE_C[p.side] }}>● </span>}{p.text}</span>
-        <span style={{ fontFamily: F.d, color: p.scoring ? NEON.green : T.faint, whiteSpace: "nowrap" }}>{p.as != null && p.hs != null ? `${p.as}-${p.hs}` : ""}</span>
-      </div>) : <div style={{ fontSize: 11, color: T.dim }}>No plays logged yet.</div>}
-      {f.plays.length > 10 && <button onClick={() => setAll(!all)} style={{ ...btnStyle(false), width: "100%", marginTop: 6, color: T.dim, cursor: "pointer" }}>{all ? "SHOW LESS" : `SHOW MORE (${Math.min(60, f.plays.length)})`}</button>}
+        <span style={{ color: p.scoring ? "#fff" : T.ink, fontWeight: p.scoring ? 500 : 400, overflowWrap: "anywhere" }}>{p.side && <span style={{ color: SIDE_C[p.side] }}>● </span>}{p.text}</span>
+        <span style={{ fontFamily: F.m, color: p.scoring ? NEON.green : T.faint, whiteSpace: "nowrap" }}>{p.as != null && p.hs != null ? `${p.as}-${p.hs}` : ""}</span>
+      </div>) : <div style={{ fontSize: 12, color: T.dim }}>No plays logged yet.</div>}
+      {f.plays.length > 10 && <button onClick={() => setAll(!all)} style={{ ...btnStyle(false), width: "100%", marginTop: 6, color: T.dim, cursor: "pointer" }}>{all ? "Show less" : `Show more (${Math.min(60, f.plays.length)})`}</button>}
     </div>
     {(f.F.leaders.away.length > 0 || f.F.teamStats.length > 0) && <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(220px,1fr))", gap: 12, marginTop: 12 }}>
       {f.F.leaders.away.length + f.F.leaders.home.length > 0 && <div>
-        <div style={{ fontFamily: F.d, fontSize: 9, letterSpacing: 2, color: T.faint, marginBottom: 4 }}>LEADERS</div>
-        {[["away", A], ["home", H]].flatMap(([k, t]) => f.F.leaders[k].slice(0, 3).map((l, i) => <div key={`${k}${i}`} style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", gap: 8, padding: "4px 0", borderTop: `1px solid ${T.line}`, fontSize: 11 }}>
+        <div style={{ fontFamily: F.m, fontSize: 11, color: T.faint, marginBottom: 4 }}>Leaders</div>
+        {[["away", A], ["home", H]].flatMap(([k, t]) => f.F.leaders[k].slice(0, 3).map((l, i) => <div key={`${k}${i}`} style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", gap: 8, padding: "4px 0", borderTop: `1px solid ${T.line}`, fontSize: 12 }}>
           <span style={{ overflowWrap: "anywhere" }}><span style={{ color: SIDE_C[k] }}>{t.abbr}</span> {l.name} <span style={{ color: T.faint }}>· {l.cat}</span></span><b>{l.v}</b></div>))}
       </div>}
       {f.F.teamStats.length > 0 && <div>
-        <div style={{ fontFamily: F.d, fontSize: 9, letterSpacing: 2, color: T.faint, marginBottom: 4 }}>TEAM STATS · <span style={{ color: AWAY_DEF }}>{A.abbr}</span> / <span style={{ color: HOME_DEF }}>{H.abbr}</span></div>
-        {f.F.teamStats.slice(0, 8).map(r => <div key={r.key} style={{ display: "grid", gridTemplateColumns: "56px minmax(0,1fr) 56px", gap: 6, padding: "4px 0", borderTop: `1px solid ${T.line}`, fontSize: 11 }}>
+        <div style={{ fontFamily: F.m, fontSize: 11, color: T.faint, marginBottom: 4 }}>Team stats · <span style={{ color: AWAY_DEF }}>{A.abbr}</span> / <span style={{ color: HOME_DEF }}>{H.abbr}</span></div>
+        {f.F.teamStats.slice(0, 8).map(r => <div key={r.key} style={{ display: "grid", gridTemplateColumns: "56px minmax(0,1fr) 56px", gap: 6, padding: "4px 0", borderTop: `1px solid ${T.line}`, fontSize: 12 }}>
           <b style={{ color: AWAY_DEF }}>{r.a}</b><span style={{ textAlign: "center", color: T.dim, overflowWrap: "anywhere" }}>{r.label}</span><b style={{ color: HOME_DEF, textAlign: "right" }}>{r.h}</b></div>)}
       </div>}
     </div>}
@@ -3711,21 +3692,21 @@ function TerminalView({ sport, league, onPickSport, onPick, onBox, onSlate, onBe
     <div className="bb-book">
       <aside className="bb-book-rail">
         <PickerFold slim sport={sport} league={league} onPick={onPickSport}/>
-        {railBtn("▤ SLATE", "every game, best to worst", onSlate, T.chrome, slateOff)}
-        {railBtn("★ BEST BET", "the one pick", onBest, NEON.teal, slateOff)}
-        {railBtn("🎟 MY BETS", "tickets · cash out", () => onBetsTab("mine"), NEON.purple)}
-        {railBtn("👥 LIVE TICKETS", "everyone's, TAIL", () => onBetsTab("live"), NEON.purple)}
-        {railBtn("🧰 TOOLS", "The Book · Kalshi", onTools, NEON.gold)}
+        {railBtn("list", "Slate", "every game, best to worst", onSlate, T.chrome, slateOff)}
+        {railBtn("star", "Best bet", "the one pick", onBest, NEON.teal, slateOff)}
+        {railBtn("ticket", "My bets", "tickets · cash out", () => onBetsTab("mine"), NEON.purple)}
+        {railBtn("users", "Live tickets", "everyone's, TAIL", () => onBetsTab("live"), NEON.purple)}
+        {railBtn("tools", "Tools", "The Book · Kalshi", onTools)}
         {extras.slateNote}
       </aside>
       <main className="bb-book-main">
-        {field ? fieldBoard : <Panel title={`${lbl.toUpperCase()} · LINES`} right={sl.loading ? "scanning the slate…" : kal ? "teal = Kalshi's price" : "Kalshi prices shown where listed"}>
-          <div style={{ fontSize: 10, color: T.faint, marginBottom: 6, lineHeight: 1.5 }}>Tap a price to put it on the slip. Green = our sim beats Kalshi's price by 3+ points.</div>
-          {!board.rows && <div style={{ fontSize: 12, color: T.dim }}>Loading the board…</div>}
-          {board.err && <div style={{ fontSize: 12, color: "#FF8095" }}>{board.err}</div>}
-          {board.rows && !games.length && <div style={{ fontSize: 12, color: T.dim }}>No {lbl} games left today{sl.loading ? "; checking tomorrow's slate…" : "."}</div>}
+        {field ? fieldBoard : <Panel title={`${lbl} · lines`} right={sl.loading ? "scanning the slate…" : kal ? "teal = Kalshi's price" : "Kalshi prices shown where listed"}>
+          <div style={{ fontSize: 11, color: T.faint, marginBottom: 6, lineHeight: 1.5 }}>Tap a price to put it on the slip. Green = our sim beats Kalshi's price by 3+ points.</div>
+          {!board.rows && <div style={{ fontSize: 13, color: T.dim }}>Loading the board…</div>}
+          {board.err && <div style={{ fontSize: 13, color: "#FF8095" }}>{board.err}</div>}
+          {board.rows && !games.length && <div style={{ fontSize: 13, color: T.dim }}>No {lbl} games left today{sl.loading ? "; checking tomorrow's slate…" : "."}</div>}
           <OddsBoard games={games} prices={prices} inCart={inCart} onPick={onPick} onBox={onBox} kal={kal}/>
-          {sl.err && <div style={{ fontSize: 11, color: T.faint, marginTop: 8 }}>Slate scan: {sl.err} Lines show without the sim.</div>}
+          {sl.err && <div style={{ fontSize: 12, color: T.faint, marginTop: 8 }}>Slate scan: {sl.err} Lines show without the sim.</div>}
         </Panel>}
         {extras.matchup}{extras.games}
       </main>
@@ -3740,19 +3721,19 @@ function FriendsTickets({ onBetsTab, limit = 5, gameId = null, kal = null }) {
   useEffect(() => { let on = true, t = null; const pull = () => api("GET", "tickets/live").then(j => on && setD(j)).catch(() => on && setD(x => x || { tickets: [] })).finally(() => { if (on) t = setTimeout(pull, 60000); }); pull(); return () => { on = false; clearTimeout(t); }; }, []);
   const list = (d?.tickets || []).filter(t => !gameId || t.legs.some(l => String(l.eventId) === String(gameId))).slice(0, limit);
   const { gameOf, isLiveNow, track } = useLegTrack(list, !!gameId && list.length > 0);
-  if (!d) return <div style={{ fontSize: 12, color: T.dim }}>Loading tickets…</div>;
-  if (!list.length) return <div style={{ fontSize: 12, color: T.dim }}>{gameId ? "No tickets on this game yet." : "No tickets riding right now."}</div>;
+  if (!d) return <div style={{ fontSize: 13, color: T.dim }}>Loading tickets…</div>;
+  if (!list.length) return <div style={{ fontSize: 13, color: T.dim }}>{gameId ? "No tickets on this game yet." : "No tickets riding right now."}</div>;
   return <div style={{ display: "grid", gap: 8 }}>{list.map(t => <SlipCard key={t.id} sl={t} track={gameId && isLiveNow(t) ? track : null} gameOfLeg={gameId ? gameOf : null}
-    top={<div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", gap: 8, alignItems: "center", marginBottom: 6 }}><b style={{ overflowWrap: "anywhere" }}>{t.username}{t.you ? <span style={{ color: T.chrome, fontWeight: 400 }}> · you</span> : ""}</b>{!t.you && <button onClick={() => onBetsTab("live")} style={{ padding: "5px 9px", border: `1px solid ${NEON.gold}`, background: "none", color: NEON.gold, fontFamily: F.d, fontSize: 9, letterSpacing: 1.5, cursor: "pointer" }}>TAIL ▸</button>}</div>}
+    top={<div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", gap: 8, alignItems: "center", marginBottom: 6 }}><b style={{ overflowWrap: "anywhere" }}>{t.username}{t.you ? <span style={{ color: T.chrome, fontWeight: 400 }}> · you</span> : ""}</b>{!t.you && <button onClick={() => onBetsTab("live")} style={{ padding: "5px 9px", border: `1px solid ${NEON.gold}`, background: "none", color: NEON.gold, fontFamily: F.m, fontSize: 11, cursor: "pointer" }}>Tail ▸</button>}</div>}
     foot={t.kalshi ? (t.you ? <CashOut sl={t} kal={kal} onCashed={() => {}}/> : <CashValue sl={t}/>) : null}/>)}</div>;
 }
 function TopThree() {
   const [d, setD] = useState(null);
   useEffect(() => { api("GET", "board").then(setD).catch(() => setD({ money: [] })); }, []);
-  if (!d) return <div style={{ fontSize: 12, color: T.dim }}>Loading…</div>;
-  if (!d.money?.length) return <div style={{ fontSize: 12, color: T.dim }}>No graded bets yet.</div>;
+  if (!d) return <div style={{ fontSize: 13, color: T.dim }}>Loading…</div>;
+  if (!d.money?.length) return <div style={{ fontSize: 13, color: T.dim }}>No graded bets yet.</div>;
   return <div>{d.money.slice(0, 3).map((p, i) => <div key={p.username} style={{ display: "grid", gridTemplateColumns: "22px minmax(0,1fr) auto", gap: 8, padding: "7px 0", borderBottom: `1px solid ${T.line}` }}>
-    <span style={{ fontFamily: F.d, color: i === 0 ? NEON.gold : T.dim }}>{i + 1}</span><span style={{ overflowWrap: "anywhere" }}>{p.username}</span><span style={{ color: p.net >= 0 ? NEON.green : NEON.red }}>{sCash(p.net)}</span></div>)}</div>;
+    <span style={{ fontFamily: F.m, color: i === 0 ? NEON.gold : T.dim }}>{i + 1}</span><span style={{ overflowWrap: "anywhere" }}>{p.username}</span><span style={{ color: p.net >= 0 ? NEON.green : NEON.red }}>{sCash(p.net)}</span></div>)}</div>;
 }
 const legOfBet = (g, b) => (b ? { leg: legFromRow(g.R, { market: MK_OF[b.market], side: b.side, line: b.line }), label: b.label } : null);
 function FeedView({ sport, league, onPickSport, onPick, onBox, onBetsTab, field, fieldBoard, extras = {} }) {
@@ -3764,28 +3745,28 @@ function FeedView({ sport, league, onPickSport, onPick, onBox, onBetsTab, field,
   const [hi, setHi] = useState(0), hero = picks[Math.min(hi, Math.max(0, picks.length - 1))] || null, heroLeg = hero && legOfBet(hero, hero.pick);
   const lbl = (league && itemLabel(sport, league)) || SPORT_CFG[sport].label;
   const quick = [["NBA", null, "NBA"], ["NFL", null, "NFL"], ["CBB", null, "CBB"], ["NHL", null, "NHL"], ["Soccer", "eng.1", "EPL"], ["Soccer", "uefa.champions", "UCL"], ["MMA", "ufc", "UFC"], ["Tennis", "atp", "ATP"], ["WNBA", null, "WNBA"], ["CFB", null, "CFB"]];
-  const add = x => x && <button onClick={() => cartToggle(x.leg)} aria-pressed={inCart.has(pickKey(x.leg))} style={{ padding: "11px 16px", border: `1px solid ${NEON.teal}`, background: inCart.has(pickKey(x.leg)) ? "rgba(23,242,208,.3)" : "rgba(23,242,208,.16)", color: "#fff", fontFamily: F.d, fontSize: 10, letterSpacing: 2, cursor: "pointer" }}>{inCart.has(pickKey(x.leg)) ? "✓ ON YOUR SLIP" : "ADD TO SLIP"}</button>;
+  const add = x => x && <button onClick={() => cartToggle(x.leg)} aria-pressed={inCart.has(pickKey(x.leg))} style={{ padding: "11px 16px", border: `1px solid ${NEON.teal}`, background: inCart.has(pickKey(x.leg)) ? "rgba(23,242,208,.3)" : "rgba(23,242,208,.16)", color: "#fff", fontFamily: F.m, fontSize: 11, cursor: "pointer" }}>{inCart.has(pickKey(x.leg)) ? "✓ On your slip" : "Add to slip"}</button>;
   return <>
     <div style={{ display: "flex", gap: 12, overflowX: "auto", padding: "12px 0 6px" }}>
-      {quick.map(([sp, lg, t]) => { const on = sport === sp && (league || null) === lg; return <button key={t} onClick={() => onPickSport(sp, lg)} aria-pressed={on} style={{ flex: "0 0 auto", display: "grid", justifyItems: "center", gap: 5, border: "none", background: "none", color: on ? "#fff" : T.dim, fontFamily: F.m, fontSize: 10, cursor: "pointer" }}>
-        <span style={{ display: "grid", placeItems: "center", width: 50, height: 50, borderRadius: 25, border: `2px solid ${on ? T.chrome : T.line}`, background: T.panel, fontFamily: F.d, fontSize: 10, color: "#fff", boxShadow: on ? "0 0 14px rgba(143,0,255,.5)" : "none" }}>{t}</span>{t}</button>; })}
+      {quick.map(([sp, lg, t]) => { const on = sport === sp && (league || null) === lg; return <button key={t} onClick={() => onPickSport(sp, lg)} aria-pressed={on} style={{ flex: "0 0 auto", display: "grid", justifyItems: "center", gap: 5, border: "none", background: "none", color: on ? "#fff" : T.dim, fontFamily: F.m, fontSize: 11, cursor: "pointer" }}>
+        <span style={{ display: "grid", placeItems: "center", width: 50, height: 50, borderRadius: 25, border: `2px solid ${on ? T.chrome : T.line}`, background: T.panel, fontFamily: F.m, fontSize: 11, color: "#fff" }}>{t}</span>{t}</button>; })}
     </div>
     <PickerFold sport={sport} league={league} onPick={onPickSport}/>
     {extras.tiles}{extras.slateNote}
     <div className="bb-book">
       <main className="bb-book-main" style={{ flexBasis: 640 }}>
         {field ? fieldBoard : <>
-        <section style={{ marginTop: 14, border: `1px solid ${T.chrome}`, background: "linear-gradient(120deg,rgba(143,0,255,.35),rgba(14,4,26,.85) 60%)", padding: 18, boxShadow: "0 0 30px rgba(143,0,255,.28)" }}>
-          {!hero ? <div style={{ fontSize: 12, color: T.dim }}>{sl.loading ? `Scanning every ${lbl} game for the best bet…` : sl.err ? `Slate scan: ${sl.err}` : `No graded ${lbl} bet on the board right now.`}</div> : <>
+        <section style={{ marginTop: 14, border: `1px solid ${T.chrome}`, background: "rgba(143,0,255,.16)", padding: 18 }}>
+          {!hero ? <div style={{ fontSize: 13, color: T.dim }}>{sl.loading ? `Scanning every ${lbl} game for the best bet…` : sl.err ? `Slate scan: ${sl.err}` : `No graded ${lbl} bet on the board right now.`}</div> : <>
             <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", gap: 14 }}>
               <div style={{ minWidth: 0 }}>
-                <div style={{ fontFamily: F.d, fontSize: 10, letterSpacing: 3, color: NEON.teal }}>{hi === 0 ? "BEST OF SLATE" : `PICK ${hi + 1} OF ${picks.length}`} · {lbl.toUpperCase()}</div>
-                <div style={{ fontFamily: F.d, fontWeight: 900, fontSize: "clamp(20px,4vw,32px)", marginTop: 8, color: "#fff", overflowWrap: "anywhere" }}>{hero.pick.label.replace(/\s*\([^)]*\)\s*$/, "")}</div>
-                <div style={{ color: T.dim, marginTop: 4, fontSize: 12 }}>{hero.R.away.abbr || hero.R.away.name} @ {hero.R.home.abbr || hero.R.home.name} · {statusTxt(hero)} · 10,000 sims</div>
+                <div style={{ fontFamily: F.m, fontSize: 11, color: NEON.teal }}>{hi === 0 ? "Best of slate" : `Pick ${hi + 1} of ${picks.length}`} · {lbl}</div>
+                <div style={{ fontFamily: F.m, fontWeight:500, fontSize: "clamp(20px,4vw,32px)", marginTop: 8, color: "#fff", overflowWrap: "anywhere" }}>{hero.pick.label.replace(/\s*\([^)]*\)\s*$/, "")}</div>
+                <div style={{ color: T.dim, marginTop: 4, fontSize: 13 }}>{hero.R.away.abbr || hero.R.away.name} @ {hero.R.home.abbr || hero.R.home.name} · {statusTxt(hero)} · 10,000 sims</div>
               </div>
-              <span style={{ display: "grid", placeItems: "center", width: 58, height: 58, border: `2px solid ${GRADE_C(hero.grade)}`, color: GRADE_C(hero.grade), fontFamily: F.d, fontWeight: 900, fontSize: 26 }}>{hero.grade}</span>
+              <span style={{ display: "grid", placeItems: "center", width: 58, height: 58, border: `2px solid ${GRADE_C(hero.grade)}`, color: GRADE_C(hero.grade), fontFamily: F.m, fontWeight:500, fontSize: 26 }}>{hero.grade}</span>
             </div>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 12, fontSize: 12 }}>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 12, fontSize: 13 }}>
               <span style={{ padding: "5px 9px", border: `1px solid ${NEON.green}`, color: NEON.green }}>GAP {signed((hero.pick.mev ?? 0) * 100)}%</span>
               <span style={{ padding: "5px 9px", border: `1px solid ${T.line}` }}>posted {fmtOdds(hero.pick.odds)}</span>
               <span style={{ padding: "5px 9px", border: `1px solid ${T.line}` }}>fair {Math.round((hero.pick.fair ?? 0) * 100)}% · {hero.pick.fairN} books</span>
@@ -3793,39 +3774,39 @@ function FeedView({ sport, league, onPickSport, onPick, onBox, onBetsTab, field,
             </div>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 14, alignItems: "center" }}>
               {add(heroLeg)}
-              <button onClick={() => onPick(hero.row || { away: { name: hero.R.away.name }, home: { name: hero.R.home.name } })} style={{ padding: "11px 16px", border: `1px solid ${T.line}`, background: "none", color: T.ink, fontFamily: F.d, fontSize: 10, letterSpacing: 2, cursor: "pointer" }}>FULL SIM ▸</button>
+              <button onClick={() => onPick(hero.row || { away: { name: hero.R.away.name }, home: { name: hero.R.home.name } })} style={{ padding: "11px 16px", border: `1px solid ${T.line}`, background: "none", color: T.ink, fontFamily: F.m, fontSize: 11, cursor: "pointer" }}>Full SIM ▸</button>
               {picks.length > 1 && <span style={{ display: "flex", gap: 6, marginLeft: "auto" }}>{picks.slice(0, 5).map((_, i) => <button key={i} aria-label={`pick ${i + 1}`} onClick={() => setHi(i)} style={{ width: 24, height: 24, padding: 0, border: "none", background: "none", cursor: "pointer", display: "grid", placeItems: "center" }}><span style={{ width: 20, height: 3, background: i === hi ? "#fff" : "rgba(241,230,255,.25)" }}/></button>)}</span>}
             </div>
           </>}
         </section>
-        {picks.length > 1 && <Panel title="BOARDROOM EDGES" right="where the sim beats the price most">
+        {picks.length > 1 && <Panel title="Boardroom edges" right="where the sim beats the price most">
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(170px,1fr))", gap: 8 }}>
             {picks.slice(1, 7).map(g => { const x = legOfBet(g, g.pick), on = inCart.has(pickKey(x.leg)); return <div key={g.id} style={{ border: `1px solid ${T.line}`, padding: 10, display: "grid", gap: 5 }}>
-              <span style={{ fontSize: 10, color: T.faint }}>{statusTxt(g)} · grade <b style={{ color: GRADE_C(g.grade) }}>{g.grade}</b></span>
-              <b style={{ fontFamily: F.d, fontSize: 12, overflowWrap: "anywhere" }}>{g.pick.label.replace(/\s*\([^)]*\)\s*$/, "")}</b>
-              <span style={{ fontSize: 11, color: NEON.green }}>gap {signed((g.pick.mev ?? 0) * 100)}% · {g.pick.fairN} books</span>
+              <span style={{ fontSize: 11, color: T.faint }}>{statusTxt(g)} · grade <b style={{ color: GRADE_C(g.grade) }}>{g.grade}</b></span>
+              <b style={{ fontFamily: F.m, fontSize: 13, overflowWrap: "anywhere" }}>{g.pick.label.replace(/\s*\([^)]*\)\s*$/, "")}</b>
+              <span style={{ fontSize: 12, color: NEON.green }}>gap {signed((g.pick.mev ?? 0) * 100)}% · {g.pick.fairN} books</span>
               <button onClick={() => cartToggle(x.leg)} aria-pressed={on} style={{ padding: 8, border: `1px solid ${on ? NEON.teal : T.chrome}`, background: on ? "rgba(23,242,208,.16)" : "rgba(143,0,255,.2)", color: "#fff", fontFamily: F.m, cursor: "pointer" }}>{on ? "✓ on slip" : `add · ${fmtOdds(g.pick.odds)}`}</button>
             </div>; })}
           </div>
         </Panel>}
-        <Panel title={`${lbl.toUpperCase()} · TODAY`} right={board.rows ? `${games.length} games` : "loading…"}>
+        <Panel title={`${lbl} · today`} right={board.rows ? `${games.length} games` : "loading…"}>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(270px,1fr))", gap: 8 }}>
             {games.map(g => <div key={g.id} style={{ border: `1px solid ${g.state === "in" ? NEON.red + "88" : T.line}`, padding: 10 }}>
-              <div style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 10, marginBottom: 8 }}><span style={{ color: g.state === "in" ? NEON.red : T.chrome, fontFamily: F.d }}>{statusTxt(g)}</span>{g.grade && <span style={{ color: GRADE_C(g.grade) }}>grade {g.grade}</span>}</div>
+              <div style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 11, marginBottom: 8 }}><span style={{ color: g.state === "in" ? NEON.red : T.chrome, fontFamily: F.m }}>{statusTxt(g)}</span>{g.grade && <span style={{ color: GRADE_C(g.grade) }}>grade {g.grade}</span>}</div>
               {[["a", g.R.away], ["h", g.R.home]].map(([k, t]) => <div key={k} style={{ display: "grid", gridTemplateColumns: "minmax(44px,1fr) repeat(3,minmax(60px,1fr))", gap: 5, alignItems: "center", marginBottom: 5 }}>
-                <b style={{ fontFamily: F.d, fontSize: 12, overflowWrap: "anywhere" }}>{t.abbr || t.name}{g.row && g.state === "in" ? <span style={{ fontFamily: F.m, color: "#fff" }}> {g.row[k === "a" ? "away" : "home"].score}</span> : null}</b>
+                <b style={{ fontFamily: F.m, fontSize: 13, overflowWrap: "anywhere" }}>{t.abbr || t.name}{g.row && g.state === "in" ? <span style={{ fontFamily: F.m, color: "#fff" }}> {g.row[k === "a" ? "away" : "home"].score}</span> : null}</b>
                 {g.cols.map(c => <PriceBtn key={c.t} s={c[k]} k={null} inCart={inCart} compact/>)}
               </div>)}
               <GameMarkets leg={g.cols[2].a?.leg} kal={kal} inCart={inCart}/>
             </div>)}
           </div>
-          {board.rows && !games.length && <div style={{ fontSize: 12, color: T.dim }}>No {lbl} games left today.</div>}
+          {board.rows && !games.length && <div style={{ fontSize: 13, color: T.dim }}>No {lbl} games left today.</div>}
         </Panel></>}
         {extras.matchup}{extras.games}
       </main>
       <aside className="bb-book-slip">
-        <Panel title="FRIENDS' TICKETS" right="riding now"><FriendsTickets onBetsTab={onBetsTab} kal={kal}/></Panel>
-        <Panel title="THIS WEEK · TOP 3" right="by money"><TopThree/></Panel>
+        <Panel title="Friends' tickets" right="riding now"><FriendsTickets onBetsTab={onBetsTab} kal={kal}/></Panel>
+        <Panel title="This week · top 3" right="by money"><TopThree/></Panel>
       </aside>
     </div>
   </>;
@@ -3843,53 +3824,53 @@ function ArenaView({ sport, league, onPickSport, onPick, onBox, onSlate, onBest,
   const prices = useBoardPrices(g ? [g] : [], kal);
   const lbl = (league && itemLabel(sport, league)) || SPORT_CFG[sport].label;
   const item = x => { const on = g && x.id === g.id, isL = x.state === "in";
-    return <button key={x.id} onClick={() => setPick(x.id)} aria-pressed={on} style={{ display: "grid", gap: 4, width: "100%", padding: "9px 10px", border: "none", borderBottom: `1px solid ${T.line}`, borderLeft: `2px solid ${on ? (isL ? NEON.red : T.chrome) : "transparent"}`, background: on ? "rgba(143,0,255,.14)" : "none", color: T.ink, fontFamily: F.m, fontSize: 12, textAlign: "left", cursor: "pointer" }}>
-      <span style={{ color: isL ? NEON.red : T.chrome, fontFamily: F.d, fontSize: 9, letterSpacing: 1 }}>{statusTxt(x)}</span>
+    return <button key={x.id} onClick={() => setPick(x.id)} aria-pressed={on} style={{ display: "grid", gap: 4, width: "100%", padding: "9px 10px", border: "none", borderBottom: `1px solid ${T.line}`, borderLeft: `2px solid ${on ? (isL ? NEON.red : T.chrome) : "transparent"}`, background: on ? "rgba(143,0,255,.14)" : "none", color: T.ink, fontFamily: F.m, fontSize: 13, textAlign: "left", cursor: "pointer" }}>
+      <span style={{ color: isL ? NEON.red : T.chrome, fontFamily: F.m, fontSize: 11 }}>{statusTxt(x)}</span>
       {[["away", x.R.away], ["home", x.R.home]].map(([k, t]) => <span key={k} style={{ display: "flex", justifyContent: "space-between", gap: 8 }}><span style={{ overflowWrap: "anywhere", minWidth: 0 }}>{t.abbr || t.name}</span><b>{x.row && isL ? x.row[k].score : ""}</b></span>)}
     </button>; };
   return <div className="bb-book">
     <aside className="bb-book-rail">
       <PickerFold slim sport={sport} league={league} onPick={onPickSport}/>
       <div style={{ marginTop: 10, border: `1px solid ${T.line}`, background: T.panel }}>
-        <div style={{ padding: "8px 10px", fontFamily: F.d, fontSize: 9, letterSpacing: 2, color: live.length ? NEON.red : T.faint, borderBottom: `1px solid ${T.line}` }}>{live.length ? `● IN PLAY · ${live.length}` : "NOTHING LIVE"}</div>
+        <div style={{ padding: "8px 10px", fontFamily: F.m, fontSize: 11, color: live.length ? NEON.red : T.faint, borderBottom: `1px solid ${T.line}` }}>{live.length ? `In play · ${live.length}` : "Nothing live"}</div>
         {live.map(item)}
-        {next.length > 0 && <div style={{ padding: "8px 10px", fontFamily: F.d, fontSize: 9, letterSpacing: 2, color: T.faint, borderBottom: `1px solid ${T.line}` }}>UP NEXT</div>}
+        {next.length > 0 && <div style={{ padding: "8px 10px", fontFamily: F.m, fontSize: 11, color: T.faint, borderBottom: `1px solid ${T.line}` }}>Up next</div>}
         {next.slice(0, 8).map(item)}
-        {!board.rows && <div style={{ padding: 10, fontSize: 12, color: T.dim }}>Loading…</div>}
+        {!board.rows && <div style={{ padding: 10, fontSize: 13, color: T.dim }}>Loading…</div>}
       </div>
-      {railBtn("▤ SLATE", "every game, best to worst", onSlate, T.chrome, slateOff)}
-      {railBtn("★ BEST BET", "the one pick", onBest, NEON.teal, slateOff)}
-      {railBtn("🎟 MY BETS", "tickets · cash out", () => onBetsTab("mine"), NEON.purple)}
-      {railBtn("👥 LIVE TICKETS", "everyone's, TAIL", () => onBetsTab("live"), NEON.purple)}
-      {railBtn("🧰 TOOLS", "The Book · Kalshi", onTools, NEON.gold)}
+      {railBtn("list", "Slate", "every game, best to worst", onSlate, T.chrome, slateOff)}
+      {railBtn("star", "Best bet", "the one pick", onBest, NEON.teal, slateOff)}
+      {railBtn("ticket", "My bets", "tickets · cash out", () => onBetsTab("mine"), NEON.purple)}
+      {railBtn("users", "Live tickets", "everyone's, TAIL", () => onBetsTab("live"), NEON.purple)}
+      {railBtn("tools", "Tools", "The Book · Kalshi", onTools)}
       {extras.slateNote}
     </aside>
     <main className="bb-book-main">
-      {field ? fieldBoard : !g ? <Panel title={lbl.toUpperCase()}><div style={{ fontSize: 12, color: T.dim }}>{board.rows ? `No ${lbl} games left today.` : "Loading the board…"}</div></Panel> : <>
+      {field ? fieldBoard : !g ? <Panel title={lbl}><div style={{ fontSize: 13, color: T.dim }}>{board.rows ? `No ${lbl} games left today.` : "Loading the board…"}</div></Panel> : <>
         <section style={{ marginTop: 14, border: `1px solid ${g.state === "in" ? NEON.red + "88" : T.line}`, background: "rgba(14,4,26,.85)", padding: 16 }}>
           <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto minmax(0,1fr)", alignItems: "center", gap: 10 }}>
             {[["away", g.R.away], null, ["home", g.R.home]].map((x, i) => x ? <div key={i} style={{ textAlign: i ? "right" : "left", minWidth: 0 }}>
-              <div style={{ fontFamily: F.d, fontSize: 12, color: T.dim, overflowWrap: "anywhere" }}>{(x[1].name || "").toUpperCase()}</div>
-              <div style={{ fontFamily: F.d, fontWeight: 900, fontSize: "clamp(30px,6vw,46px)", color: "#fff" }}>{g.row && g.state === "in" ? g.row[x[0]].score : x[1].abbr}</div>
-            </div> : <div key={i} style={{ textAlign: "center", color: g.state === "in" ? NEON.red : T.chrome, fontFamily: F.d, fontSize: 11, letterSpacing: 1 }}>{statusTxt(g)}</div>)}
+              <div style={{ fontFamily: F.m, fontSize: 13, color: T.dim, overflowWrap: "anywhere" }}>{x[1].name || ""}</div>
+              <div style={{ fontFamily: F.m, fontWeight:500, fontSize: "clamp(30px,6vw,46px)", color: "#fff" }}>{g.row && g.state === "in" ? g.row[x[0]].score : x[1].abbr}</div>
+            </div> : <div key={i} style={{ textAlign: "center", color: g.state === "in" ? NEON.red : T.chrome, fontFamily: F.m, fontSize: 12 }}>{statusTxt(g)}</div>)}
           </div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 12 }}>
-            {g.state === "in" && g.row && <button onClick={() => onBox(g.row)} style={{ flex: "1 1 160px", padding: 11, border: `1px solid ${NEON.red}`, background: "rgba(255,51,85,.12)", color: "#fff", fontFamily: F.d, fontSize: 10, letterSpacing: 2, cursor: "pointer" }}>LIVE BOX + WIN PROB ▸</button>}
-            <button onClick={() => onPick(g.row || { away: { name: g.R.away.name }, home: { name: g.R.home.name } })} style={{ flex: "1 1 160px", padding: 11, border: `1px solid ${T.chrome}`, background: "rgba(143,0,255,.18)", color: "#fff", fontFamily: F.d, fontSize: 10, letterSpacing: 2, cursor: "pointer" }}>FULL SIMULATION ▸</button>
+            {g.state === "in" && g.row && <button onClick={() => onBox(g.row)} style={{ flex: "1 1 160px", padding: 11, border: `1px solid ${NEON.red}`, background: "rgba(255,51,85,.12)", color: "#fff", fontFamily: F.m, fontSize: 11, cursor: "pointer" }}>Live box + win prob ▸</button>}
+            <button onClick={() => onPick(g.row || { away: { name: g.R.away.name }, home: { name: g.R.home.name } })} style={{ flex: "1 1 160px", padding: 11, border: `1px solid ${T.chrome}`, background: "rgba(143,0,255,.18)", color: "#fff", fontFamily: F.m, fontSize: 11, cursor: "pointer" }}>Full simulation ▸</button>
           </div>
         </section>
         {g.state === "in" && g.row && <LiveTracker key={g.id} sport={sport} row={g.row}/>}
-        <Panel title={g.state === "in" ? "LIVE LINES · KALSHI" : "LINES"} right={g.grade ? `grade ${g.grade}` : null}>
+        <Panel title={g.state === "in" ? "Live lines · Kalshi" : "Lines"} right={g.grade ? `grade ${g.grade}` : null}>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(180px,1fr))", gap: 10 }}>
             {g.cols.map((c, ci) => (c.a || c.h) ? <div key={c.t} style={{ border: `1px solid ${T.line}`, padding: 10 }}>
-              <div style={{ fontFamily: F.d, fontSize: 9, letterSpacing: 2, color: T.faint, marginBottom: 8 }}>{c.t}</div>
+              <div style={{ fontFamily: F.m, fontSize: 11, color: T.faint, marginBottom: 8 }}>{c.t}</div>
               <div style={{ display: "grid", gap: 6 }}><PriceBtn s={c.a} k={prices[0]?.[ci]?.a} inCart={inCart}/><PriceBtn s={c.h} k={prices[0]?.[ci]?.h} inCart={inCart}/></div>
-              {(() => { const e = edgeLine(c, prices[0]?.[ci]?.a, prices[0]?.[ci]?.h); return e ? <div style={{ fontSize: 10, color: e.c, marginTop: 6 }}>{e.t}</div> : null; })()}
+              {(() => { const e = edgeLine(c, prices[0]?.[ci]?.a, prices[0]?.[ci]?.h); return e ? <div style={{ fontSize: 11, color: e.c, marginTop: 6 }}>{e.t}</div> : null; })()}
             </div> : null)}
           </div>
         </Panel>
-        <Panel title="EVERY KALSHI MARKET ON THIS GAME" right="YES or NO, any line"><GameMarkets key={g.id} leg={g.cols[2].a?.leg} kal={kal} inCart={inCart} startOpen/></Panel>
-        <Panel title="TICKETS RIDING THIS GAME" right="yours: cash out · theirs: TAIL"><FriendsTickets onBetsTab={onBetsTab} gameId={g.id} limit={8} kal={kal}/></Panel>
+        <Panel title="Every Kalshi market on this game" right="YES or NO, any line"><GameMarkets key={g.id} leg={g.cols[2].a?.leg} kal={kal} inCart={inCart} startOpen/></Panel>
+        <Panel title="Tickets riding this game" right="yours: cash out · theirs: TAIL"><FriendsTickets onBetsTab={onBetsTab} gameId={g.id} limit={8} kal={kal}/></Panel>
       </>}
       {extras.matchup}{extras.games}
     </main>
@@ -3902,16 +3883,16 @@ function ArenaView({ sport, league, onPickSport, onPick, onBox, onSlate, onBest,
 //   split    a command center: games on the left; slate, slips, tools and the matchup in a column on the right
 //   tabs     a compact header and tabs: GAMES / SLATE / SIM, with SLIPS and TOOLS one tap away
 //   compact  a sportsbook board: four action tiles, the sport folded to one line, games as a dense list
-const LAYOUTS = [["classic", "CLASSIC"], ["split", "SPLIT"], ["tabs", "TABS"], ["compact", "COMPACT"], ["terminal", "TERMINAL"], ["feed", "FEED"], ["arena", "ARENA"]];
+const LAYOUTS = [["classic", "Classic"], ["split", "Split"], ["tabs", "Tabs"], ["compact", "Compact"], ["terminal", "Terminal"], ["feed", "Feed"], ["arena", "Arena"]];
 // the sportsbook views carry the slip on the page (wide screens): the corner slip stays out of their way there
 const PAGE_SLIP = new Set(["terminal", "arena"]);
 const LAYOUT_LS = "bb.layout";
 const layoutPref = () => { try { const v = localStorage.getItem(LAYOUT_LS); return LAYOUTS.some(([k]) => k === v) ? v : "classic"; } catch (_) { return "classic"; } };
 function LayoutSwitch({ layout, setLayout }) {
-  return <div style={{ display: "grid", gridTemplateColumns: "auto minmax(0,1fr)", gap: 10, alignItems: "center", marginTop: 10 }}>
-    <span style={{ fontFamily: F.d, fontSize: 9, letterSpacing: 2, color: T.faint }}>VIEW</span>
-    <div role="group" aria-label="home layout" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(84px,1fr))", border: `1px solid ${T.line}` }}>
-      {LAYOUTS.map(([k, t]) => <button key={k} onClick={() => setLayout(k)} aria-pressed={layout === k} style={{ minWidth: 0, padding: "6px 2px", border: "none", background: layout === k ? "rgba(143,0,255,0.3)" : "none", color: layout === k ? "#fff" : T.dim, fontFamily: F.d, fontSize: 9, letterSpacing: 1, cursor: "pointer", overflowWrap: "anywhere" }}>{t}</button>)}
+  return <div style={{ display: "grid", gridTemplateColumns: "auto minmax(0,1fr)", gap: 12, alignItems: "center", marginTop: 12 }}>
+    <span style={{ fontSize: 12, color: T.faint }}>View</span>
+    <div className="bb-views" role="group" aria-label="home layout" style={{ border: `1px solid ${T.line}` }}>
+      {LAYOUTS.map(([k, t]) => <button key={k} onClick={() => setLayout(k)} aria-pressed={layout === k} style={{ minWidth: 0, padding: "8px 12px", border: "none", background: layout === k ? "rgba(143,0,255,0.3)" : "none", color: layout === k ? "#fff" : T.dim, fontFamily: F.m, fontSize: 12, cursor: "pointer", whiteSpace: "nowrap" }}>{t}</button>)}
     </div>
   </div>;
 }
@@ -3920,10 +3901,10 @@ function PickerFold({ sport, league, onPick, slim = false }) {
   const [open, setOpen] = useState(false), here = placeOf(sport, league), cat = MENU.find(m => m.key === here?.key);
   const lbl = (league && itemLabel(sport, league)) || itemLabel(sport, null) || SPORT_CFG[sport].label;
   return <div style={{ marginTop: 12 }}>
-    <button onClick={() => setOpen(!open)} aria-expanded={open} aria-label="change sport" style={{ display: "grid", gridTemplateColumns: "auto minmax(0,1fr) auto", gap: 10, alignItems: "center", width: "100%", padding: "11px 12px", border: `1px solid ${T.chrome}`, background: "linear-gradient(90deg,rgba(143,0,255,.22),rgba(14,4,26,.7))", color: "#fff", cursor: "pointer", textAlign: "left" }}>
+    <button onClick={() => setOpen(!open)} aria-expanded={open} aria-label="change sport" style={{ display: "grid", gridTemplateColumns: "auto minmax(0,1fr) auto", gap: 10, alignItems: "center", width: "100%", padding: "11px 12px", border: `1px solid ${T.chrome}`, background: "rgba(143,0,255,.18)", color: "#fff", cursor: "pointer", textAlign: "left" }}>
       <span style={{ fontSize: 16 }}><Ico>{cat?.icon || SPORT_CFG[sport].icon}</Ico></span>
-      <span style={{ minWidth: 0, overflowWrap: "break-word", lineHeight: 1.3 }}><span style={{ fontFamily: F.d, fontSize: slim ? 11 : 12, letterSpacing: slim ? 1 : 2, display: slim ? "block" : "inline" }}>{(cat?.label || SPORT_CFG[sport].label).toUpperCase()}</span><span style={{ fontSize: 12, color: T.dim }}>{slim ? "" : " · "}{lbl}{here?.women ? " (W)" : ""}</span></span>
-      <span style={{ fontFamily: F.d, fontSize: 10, letterSpacing: 1.5, color: T.chrome, whiteSpace: "nowrap" }}>{slim ? (open ? "▴" : "▾") : open ? "DONE ▴" : "CHANGE ▾"}</span>
+      <span style={{ minWidth: 0, overflowWrap: "break-word", lineHeight: 1.3 }}><span style={{ fontFamily: F.m, fontSize: slim ? 11 : 12, display: slim ? "block" : "inline" }}>{cat?.label || SPORT_CFG[sport].label}</span><span style={{ fontSize: 13, color: T.dim }}>{slim ? "" : " · "}{lbl}{here?.women ? " (W)" : ""}</span></span>
+      <span style={{ fontFamily: F.m, fontSize: 11, color: T.chrome, whiteSpace: "nowrap" }}>{slim ? (open ? "▴" : "▾") : open ? "Done ▴" : "Change ▾"}</span>
     </button>
     {open && (slim
       ? <div style={{ position: "relative", zIndex: 30 }}><div style={{ position: "absolute", left: 0, top: 8, width: "min(880px, calc(100vw - 32px))", padding: 10, border: `1px solid ${T.chrome}`, background: "rgba(10,3,20,.98)", boxShadow: "0 12px 40px rgba(0,0,0,.6)" }}><SportPicker sport={sport} league={league} onPick={onPick} onChose={() => setOpen(false)}/></div></div>
@@ -3932,81 +3913,81 @@ function PickerFold({ sport, league, onPick, slim = false }) {
 }
 // SLATE · BEST · SLIPS · TOOLS as four tiles
 function ActionTiles({ onSlate, onBest, onBets, onTools, slateOff, cols = 4 }) {
-  const tile = (icon, t, sub, fn, c = T.chrome, off = false) => <button key={t} onClick={() => fn && fn()} disabled={off} style={{ display: "grid", gap: 4, justifyItems: "start", minWidth: 0, padding: "12px 10px", border: `1px solid ${c}`, background: `linear-gradient(160deg,${c}30,rgba(14,4,26,.75))`, color: "#fff", cursor: off ? "not-allowed" : "pointer", opacity: off ? 0.5 : 1, textAlign: "left", boxShadow: `0 0 14px ${c}33` }}>
-    <span style={{ fontSize: 16 }}>{icon}</span><span style={{ fontFamily: F.d, fontSize: 11, letterSpacing: 2, overflowWrap: "anywhere" }}>{t}</span><span style={{ fontSize: 10, color: T.dim, lineHeight: 1.3, overflowWrap: "anywhere" }}>{sub}</span>
+  const tile = (icon, t, sub, fn, c = T.chrome, off = false) => <button key={t} onClick={() => fn && fn()} disabled={off} style={{ display: "grid", gap: 4, justifyItems: "start", minWidth: 0, padding: "12px 10px", border: `1px solid ${c}`, background: `${c}1A`, color: "#fff", cursor: off ? "not-allowed" : "pointer", opacity: off ? 0.5 : 1, textAlign: "left" }}>
+    <Icon name={icon}/><span style={{ fontFamily: F.m, fontSize: 12, overflowWrap: "anywhere" }}>{t}</span><span style={{ fontSize: 11, color: T.dim, lineHeight: 1.3, overflowWrap: "anywhere" }}>{sub}</span>
   </button>;
   return <div className={cols === 4 ? "bb-tiles4" : "bb-tiles2"} style={{ display: "grid", gap: 8, marginTop: 12 }}>
-    {tile("▤", "SLATE", "every game, best to worst", onSlate, T.chrome, slateOff)}
-    {tile("★", "BEST BET", "the one pick", onBest, NEON.teal, slateOff)}
-    {tile("🎟", "SLIPS", "bet · track · tickets", onBets, NEON.purple)}
-    {tile("🧰", "TOOLS", "The Book · Kalshi", onTools, NEON.gold)}
+    {tile("list", "Slate", "every game, best to worst", onSlate, T.chrome, slateOff)}
+    {tile("star", "Best bet", "the one pick", onBest, NEON.teal, slateOff)}
+    {tile("ticket", "Slips", "bet · track · tickets", onBets, NEON.purple)}
+    {tile("tools", "Tools", "The Book · Kalshi", onTools)}
   </div>;
 }
 function SetupScreen({sport,league=null,onPickSport,layout="classic",setLayout,onBetsTab,onToolsKalshi,awayInput,setAwayInput,homeInput,setHomeInput,isNeutral,setIsNeutral,onFetch,loading,error,onSlate,onBest,onBets,onTools,onFinal,onBox,slateInfo,slateBusy,slateErr,onPick}){
   const canGo=awayInput.trim().length>1&&homeInput.trim().length>1,ok=canGo&&!loading;
   const slateOff=slateBusy||loading;
-  const inp=c=>({width:"100%",background:"rgba(9,2,17,.8)",border:`1px solid ${c}66`,color:c,fontFamily:F.d,fontSize:14,fontWeight:700,padding:"12px",outline:"none",boxSizing:"border-box",boxShadow:`inset 0 0 14px ${c}18`});
+  const inp=c=>({width:"100%",background:"rgba(9,2,17,.8)",border:`1px solid ${c}66`,color:c,fontFamily:F.m,fontSize:14,fontWeight:500,padding:"12px",outline:"none",boxSizing:"border-box"});
   const indiv=isIndiv(sport), lbl=(league&&itemLabel(sport,league))||SPORT_CFG[sport].label, field=isField(sport);
-  const ph=sport==="Tennis"?["Jannik Sinner","Carlos Alcaraz"]:sport==="MMA"?["Fighter one","Fighter two"]:["Dallas Cowboys","San Francisco 49ers"];
+  const ph=sport==="Tennis"?["Jannik Sinner","Carlos Alcaraz"]:sport==="MMA"?["Fighter one","Fighter two"]:sport==="NFL"?["Dallas Cowboys","San Francisco 49ers"]:["Away team","Home team"];
   const [tab,setTab0]=useState(()=>ssGet("bb.homeTab","games")), setTab=t=>{setTab0(t);ssSet("bb.homeTab",t);};
   const [simOpen,setSimOpen]=useState(false);
   const hero=small=>small
     ?<div role="heading" aria-level={1} aria-label="Bobby's Boardroom" style={{display:"flex",alignItems:"baseline",justifyContent:"center",gap:10,flexWrap:"wrap",padding:"16px 0 4px"}}>
-        <span style={{fontFamily:F.d,fontWeight:700,fontSize:12,letterSpacing:6,color:T.chrome}}>BOBBY'S</span>
-        <span style={{fontFamily:F.d,fontWeight:900,fontSize:"clamp(24px,6vw,34px)",letterSpacing:4,color:"#fff",lineHeight:1.05,textShadow:`0 0 14px ${T.brand}`}}>BOARDROOM</span>
+        <span style={{fontFamily:F.w,fontWeight:500,fontSize:13,letterSpacing:6,color:T.chrome}}>BOBBY'S</span>
+        <span style={{fontFamily:F.w,fontWeight:500,fontSize:"clamp(24px,6vw,34px)",letterSpacing:4,color:"#fff",lineHeight:1.05}}>BOARDROOM</span>
       </div>
     :<div style={{textAlign:"center",padding:"34px 0 22px"}}>
       <div role="heading" aria-level={1} aria-label="Bobby's Boardroom">
-        <div style={{fontFamily:F.d,fontWeight:700,fontSize:"clamp(14px,3.6vw,20px)",letterSpacing:10,color:T.chrome,marginBottom:4}}>BOBBY'S</div>
-        <div style={{fontFamily:F.d,fontWeight:900,fontSize:"clamp(34px,9vw,58px)",letterSpacing:5,color:"#fff",lineHeight:1.05,textShadow:`0 0 18px ${T.brand},0 0 42px rgba(143,0,255,.55)`}}>BOARDROOM</div>
+        <div style={{fontFamily:F.w,fontWeight:500,fontSize:"clamp(14px,3.6vw,20px)",letterSpacing:6,color:T.chrome,marginBottom:4}}>BOBBY'S</div>
+        <div style={{fontFamily:F.w,fontWeight:500,fontSize:"clamp(34px,9vw,58px)",letterSpacing:5,color:"#fff",lineHeight:1.05}}>BOARDROOM</div>
       </div>
       <div style={{fontSize:13,color:T.dim,marginTop:10}}>Pick a sport and two teams. Live data from the scores routes, 10,000 simulations.</div>
     </div>;
   const switcher=setLayout?<LayoutSwitch layout={layout} setLayout={setLayout}/>:null;
   const picker=<SportPicker sport={sport} league={league} onPick={onPickSport}/>;
   const fold=<PickerFold sport={sport} league={league} onPick={onPickSport}/>;
-  const betsBtn=<button onClick={()=>onBets&&onBets()} style={{display:"grid",gridTemplateColumns:"auto minmax(0,1fr) auto",gap:12,alignItems:"center",width:"100%",marginTop:16,padding:"13px 14px",border:`1px solid ${T.chrome}`,background:"linear-gradient(90deg,rgba(143,0,255,.28),rgba(14,4,26,.7))",color:"#fff",cursor:"pointer",textAlign:"left",boxShadow:`0 0 18px rgba(143,0,255,.25)`}}>
-      <span style={{fontSize:18}}>🎟</span>
-      <span style={{minWidth:0}}><span style={{display:"block",fontFamily:F.d,fontSize:12,letterSpacing:3}}>BET SLIPS</span><span style={{display:"block",fontFamily:F.m,fontSize:11,color:T.dim,marginTop:3,lineHeight:1.4}}>Add your slips · auto-graded · leaderboards</span></span>
-      <span style={{fontFamily:F.d,color:T.chrome}}>▸</span>
+  const betsBtn=<button onClick={()=>onBets&&onBets()} style={{display:"grid",gridTemplateColumns:"auto minmax(0,1fr) auto",gap:12,alignItems:"center",width:"100%",marginTop:16,padding:"13px 14px",border:`1px solid ${T.chrome}`,background:"rgba(143,0,255,.2)",color:"#fff",cursor:"pointer",textAlign:"left"}}>
+      <Icon name="ticket"/>
+      <span style={{minWidth:0}}><span style={{display:"block",fontFamily:F.m,fontSize:13}}>Bet slips</span><span style={{display:"block",fontFamily:F.m,fontSize:12,color:T.dim,marginTop:3,lineHeight:1.4}}>Add your slips · auto-graded · leaderboards</span></span>
+      <span style={{fontFamily:F.m,color:T.chrome}}>▸</span>
     </button>;
-  const toolsBtn=<button onClick={()=>onTools&&onTools()} style={{display:"grid",gridTemplateColumns:"auto minmax(0,1fr) auto",gap:12,alignItems:"center",width:"100%",marginTop:8,padding:"13px 14px",border:`1px solid ${NEON.gold}99`,background:"linear-gradient(90deg,rgba(255,194,38,.14),rgba(14,4,26,.7))",color:"#fff",cursor:"pointer",textAlign:"left"}}>
-      <span style={{fontSize:18}}>🧰</span>
-      <span style={{minWidth:0}}><span style={{display:"block",fontFamily:F.d,fontSize:12,letterSpacing:3}}>TOOLS</span><span style={{display:"block",fontFamily:F.m,fontSize:11,color:T.dim,marginTop:3,lineHeight:1.4}}>The Book · Kalshi</span></span>
-      <span style={{fontFamily:F.d,color:NEON.gold}}>▸</span>
+  const toolsBtn=<button onClick={()=>onTools&&onTools()} style={{display:"grid",gridTemplateColumns:"auto minmax(0,1fr) auto",gap:12,alignItems:"center",width:"100%",marginTop:8,padding:"13px 14px",border:`1px solid ${T.chrome}`,background:"rgba(143,0,255,.2)",color:"#fff",cursor:"pointer",textAlign:"left"}}>
+      <Icon name="tools"/>
+      <span style={{minWidth:0}}><span style={{display:"block",fontFamily:F.m,fontSize:13}}>Tools</span><span style={{display:"block",fontFamily:F.m,fontSize:12,color:T.dim,marginTop:3,lineHeight:1.4}}>The Book · Kalshi</span></span>
+      <span style={{fontFamily:F.m,color:T.chrome}}>▸</span>
     </button>;
   const tiles=cols=><ActionTiles cols={cols} onSlate={onSlate} onBest={onBest} onBets={onBets} onTools={onTools} slateOff={slateOff||field}/>;
   const slateNote=<>
-    <div style={{fontSize:10,color:T.dim,marginTop:8}}>{field?`${lbl} is a leaderboard sport: no slate to rank.`:slateInfo?`● ${lbl} scan ready (${slateInfo.age} min old): opens instantly`:`${lbl}: pulled live from the scores routes (free), then cached for 20 minutes.`}</div>
-    {slateErr&&<div style={{marginTop:10,padding:"10px 12px",border:"1px solid #FF335566",background:"rgba(255,51,85,.08)",fontSize:12,color:"#FF8095"}}>{slateErr}</div>}
+    <div style={{fontSize:11,color:T.dim,marginTop:8}}>{field?`${lbl} is a leaderboard sport: no slate to rank.`:slateInfo?`● ${lbl} scan ready (${slateInfo.age} min old): opens instantly`:`${lbl}: pulled live from the scores routes (free), then cached for 20 minutes.`}</div>
+    {slateErr&&<div style={{marginTop:10,padding:"10px 12px",border:"1px solid #FF335566",background:"rgba(255,51,85,.08)",fontSize:13,color:"#FF8095"}}>{slateErr}</div>}
   </>;
-  const slatePanel=<Panel title="TODAY'S SLATE" right={lbl}>
-      <div style={{fontSize:12,color:T.dim,lineHeight:1.7}}>{indiv?(sport==="Tennis"?"Every tennis match today and tomorrow, ranked by how sure the ratings are. Priced off the books like every v7 pick: a pick needs a price gap over the books' fair price, and stays practice until the market has proven itself.":"Every fight on the next UFC card, ranked by how sure the ratings are. Model picks: ESPN's UFC route posts no odds and no books are pulled for MMA, so these are the ratings' call, not price gaps."):`Scan every ${lbl} game on the board and rank them best to worst bet. Picks come from price gaps at the books, checked against the sim.`}</div>
+  const slatePanel=<Panel title="Today's slate" right={lbl}>
+      <div style={{fontSize:13,color:T.dim,lineHeight:1.7}}>{indiv?(sport==="Tennis"?"Every tennis match today and tomorrow, ranked by how sure the ratings are. Priced off the books like every v7 pick: a pick needs a price gap over the books' fair price, and stays practice until the market has proven itself.":"Every fight on the next UFC card, ranked by how sure the ratings are. Model picks: ESPN's UFC route posts no odds and no books are pulled for MMA, so these are the ratings' call, not price gaps."):`Scan every ${lbl} game on the board and rank them best to worst bet. Picks come from price gaps at the books, checked against the sim.`}</div>
       <div style={{display:"flex",gap:8,marginTop:12,flexWrap:"wrap"}}>
-        {[["▤ SLATE",onSlate],["★ BEST OF SLATE",onBest]].map(([t,fn])=><button key={t} onClick={()=>fn&&fn()} disabled={slateOff} style={{flex:"1 1 150px",padding:"13px 10px",border:`1px solid ${T.chrome}`,background:"rgba(143,0,255,0.22)",color:"#fff",fontFamily:F.d,fontSize:12,letterSpacing:2,cursor:slateOff?"not-allowed":"pointer",opacity:slateOff?.5:1,boxShadow:"0 0 16px rgba(143,0,255,0.32)"}}>{t}</button>)}
+        {[["list","Slate",onSlate],["star","Best of slate",onBest]].map(([ic,t,fn])=><button key={t} onClick={()=>fn&&fn()} disabled={slateOff} style={{flex:"1 1 150px",padding:"13px 10px",border:`1px solid ${T.chrome}`,background:"rgba(143,0,255,0.22)",color:"#fff",fontFamily:F.m,fontSize:13,cursor:slateOff?"not-allowed":"pointer",opacity:slateOff?.5:1}}><Icon name={ic}/> {t}</button>)}
       </div>
-      <div style={{fontSize:10,color:T.dim,marginTop:8}}>{slateInfo?`● scan ready (${slateInfo.age} min old): opens instantly`:"Pulled live from the scores routes (free), then cached for 20 minutes."}</div>
-      {slateErr&&<div style={{marginTop:10,padding:"10px 12px",border:"1px solid #FF335566",background:"rgba(255,51,85,.08)",fontSize:12,color:"#FF8095"}}>{slateErr}</div>}
+      <div style={{fontSize:11,color:T.dim,marginTop:8}}>{slateInfo?`● scan ready (${slateInfo.age} min old): opens instantly`:"Pulled live from the scores routes (free), then cached for 20 minutes."}</div>
+      {slateErr&&<div style={{marginTop:10,padding:"10px 12px",border:"1px solid #FF335566",background:"rgba(255,51,85,.08)",fontSize:13,color:"#FF8095"}}>{slateErr}</div>}
     </Panel>;
   const matchupBody=<>
       <div style={{display:"flex",alignItems:"flex-end",gap:10}}>
         <div style={{flex:1,minWidth:0}}>
-          <div style={{fontSize:11,color:AWAY_DEF,marginBottom:5}}>{indiv?(sport==="Tennis"?"player":"fighter"):"away"}</div>
+          <div style={{fontSize:12,color:AWAY_DEF,marginBottom:5}}>{indiv?(sport==="Tennis"?"player":"fighter"):"away"}</div>
           <input aria-label="away team" value={awayInput} onChange={e=>setAwayInput(e.target.value)} placeholder={ph[0]} onKeyDown={e=>e.key==="Enter"&&ok&&onFetch()} style={inp(AWAY_DEF)}/>
         </div>
-        {!indiv&&<button onClick={()=>setIsNeutral(!isNeutral)} title="Toggle neutral venue" style={{width:42,height:42,flexShrink:0,marginBottom:0,border:`1px solid ${isNeutral?T.chrome:T.line}`,background:"none",color:isNeutral?T.chrome:T.dim,fontFamily:F.d,fontSize:14,cursor:"pointer",borderRadius:"50%"}}>{isNeutral?"N":"@"}</button>}{indiv&&<div style={{width:30,textAlign:"center",color:T.dim,fontFamily:F.d,paddingBottom:12}}>vs</div>}
+        {!indiv&&<button onClick={()=>setIsNeutral(!isNeutral)} title="Toggle neutral venue" style={{width:42,height:42,flexShrink:0,marginBottom:0,border:`1px solid ${isNeutral?T.chrome:T.line}`,background:"none",color:isNeutral?T.chrome:T.dim,fontFamily:F.m,fontSize:14,cursor:"pointer",borderRadius:"50%"}}>{isNeutral?"N":"@"}</button>}{indiv&&<div style={{width:30,textAlign:"center",color:T.dim,fontFamily:F.m,paddingBottom:12}}>vs</div>}
         <div style={{flex:1,minWidth:0}}>
-          <div style={{fontSize:11,color:HOME_DEF,marginBottom:5}}>{indiv?(sport==="Tennis"?"player":"fighter"):"home"}</div>
+          <div style={{fontSize:12,color:HOME_DEF,marginBottom:5}}>{indiv?(sport==="Tennis"?"player":"fighter"):"home"}</div>
           <input aria-label="home team" value={homeInput} onChange={e=>setHomeInput(e.target.value)} placeholder={ph[1]} onKeyDown={e=>e.key==="Enter"&&ok&&onFetch()} style={inp(HOME_DEF)}/>
         </div>
       </div>
-      {isNeutral&&!indiv&&<div style={{fontSize:11,color:T.chrome,textAlign:"center",marginTop:10}}>Neutral venue: home edge removed from the model.</div>}
-      <button onClick={onFetch} disabled={!ok} style={{width:"100%",marginTop:16,padding:"14px",border:`1px solid ${ok?T.chrome:T.line}`,background:ok?"rgba(143,0,255,0.29)":"none",color:ok?"#fff":T.faint,fontFamily:F.d,fontSize:13,letterSpacing:3,cursor:ok?"pointer":"not-allowed",boxShadow:ok?"0 0 22px rgba(143,0,255,0.45),inset 0 0 18px rgba(143,0,255,0.18)":"none"}}>{loading?"LOADING…":"RUN SIMULATION"}</button>
-      {error&&<div style={{marginTop:12,padding:"10px 12px",border:"1px solid #FF335566",background:"rgba(255,51,85,.08)",fontSize:12,color:"#FF8095"}}>{error}</div>}
+      {isNeutral&&!indiv&&<div style={{fontSize:12,color:T.chrome,textAlign:"center",marginTop:10}}>Neutral venue: home edge removed from the model.</div>}
+      <button onClick={onFetch} disabled={!ok} style={{width:"100%",marginTop:16,padding:"14px",border:`1px solid ${ok?T.chrome:T.line}`,background:ok?"rgba(143,0,255,0.29)":"none",color:ok?"#fff":T.faint,fontFamily:F.m,fontSize:13,cursor:ok?"pointer":"not-allowed"}}>{loading?"Loading…":"Run simulation"}</button>
+      {error&&<div style={{marginTop:12,padding:"10px 12px",border:"1px solid #FF335566",background:"rgba(255,51,85,.08)",fontSize:13,color:"#FF8095"}}>{error}</div>}
     </>;
-  const matchupPanel=<Panel title="MATCHUP INPUT" right={lbl}>{matchupBody}</Panel>;
+  const matchupPanel=<Panel title="Matchup input" right={lbl}>{matchupBody}</Panel>;
   const matchupFold=<Panel style={{padding:simOpen?undefined:"0"}}>
-      <button onClick={()=>setSimOpen(!simOpen)} aria-expanded={simOpen} style={{display:"grid",gridTemplateColumns:"minmax(0,1fr) auto",gap:8,width:"100%",padding:simOpen?"0 0 12px":"13px 14px",border:"none",background:"none",color:T.chrome,fontFamily:F.d,fontSize:11,letterSpacing:2,cursor:"pointer",textAlign:"left"}}><span style={{overflowWrap:"anywhere"}}>SIMULATE A MATCHUP · {lbl}</span><span>{simOpen?"▴":"▾"}</span></button>
+      <button onClick={()=>setSimOpen(!simOpen)} aria-expanded={simOpen} style={{display:"grid",gridTemplateColumns:"minmax(0,1fr) auto",gap:8,width:"100%",padding:simOpen?"0 0 12px":"13px 14px",border:"none",background:"none",color:T.chrome,fontFamily:F.m,fontSize:12,cursor:"pointer",textAlign:"left"}}><span style={{overflowWrap:"anywhere"}}>Simulate a matchup · {lbl}</span><span>{simOpen?"▴":"▾"}</span></button>
       {simOpen&&matchupBody}
     </Panel>;
   const games=dense=>field?<FieldBoard sport={sport} league={league}/>:<LiveScores dense={dense} sport={sport} league={league} onPick={onPick} onFinal={onFinal} onBox={onBox}/>;
@@ -4024,18 +4005,18 @@ function SetupScreen({sport,league=null,onPickSport,layout="classic",setLayout,o
     <div className="bb-split">
       <div className="bb-split-side">
         {tiles(2)}{slateNote}
-        {!field&&<Panel title="MATCHUP INPUT" right={lbl}>{matchupBody}</Panel>}
+        {!field&&<Panel title="Matchup input" right={lbl}>{matchupBody}</Panel>}
       </div>
       <div className="bb-split-main">{picker}{games(false)}</div>
     </div>
   </Shell>;
   if(layout==="tabs"){
     const t=field&&tab!=="games"?"games":tab;
-    const nav=(k,label,fn)=><button key={k} onClick={fn||(()=>setTab(k))} aria-pressed={!fn&&t===k} style={{minWidth:0,padding:"11px 2px",border:"none",borderBottom:`2px solid ${!fn&&t===k?T.chrome:"transparent"}`,background:!fn&&t===k?"rgba(143,0,255,.18)":"none",color:!fn&&t===k?"#fff":T.dim,fontFamily:F.d,fontSize:10,letterSpacing:1.5,cursor:"pointer",overflowWrap:"anywhere"}}>{label}</button>;
+    const nav=(k,label,fn)=><button key={k} onClick={fn||(()=>setTab(k))} aria-pressed={!fn&&t===k} style={{minWidth:0,padding:"11px 2px",border:"none",borderBottom:`2px solid ${!fn&&t===k?T.chrome:"transparent"}`,background:!fn&&t===k?"rgba(143,0,255,.18)":"none",color:!fn&&t===k?"#fff":T.dim,fontFamily:F.m,fontSize:11,cursor:"pointer",overflowWrap:"anywhere"}}>{label}</button>;
     return <Shell status="standing by">
       {switcher}{hero(true)}{fold}
       <nav aria-label="home sections" style={{position:"sticky",top:0,zIndex:5,display:"grid",gridTemplateColumns:"repeat(5,minmax(0,1fr))",marginTop:12,border:`1px solid ${T.line}`,background:"rgba(12,3,22,.96)"}}>
-        {nav("games","GAMES")}{!field&&nav("slate","SLATE")}{!field&&nav("sim","SIM")}{nav("slips","SLIPS ▸",onBets)}{nav("tools","TOOLS ▸",onTools)}
+        {nav("games","Games")}{!field&&nav("slate","Slate")}{!field&&nav("sim","SIM")}{nav("slips","Slips ▸",onBets)}{nav("tools","Tools ▸",onTools)}
       </nav>
       {t==="games"&&games(false)}
       {t==="slate"&&slatePanel}
@@ -4076,37 +4057,37 @@ function SportPicker({ sport, league, onPick, onChose }) {
     if (first && !(m.all && isOn(m.all)) && !["top", "more", "college"].some(p => gg[p].some(isOn))) onPick(first.sport, first.league);
   };
   const chip = x => <button key={x.id} onClick={() => { onPick(x.sport, x.league); onChose && onChose(); }} aria-pressed={isOn(x)} title={x.name || x.label}
-    style={{ minWidth: 0, padding: "8px 8px", border: `1px solid ${isOn(x) ? T.chrome : T.line}`, background: isOn(x) ? "rgba(143,0,255,0.28)" : "rgba(14,4,26,.6)", color: isOn(x) ? "#fff" : T.ink, fontFamily: F.m, fontSize: 11, lineHeight: 1.3, cursor: "pointer", textAlign: "left", overflowWrap: "break-word", boxShadow: isOn(x) ? "0 0 12px rgba(143,0,255,0.45)" : "none" }}>{x.label}</button>;
+    style={{ minWidth: 0, padding: "8px 8px", border: `1px solid ${isOn(x) ? T.chrome : T.line}`, background: isOn(x) ? "rgba(143,0,255,0.28)" : "rgba(14,4,26,.6)", color: isOn(x) ? "#fff" : T.ink, fontFamily: F.m, fontSize: 12, lineHeight: 1.3, cursor: "pointer", textAlign: "left", overflowWrap: "break-word" }}>{x.label}</button>;
   // "More" holds several sports: each gets its own heading
   const grid = list => {
     const one = l => <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(128px,1fr))", gap: 6 }}>{l.map(chip)}</div>;
     if (!m.bySport) return one(list);
     const subs = [...new Set(list.map(x => x.sub))];
-    return <div style={{ display: "grid", gap: 8 }}>{subs.map(sb => <div key={sb}><div style={{ fontSize: 9, color: T.faint, letterSpacing: 1.5, marginBottom: 4 }}>{String(sb).toUpperCase()}</div>{one(list.filter(x => x.sub === sb))}</div>)}</div>;
+    return <div style={{ display: "grid", gap: 8 }}>{subs.map(sb => <div key={sb}><div style={{ fontSize: 11, color: T.faint, marginBottom: 4 }}>{sb}</div>{one(list.filter(x => x.sub === sb))}</div>)}</div>;
   };
-  const head = t => <div style={{ fontFamily: F.d, fontSize: 9, color: T.faint, letterSpacing: 2, margin: "12px 0 6px" }}>{t}</div>;
-  const fold = (on, set, label, n) => <button onClick={() => set(!on)} aria-expanded={on} style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", gap: 8, width: "100%", marginTop: 10, padding: "8px 10px", border: `1px dashed ${T.line}`, background: "none", color: T.dim, fontFamily: F.d, fontSize: 10, letterSpacing: 1.5, cursor: "pointer", textAlign: "left" }}><span style={oneLine}>{label} ({n})</span><span>{on ? "▴" : "▾"}</span></button>;
+  const head = t => <div style={{ fontFamily: F.m, fontSize: 11, color: T.faint, margin: "12px 0 6px" }}>{t}</div>;
+  const fold = (on, set, label, n) => <button onClick={() => set(!on)} aria-expanded={on} style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", gap: 8, width: "100%", marginTop: 10, padding: "8px 10px", border: `1px dashed ${T.line}`, background: "none", color: T.dim, fontFamily: F.m, fontSize: 11, cursor: "pointer", textAlign: "left" }}><span style={oneLine}>{label} ({n})</span><span>{on ? "▴" : "▾"}</span></button>;
   const ql = q.trim().toLowerCase(), moreList = ql ? g.more.filter(x => `${x.label} ${x.name}`.toLowerCase().includes(ql)) : g.more;
   return <div>
     <div className="bb-cats" role="tablist" aria-label="sports" style={{ display: "grid", gap: 6 }}>
       {MENU.map(c => { const sel = open === c.key, has = inCat(c.key);
-        return <button key={c.key} role="tab" aria-selected={sel} onClick={() => openCat(c.key)} style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 4, minWidth: 0, padding: "9px 2px 8px", border: `1px solid ${sel || has ? T.chrome : T.line}`, background: sel ? "rgba(143,0,255,0.25)" : "rgba(14,4,26,.6)", color: sel ? "#fff" : has ? T.ink : T.dim, fontFamily: F.d, fontSize: "clamp(9.5px,1.15vw,11px)", letterSpacing: .5, cursor: "pointer", whiteSpace: "nowrap", boxShadow: sel ? "0 0 14px rgba(143,0,255,0.54)" : "none" }}>
+        return <button key={c.key} role="tab" aria-selected={sel} onClick={() => openCat(c.key)} style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 4, minWidth: 0, padding: "9px 2px 8px", border: `1px solid ${sel || has ? T.chrome : T.line}`, background: sel ? "rgba(143,0,255,0.25)" : "rgba(14,4,26,.6)", color: sel ? "#fff" : has ? T.ink : T.dim, fontFamily: F.m, fontSize: 11, cursor: "pointer", whiteSpace: "nowrap" }}>
           <Ico>{c.icon}</Ico><span style={{ maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis" }}>{c.label}</span></button>; })}
     </div>
     <div style={{ marginTop: 8, padding: 10, border: `1px solid ${T.line}`, background: "rgba(14,4,26,.55)" }}>
       <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", gap: 10, alignItems: "center", marginBottom: 10 }}>
-        <span style={{ ...oneLine, fontFamily: F.d, fontSize: 11, letterSpacing: 2, color: T.chrome }}>{m.label.toUpperCase()}</span>
+        <span style={{ ...oneLine, fontFamily: F.m, fontSize: 12, color: T.chrome }}>{m.label}</span>
         {hasW && <div role="group" aria-label="men or women" style={{ display: "grid", gridTemplateColumns: "repeat(2,auto)", border: `1px solid ${T.line}` }}>
-          {[[false, "MEN"], [true, "WOMEN"]].map(([w, t]) => <button key={t} onClick={() => setG(w)} aria-pressed={women === w} style={{ padding: "6px 12px", border: "none", background: women === w ? "rgba(143,0,255,0.3)" : "none", color: women === w ? "#fff" : T.dim, fontFamily: F.d, fontSize: 10, letterSpacing: 1.5, cursor: "pointer" }}>{t}</button>)}
+          {[[false, "Men"], [true, "Women"]].map(([w, t]) => <button key={t} onClick={() => setG(w)} aria-pressed={women === w} style={{ padding: "6px 12px", border: "none", background: women === w ? "rgba(143,0,255,0.3)" : "none", color: women === w ? "#fff" : T.dim, fontFamily: F.m, fontSize: 11, cursor: "pointer" }}>{t}</button>)}
         </div>}
       </div>
       {grid([...(m.all && !women ? [m.all] : []), ...g.top])}
-      {g.more.length > 0 && fold(more, setMore, m.key === "fighting" ? "MORE PROMOTIONS" : "MORE LEAGUES", g.more.length)}
+      {g.more.length > 0 && fold(more, setMore, m.key === "fighting" ? "More promotions" : "More leagues", g.more.length)}
       {more && <div style={{ marginTop: 8 }}>
-        {g.more.length > 12 && <input aria-label="find a league" value={q} onChange={e => setQ(e.target.value)} placeholder="Find a league…" style={{ ...fieldStyle(), marginBottom: 8, padding: "8px 10px", fontSize: 12 }}/>}
-        {moreList.length ? grid(moreList) : <div style={{ fontSize: 11, color: T.faint }}>Nothing matches.</div>}
+        {g.more.length > 12 && <input aria-label="find a league" value={q} onChange={e => setQ(e.target.value)} placeholder="Find a league…" style={{ ...fieldStyle(), marginBottom: 8, padding: "8px 10px", fontSize: 13 }}/>}
+        {moreList.length ? grid(moreList) : <div style={{ fontSize: 12, color: T.faint }}>Nothing matches.</div>}
       </div>}
-      {g.college.length > 0 && <>{head(g.top.length || g.more.length ? "COLLEGE" : "")}{grid(g.college)}</>}
+      {g.college.length > 0 && <>{head(g.top.length || g.more.length ? "College" : "")}{grid(g.college)}</>}
     </div>
   </div>;
 }
@@ -4120,20 +4101,20 @@ function SlipDock({ onOpen }) {
   const when = c => (c?.date ? whenTxt(c.date) : c?.title || "");
   return <>
     <div aria-hidden style={{ height: open ? Math.min(360, 120 + cart.length * 44) : 70 }}/>
-    <div role="region" aria-label="your slip" style={{ position: "fixed", right: 16, bottom: "calc(16px + var(--bb-tick, 0px))", zIndex: 50, width: "min(340px, calc(100vw - 32px))", boxSizing: "border-box", border: `1px solid ${NEON.teal}`, background: "rgba(10,3,20,.96)", boxShadow: "0 0 24px rgba(23,242,208,.25), 0 10px 30px rgba(0,0,0,.6)", fontFamily: F.m }}>
+    <div role="region" aria-label="your slip" style={{ position: "fixed", right: 16, bottom: "calc(16px + var(--bb-tick, 0px))", zIndex: 50, width: "min(340px, calc(100vw - 32px))", boxSizing: "border-box", border: `1px solid ${NEON.teal}`, background: "rgba(10,3,20,.96)", boxShadow: "0 8px 24px rgba(0,0,0,.5)", fontFamily: F.m }}>
       <button onClick={() => setOpen(!open)} aria-expanded={open} style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", gap: 8, alignItems: "center", width: "100%", padding: "10px 12px", border: "none", background: "rgba(23,242,208,.10)", color: "#fff", cursor: "pointer", textAlign: "left" }}>
-        <span style={{ ...oneLine, fontFamily: F.d, fontSize: 11, letterSpacing: 2 }}>SLIP · {cart.length} {cart.length === 1 ? "PICK" : "PICKS"}{cart.length > 1 ? " · PARLAY" : ""}</span>
-        <span style={{ fontFamily: F.d, color: NEON.teal }}>{open ? "▾" : "▴"}</span>
+        <span style={{ ...oneLine, fontFamily: F.m, fontSize: 12 }}>Slip · {cart.length} {cart.length === 1 ? "Pick" : "Picks"}{cart.length > 1 ? " · parlay" : ""}</span>
+        <span style={{ fontFamily: F.m, color: NEON.teal }}>{open ? "▾" : "▴"}</span>
       </button>
       {open && <div style={{ padding: "6px 12px 12px" }}>
         <div style={{ maxHeight: 220, overflowY: "auto" }}>
           {cart.map(x => <div key={x.key} style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", gap: 8, alignItems: "center", padding: "6px 0", borderBottom: `1px solid ${T.line}` }}>
-            <div style={{ minWidth: 0 }}><div style={{ overflowWrap: "anywhere", lineHeight: 1.35, fontSize: 12, color: T.ink, fontWeight: 700 }}>{x.text}</div><div style={{ overflowWrap: "anywhere", fontSize: 10, color: T.faint }}>{x.choice ? `${x.choice.sport} · ${when(x.choice)}` : "typed pick"}</div></div>
+            <div style={{ minWidth: 0 }}><div style={{ overflowWrap: "anywhere", lineHeight: 1.35, fontSize: 13, color: T.ink, fontWeight:500 }}>{x.text}</div><div style={{ overflowWrap: "anywhere", fontSize: 11, color: T.faint }}>{x.choice ? `${x.choice.sport} · ${when(x.choice)}` : "typed pick"}</div></div>
             <button aria-label={`remove ${x.text}`} onClick={() => cartSet(_cart.filter(y => y.key !== x.key))} style={{ ...btnStyle(false), padding: "4px 8px", cursor: "pointer", color: T.dim }}>×</button>
           </div>)}
         </div>
-        <button onClick={onOpen} style={{ width: "100%", marginTop: 10, padding: 11, border: `1px solid ${NEON.teal}`, background: "rgba(23,242,208,.16)", color: "#fff", fontFamily: F.d, fontSize: 11, letterSpacing: 2, cursor: "pointer" }}>OPEN SLIP · PRICE ON KALSHI ▸</button>
-        <button onClick={() => cartSet([])} style={{ width: "100%", marginTop: 6, padding: 7, border: "none", background: "none", color: T.faint, fontFamily: F.d, fontSize: 10, letterSpacing: 1.5, cursor: "pointer" }}>CLEAR</button>
+        <button onClick={onOpen} style={{ width: "100%", marginTop: 10, padding: 11, border: `1px solid ${NEON.teal}`, background: "rgba(23,242,208,.16)", color: "#fff", fontFamily: F.m, fontSize: 12, cursor: "pointer" }}>Open slip · price on Kalshi ▸</button>
+        <button onClick={() => cartSet([])} style={{ width: "100%", marginTop: 6, padding: 7, border: "none", background: "none", color: T.faint, fontFamily: F.m, fontSize: 11, cursor: "pointer" }}>Clear</button>
       </div>}
     </div>
   </>;
@@ -4164,28 +4145,28 @@ function FieldBoard({ sport, league = null }) {
   }, [sport, league]);
   const cfg = SPORT_CFG[sport], evs = st.sport === sport ? st.evs : null, live = (evs || []).filter(e => e.state === "in").length;
   const when = e => e.state === "pre" ? `${etDayLabel(e.date)}${e.end && etDayLabel(e.end) !== etDayLabel(e.date) ? ` – ${etDayLabel(e.end)}` : ""}` : (e.detail || (e.state === "post" ? "Final" : "Live"));
-  return <Panel title={live ? `LIVE NOW · ${live}` : "LEADERBOARDS"} right={`${cfg.label}${evs ? ` · ${evs.length} events` : ""}`} color={live ? NEON.red : T.chrome}>
-    <div style={{ fontSize: 12, color: T.dim, lineHeight: 1.7, marginBottom: 10 }}>{sport === "Golf" ? "Every tour ESPN covers" : "Every series ESPN covers"}: this week's event (or the latest one) on each, live from the scores routes. A field of {sport === "Golf" ? "golfers" : "drivers"} has no two-sided game, so nothing here is simulated.</div>
-    {!evs && !st.err && <div style={{ fontSize: 12, color: T.dim }}>Loading the {cfg.label} leaderboards…</div>}
-    {st.err && <div style={{ fontSize: 12, color: "#FF8095" }}>{st.err}</div>}
-    {evs && !evs.length && !st.err && <div style={{ fontSize: 12, color: T.dim }}>No {cfg.label} events on the board.</div>}
+  return <Panel title={live ? `LIVE NOW · ${live}` : "Leaderboards"} right={`${cfg.label}${evs ? ` · ${evs.length} events` : ""}`} color={live ? NEON.red : T.chrome}>
+    <div style={{ fontSize: 13, color: T.dim, lineHeight: 1.7, marginBottom: 10 }}>{sport === "Golf" ? "Every tour ESPN covers" : "Every series ESPN covers"}: this week's event (or the latest one) on each, live from the scores routes. A field of {sport === "Golf" ? "golfers" : "drivers"} has no two-sided game, so nothing here is simulated.</div>
+    {!evs && !st.err && <div style={{ fontSize: 13, color: T.dim }}>Loading the {cfg.label} leaderboards…</div>}
+    {st.err && <div style={{ fontSize: 13, color: "#FF8095" }}>{st.err}</div>}
+    {evs && !evs.length && !st.err && <div style={{ fontSize: 13, color: T.dim }}>No {cfg.label} events on the board.</div>}
     <div style={{ display: "grid", gap: 8 }}>
       {(evs || []).map(e => { const all = !!open[e.id], rows = all ? e.rows : e.rows.slice(0, 10), c = e.state === "in" ? NEON.red : e.state === "post" ? NEON.green : T.chrome;
         return <div key={e.id} style={{ border: `1px solid ${c}66`, background: "rgba(14,4,26,.6)", padding: "10px 12px", minWidth: 0 }}>
           <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", gap: 10, alignItems: "baseline" }}>
-            <div style={{ fontFamily: F.d, fontSize: 12, letterSpacing: 1, color: "#fff", overflowWrap: "anywhere" }}>{e.name}</div>
-            <div style={{ fontSize: 10, color: c, fontFamily: F.d, letterSpacing: 1, whiteSpace: "nowrap" }}>{e.state === "in" ? "● " : ""}{when(e)}</div>
+            <div style={{ fontFamily: F.m, fontSize: 13, color: "#fff", overflowWrap: "anywhere" }}>{e.name}</div>
+            <div style={{ fontSize: 11, color: c, fontFamily: F.m, whiteSpace: "nowrap" }}>{e.state === "in" ? "● " : ""}{when(e)}</div>
           </div>
-          <div style={{ fontSize: 10, color: T.faint, marginTop: 2 }}>{[e.league, e.session].filter(Boolean).join(" · ")}</div>
-          {e.state === "pre" && !e.rows.length && <div style={{ fontSize: 11, color: T.dim, marginTop: 6 }}>Field not posted yet.</div>}
+          <div style={{ fontSize: 11, color: T.faint, marginTop: 2 }}>{[e.league, e.session].filter(Boolean).join(" · ")}</div>
+          {e.state === "pre" && !e.rows.length && <div style={{ fontSize: 12, color: T.dim, marginTop: 6 }}>Field not posted yet.</div>}
           {rows.length > 0 && <div style={{ display: "grid", gap: 2, marginTop: 8 }}>
-            {rows.map((r, i) => <div key={i} style={{ display: "grid", gridTemplateColumns: "28px minmax(0,1fr) auto", gap: 8, fontSize: 12, color: r.win || (e.state === "post" && r.pos === 1) ? "#fff" : T.ink }}>
-              <span style={{ fontFamily: F.d, color: T.dim, textAlign: "right" }}>{e.state === "pre" ? "" : r.pos ?? ""}</span>
+            {rows.map((r, i) => <div key={i} style={{ display: "grid", gridTemplateColumns: "28px minmax(0,1fr) auto", gap: 8, fontSize: 13, color: r.win || (e.state === "post" && r.pos === 1) ? "#fff" : T.ink }}>
+              <span style={{ fontFamily: F.m, color: T.dim, textAlign: "right" }}>{e.state === "pre" ? "" : r.pos ?? ""}</span>
               <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={r.name}>{r.name}</span>
-              <span style={{ fontFamily: F.d, fontWeight: 700, whiteSpace: "nowrap" }}>{r.score}{sport === "Golf" && r.rounds.length ? <span style={{ color: T.faint, fontWeight: 400 }}> · {r.rounds.join("-")}</span> : null}</span>
+              <span style={{ fontFamily: F.m, fontWeight:500, whiteSpace: "nowrap" }}>{r.score}{sport === "Golf" && r.rounds.length ? <span style={{ color: T.faint, fontWeight: 400 }}> · {r.rounds.join("-")}</span> : null}</span>
             </div>)}
           </div>}
-          {e.rows.length > 10 && <button onClick={() => setOpen(o => ({ ...o, [e.id]: !all }))} style={{ marginTop: 8, padding: "5px 10px", border: `1px solid ${T.line}`, background: "none", color: T.dim, fontFamily: F.d, fontSize: 10, letterSpacing: 1.5, cursor: "pointer" }}>{all ? "TOP 10 ▴" : `ALL ${e.rows.length} ▾`}</button>}
+          {e.rows.length > 10 && <button onClick={() => setOpen(o => ({ ...o, [e.id]: !all }))} style={{ marginTop: 8, padding: "5px 10px", border: `1px solid ${T.line}`, background: "none", color: T.dim, fontFamily: F.m, fontSize: 11, cursor: "pointer" }}>{all ? "TOP 10 ▴" : `ALL ${e.rows.length} ▾`}</button>}
         </div>; })}
     </div>
   </Panel>;
@@ -4196,20 +4177,20 @@ function LoadingScreen({awayName,homeName,sport}){
   const [step,setStep]=useState(0);
   const steps=[`Pulling ${awayName} lineup and stats`,`Pulling ${homeName} lineup and stats`,"Checking weather, officials, travel","Reading market signals and sharp money","Running 10,000 Monte Carlo sims"];
   useEffect(()=>{const iv=setInterval(()=>setStep(s=>Math.min(s+1,steps.length-1)),2600);return()=>clearInterval(iv);},[]);
-  const ring=(r,d,dur,rev)=><circle cx="80" cy="80" r={r} fill="none" stroke={T.chrome} strokeWidth="2" strokeDasharray={d} style={{transformOrigin:"80px 80px",animation:`spin ${dur}s linear infinite ${rev?"reverse":""}`,filter:"drop-shadow(0 0 4px #8F00FF)"}}/>;
+  const ring=(r,d,dur,rev)=><circle cx="80" cy="80" r={r} fill="none" stroke={T.chrome} strokeWidth="2" strokeDasharray={d} style={{transformOrigin:"80px 80px",animation:`spin ${dur}s linear infinite ${rev?"reverse":""}`}}/>;
   return <Shell status="processing">
     <div style={{display:"flex",flexDirection:"column",alignItems:"center",padding:"44px 0 0"}}>
       <div style={{position:"relative",width:160,height:160}}>
         <svg width="160" height="160" viewBox="0 0 160 160">{ring(74,"60 405",5)}{ring(60,"4 8",14,true)}{ring(46,"90 200",3.2)}{ring(32,"2 5",20,true)}</svg>
         <div style={{position:"absolute",inset:0,display:"flex",alignItems:"center",justifyContent:"center",fontSize:30}}><Ico>{SPORT_CFG[sport].icon}</Ico></div>
       </div>
-      <div style={{fontFamily:F.d,fontSize:15,letterSpacing:2,marginTop:20,textAlign:"center"}}>{awayName} <span style={{color:T.dim}}>vs</span> {homeName}</div>
+      <div style={{fontFamily:F.m,fontSize:15,marginTop:20,textAlign:"center"}}>{awayName} <span style={{color:T.dim}}>vs</span> {homeName}</div>
       <div style={{width:"100%",maxWidth:380,marginTop:26}}>
         {steps.map((s,i)=><div key={i} style={{display:"flex",gap:10,padding:"6px 0",fontSize:13,color:i<step?T.dim:i===step?"#fff":T.faint}}>
           <span style={{width:14,color:T.chrome}}>{i<step?"✓":i===step?">":""}</span>
           <span>{s}{i===step&&<span style={{animation:"blink 1s infinite"}}> █</span>}</span>
         </div>)}
-        <div style={{height:3,marginTop:14,background:"rgba(143,0,255,0.22)"}}><div style={{height:"100%",width:`${((step+1)/steps.length)*100}%`,background:T.chrome,boxShadow:"0 0 10px #8F00FF",transition:"width 1s"}}/></div>
+        <div style={{height:3,marginTop:14,background:"rgba(143,0,255,0.22)"}}><div style={{height:"100%",width:`${((step+1)/steps.length)*100}%`,background:T.chrome,transition:"width 1s"}}/></div>
       </div>
     </div>
   </Shell>;
@@ -4217,15 +4198,15 @@ function LoadingScreen({awayName,homeName,sport}){
 
 // ─── SLATE + BEST OF SLATE SCREENS ───────────────────────────────────────────
 const GRADE = {
-  A:      { c:"#2BFF88", t:"STRONG" },
-  B:      { c:"#C27BFF", t:"SOLID" },
+  A:      { c:"#2BFF88", t:"Strong" },
+  B:      { c:"#C27BFF", t:"Solid" },
   C:      { c:"#FFC226", t:"LEAN" },
-  PASS:   { c:"#8E7BA5", t:"NO EDGE" },
-  PRACTICE:{ c:"#17F2D0", t:"PRACTICE" },
-  "LEAN*":{ c:"#B7A6CC", t:"MODEL LEAN" },
-  "—":    { c:"#FF5C7C", t:"NO DATA" },
+  PASS:   { c:"#8E7BA5", t:"No edge" },
+  PRACTICE:{ c:"#17F2D0", t:"Practice" },
+  "LEAN*":{ c:"#B7A6CC", t:"Model lean" },
+  "—":    { c:"#FF5C7C", t:"No data" },
 };
-const MKT_NAME = { ML:"MONEYLINE", SPR:"SPREAD", TOT:"TOTAL" };
+const MKT_NAME = { ML:"Moneyline", SPR:"Spread", TOT:"Total" };
 const money = ev => `${ev >= 0 ? "+" : "-"}$${Math.abs(ev * 100).toFixed(2)}`;
 const signed = (v, d = 1) => `${v >= 0 ? "+" : ""}${v.toFixed(d)}`;
 
@@ -4234,31 +4215,31 @@ function SlateLoading({ sport, status }) {
   const steps = [`Finding today's ${SPORT_CFG[sport].label} games`, "Pulling starters, lineups and injuries", "Checking weather, rest and travel", "Reading odds and sharp money", "Running 10,000 sims per game", "Ranking every game by the algo"];
   useEffect(() => { const iv = setInterval(() => setStep(s => Math.min(s + 1, steps.length - 2)), 7000); return () => clearInterval(iv); }, []);
   useEffect(() => { const iv = setInterval(() => setSec(s => s + 1), 1000); return () => clearInterval(iv); }, []);
-  const ring = (r, d, dur, rev) => <circle cx="80" cy="80" r={r} fill="none" stroke={T.chrome} strokeWidth="2" strokeDasharray={d} style={{ transformOrigin: "80px 80px", animation: `spin ${dur}s linear infinite ${rev ? "reverse" : ""}`, filter: "drop-shadow(0 0 4px #8F00FF)" }} />;
+  const ring = (r, d, dur, rev) => <circle cx="80" cy="80" r={r} fill="none" stroke={T.chrome} strokeWidth="2" strokeDasharray={d} style={{ transformOrigin: "80px 80px", animation: `spin ${dur}s linear infinite ${rev ? "reverse" : ""}` }} />;
   return <Shell status="scanning slate">
     <div style={{ display: "flex", flexDirection: "column", alignItems: "center", padding: "44px 0 0" }}>
       <div style={{ position: "relative", width: 160, height: 160 }}>
         <svg width="160" height="160" viewBox="0 0 160 160">{ring(74, "60 405", 5)}{ring(60, "4 8", 14, true)}{ring(46, "90 200", 3.2)}{ring(32, "2 5", 20, true)}</svg>
         <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 30 }}><Ico>{SPORT_CFG[sport].icon}</Ico></div>
       </div>
-      <div style={{ fontFamily: F.d, fontSize: 15, letterSpacing: 2, marginTop: 20, textAlign: "center" }}>SCANNING {SPORT_CFG[sport].label} SLATE</div>
+      <div style={{ fontFamily: F.m, fontSize: 15, marginTop: 20, textAlign: "center" }}>Scanning {SPORT_CFG[sport].label} slate</div>
       <div style={{ width: "100%", maxWidth: 380, marginTop: 26 }}>
         {steps.map((s, i) => <div key={i} style={{ display: "flex", gap: 10, padding: "6px 0", fontSize: 13, color: i < step ? T.dim : i === step ? "#fff" : T.faint }}>
           <span style={{ width: 14, color: T.chrome }}>{i < step ? "✓" : i === step ? ">" : ""}</span>
           <span>{s}{i === step && <span style={{ animation: "blink 1s infinite" }}> █</span>}</span>
         </div>)}
-        <div style={{ height: 3, marginTop: 14, background: "rgba(143,0,255,0.22)" }}><div style={{ height: "100%", width: `${((step + 1) / steps.length) * 100}%`, background: T.chrome, boxShadow: "0 0 10px #8F00FF", transition: "width 1s" }} /></div>
-        <div style={{ fontSize: 11, color: T.dim, marginTop: 10, textAlign: "center" }}>{status || `Pulling the board from the live routes · ${sec}s`}</div>
+        <div style={{ height: 3, marginTop: 14, background: "rgba(143,0,255,0.22)" }}><div style={{ height: "100%", width: `${((step + 1) / steps.length) * 100}%`, background: T.chrome, transition: "width 1s" }} /></div>
+        <div style={{ fontSize: 12, color: T.dim, marginTop: 10, textAlign: "center" }}>{status || `Pulling the board from the live routes · ${sec}s`}</div>
       </div>
     </div>
   </Shell>;
 }
 
-const ErrorLine = ({ text }) => <div role="alert" style={{ marginTop: 10, padding: "9px 11px", border: "1px solid #FF335566", background: "rgba(255,51,85,.08)", fontSize: 12, color: "#FF8095", lineHeight: 1.5 }}>{text}</div>;
+const ErrorLine = ({ text }) => <div role="alert" style={{ marginTop: 10, padding: "9px 11px", border: "1px solid #FF335566", background: "rgba(255,51,85,.08)", fontSize: 13, color: "#FF8095", lineHeight: 1.5 }}>{text}</div>;
 
 function GradeChip({ grade, small }) {
   const g = GRADE[grade] || GRADE.PASS;
-  return <span style={{ display: "inline-block", padding: small ? "2px 7px" : "3px 9px", border: `1px solid ${g.c}`, color: g.c, background: `${g.c}18`, fontFamily: F.d, fontSize: small ? 9 : 10, letterSpacing: 1, boxShadow: grade === "A" ? `0 0 10px ${g.c}66` : "none", whiteSpace: "nowrap" }}>{grade === "A" || grade === "B" || grade === "C" ? `${grade} · ${g.t}` : g.t}</span>;
+  return <span style={{ display: "inline-block", padding: small ? "2px 7px" : "3px 9px", border: `1px solid ${g.c}`, color: g.c, background: `${g.c}18`, fontFamily: F.m, fontSize: small ? 9 : 10, whiteSpace: "nowrap" }}>{grade === "A" || grade === "B" || grade === "C" ? `${grade} · ${g.t}` : g.t}</span>;
 }
 
 function marketLine(r, cfg) {
@@ -4270,15 +4251,15 @@ function marketLine(r, cfg) {
 }
 
 function BetTable({ r }) {
-  const cell = { fontSize: 11, padding: "5px 0", borderBottom: `1px solid ${T.line}` };
+  const cell = { fontSize: 12, padding: "5px 0", borderBottom: `1px solid ${T.line}` };
   const rows = [...r.bets].sort((a, b) => b.ev - a.ev);
   return <div style={{ marginTop: 10 }}>
-    <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1.9fr) .7fr .7fr .7fr .8fr", gap: "0 6px", color: T.dim, fontSize: 10 }}>
+    <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1.9fr) .7fr .7fr .7fr .8fr", gap: "0 6px", color: T.dim, fontSize: 11 }}>
       <div style={cell}>bet</div><div style={{ ...cell, textAlign: "right" }}>algo</div><div style={{ ...cell, textAlign: "right" }}>priced</div><div style={{ ...cell, textAlign: "right" }}>edge</div><div style={{ ...cell, textAlign: "right" }}>EV</div>
       {rows.map(b => {
         const hit = r.pick && b.key === r.pick.key, col = b.ev > 0 ? "#2BFF88" : T.dim;
         return [
-          <div key={b.key + "a"} style={{ ...cell, color: hit ? "#fff" : T.ink, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{hit ? "▶ " : ""}{b.label}</div>,
+          <div key={b.key + "a"} style={{ ...cell, color: hit ? "#fff" : T.ink, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{hit ? <><Icon name="play"/> </> : ""}{b.label}</div>,
           <div key={b.key + "b"} style={{ ...cell, textAlign: "right" }}>{pc(b.wc)}</div>,
           <div key={b.key + "c"} style={{ ...cell, textAlign: "right", color: T.dim }}>{pc(b.fair)}</div>,
           <div key={b.key + "d"} style={{ ...cell, textAlign: "right", color: col }}>{signed(b.edge)}</div>,
@@ -4291,8 +4272,8 @@ function BetTable({ r }) {
 
 function WhyBlock({ r }) {
   return <div style={{ marginTop: 10 }}>
-    {r.why.map((w, i) => <div key={i} style={{ fontSize: 12, color: T.ink, opacity: .9, lineHeight: 1.6, marginBottom: 6, paddingLeft: 12, textIndent: -12 }}>▸ {w}</div>)}
-    {r.flags.map((f, i) => <div key={"f" + i} style={{ fontSize: 11, color: "#FFC226", lineHeight: 1.5, marginBottom: 4, paddingLeft: 12, textIndent: -12 }}>⚠ {f}</div>)}
+    {r.why.map((w, i) => <div key={i} style={{ fontSize: 13, color: T.ink, opacity: .9, lineHeight: 1.6, marginBottom: 6, paddingLeft: 12, textIndent: -12 }}>▸ {w}</div>)}
+    {r.flags.map((f, i) => <div key={"f" + i} style={{ fontSize: 12, color: "#FFC226", lineHeight: 1.5, marginBottom: 4, paddingLeft: 12, textIndent: -12 }}><Icon name="alert"/> {f}</div>)}
   </div>;
 }
 
@@ -4308,13 +4289,13 @@ function BlenderBlock({ r, sport }) {
   const voteCell = k => { const v = vk[k]; if (!pk) return "–"; if (k === "mkt") return "price"; if (!v) return "–"; return v.agree ? <span style={{ color: NEON.green }}>✓</span> : v.against ? <span style={{ color: NEON.red }}>✗</span> : <span style={{ color: T.faint }}>=</span>; };
   return <div style={{ marginTop: 10, border: `1px solid ${T.line}`, padding: "8px 10px" }}>
     <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap", alignItems: "baseline" }}>
-      <span style={{ fontFamily: "Orbitron, sans-serif", fontSize: 10, letterSpacing: 1.5, color: T.chrome }}>THE BLENDER</span>
-      {vote && vote.n > 0 && <span style={{ fontSize: 11, color: vote.ok ? NEON.green : NEON.gold }}>{vote.agree} of {vote.n} techniques back {pk.label.replace(/\s*\(.*\)$/, "")}{pk.venue === "kalshi" ? " at Kalshi's price" : ""}</span>}
+      <span style={{ fontFamily: F.m, fontSize: 11, color: T.chrome }}>The blender</span>
+      {vote && vote.n > 0 && <span style={{ fontSize: 12, color: vote.ok ? NEON.green : NEON.gold }}>{vote.agree} of {vote.n} techniques back {pk.label.replace(/\s*\(.*\)$/, "")}{pk.venue === "kalshi" ? " at Kalshi's price" : ""}</span>}
     </div>
     <div style={{ overflowX: "auto", marginTop: 6 }}>
-      <table style={{ borderCollapse: "collapse", width: "100%", fontSize: 11, color: T.ink }}>
-        <thead><tr style={{ color: T.faint, fontSize: 10 }}>
-          <th style={{ ...cell, textAlign: "left" }}>TECHNIQUE</th><th style={cell}>{A}</th>{draw && <th style={cell}>DRAW</th>}<th style={cell}>{H}</th><th style={cell}>WEIGHT</th><th style={cell}>PICK</th>
+      <table style={{ borderCollapse: "collapse", width: "100%", fontSize: 12, color: T.ink }}>
+        <thead><tr style={{ color: T.faint, fontSize: 11 }}>
+          <th style={{ ...cell, textAlign: "left" }}>Technique</th><th style={cell}>{A}</th>{draw && <th style={cell}>Draw</th>}<th style={cell}>{H}</th><th style={cell}>Weight</th><th style={cell}>Pick</th>
         </tr></thead>
         <tbody>
           {rows.map(({ t, a }) => <tr key={t.key} style={{ borderTop: `1px solid ${T.line}` }} title={t.what}>
@@ -4324,50 +4305,50 @@ function BlenderBlock({ r, sport }) {
             <td style={cell}>{voteCell(t.key)}</td>
           </tr>)}
           {r.blendP && <tr style={{ borderTop: `1px solid ${T.chrome}` }}>
-            <td style={{ ...cell, textAlign: "left", color: T.chrome, fontWeight: 700 }}>Blended</td>
-            <td style={{ ...cell, fontWeight: 700 }}>{pct(r.blendP.a)}</td>{draw && <td style={{ ...cell, fontWeight: 700 }}>{pct(r.blendP.d)}</td>}<td style={{ ...cell, fontWeight: 700 }}>{pct(r.blendP.h)}</td><td style={cell} /><td style={cell} />
+            <td style={{ ...cell, textAlign: "left", color: T.chrome, fontWeight:500 }}>Blended</td>
+            <td style={{ ...cell, fontWeight:500 }}>{pct(r.blendP.a)}</td>{draw && <td style={{ ...cell, fontWeight:500 }}>{pct(r.blendP.d)}</td>}<td style={{ ...cell, fontWeight:500 }}>{pct(r.blendP.h)}</td><td style={cell} /><td style={cell} />
           </tr>}
         </tbody>
       </table>
     </div>
-    <div style={{ fontSize: 10, color: T.faint, marginTop: 6, lineHeight: 1.5 }}>Weights are learned from graded games: a technique only gets a say in the price after it beats the books on games it hadn't seen. Until then it still votes on the pick.{pk?.kAsk != null ? ` Kalshi asks ${Math.round(pk.kAsk * 100)}¢ for this bet${pk.venue === "kalshi" ? `, better than the books' ${fmtOdds(pk.bookOdds)} (an older entry: it was priced there)` : ""}.` : ""}</div>
+    <div style={{ fontSize: 11, color: T.faint, marginTop: 6, lineHeight: 1.5 }}>Weights are learned from graded games: a technique only gets a say in the price after it beats the books on games it hadn't seen. Until then it still votes on the pick.{pk?.kAsk != null ? ` Kalshi asks ${Math.round(pk.kAsk * 100)}¢ for this bet${pk.venue === "kalshi" ? `, better than the books' ${fmtOdds(pk.bookOdds)} (an older entry: it was priced there)` : ""}.` : ""}</div>
   </div>;
 }
 
 function SlateRow({ r, sport, open, onToggle, onRunFull }) {
   const cfg = SPORT_CFG[sport], A = r.md.away, H = r.md.home, pk = r.pick, g = GRADE[r.grade] || GRADE.PASS;
   let head, sub, right = null;
-  if (r.status === "bet") { head = pk.label; sub = `${MKT_NAME[pk.market]} · fair ${pc(pk.fair)} from ${pk.fairN} books · model ${pc(pk.modelP)} · stake ${pk.stake}u`; right = <div style={{ textAlign: "right" }}><div style={{ fontFamily: F.d, fontSize: 15, fontWeight: 700, color: g.c }}>{signed(pk.mev * 100)}%</div><div style={{ fontSize: 10, color: T.dim }}>GAP</div></div>; }
+  if (r.status === "bet") { head = pk.label; sub = `${MKT_NAME[pk.market]} · fair ${pc(pk.fair)} from ${pk.fairN} books · model ${pc(pk.modelP)} · stake ${pk.stake}u`; right = <div style={{ textAlign: "right" }}><div style={{ fontFamily: F.m, fontSize: 15, fontWeight:500, color: g.c }}>{signed(pk.mev * 100)}%</div><div style={{ fontSize: 11, color: T.dim }}>Gap</div></div>; }
   else if (r.status === "pass") { head = r.practice ? "Practice pick" : r.gate ? "Under the pick bar" : "No value at these prices"; sub = `${r.practice ? "" : "closest: "}${pk.label} · ${gapWords(pk)}${Number.isFinite(pk.need7) && !r.practice ? ` · a bet at ${fmtOdds(pk.need7)} or better` : ""}`; }
   else if (r.status === "model") { const homeFav = r.pricing.pH >= r.pricing.pA; head = `Algo leans ${homeFav ? H.abbr : A.abbr}`; sub = `${pc(Math.max(r.pricing.pH, r.pricing.pA))} to win · no usable odds found, so there is nothing to price`; }
   else { head = "Not enough sourced data to simulate"; sub = r.flags[0] || ""; }
   const proj = r.proj ? `proj ${A.abbr} ${r.proj.away.toFixed(1)} – ${H.abbr} ${r.proj.home.toFixed(1)} · total ${r.proj.total.toFixed(1)}` : "";
-  return <div style={{ marginBottom: 8, padding: "11px 12px", background: "rgba(14,4,26,.62)", border: `1px solid ${T.line}`, borderLeft: `3px solid ${g.c}`, boxShadow: r.grade === "A" ? `0 0 14px ${g.c}33` : "none" }}>
+  return <div style={{ marginBottom: 8, padding: "11px 12px", background: "rgba(14,4,26,.62)", border: `1px solid ${T.line}`, borderLeft: `3px solid ${g.c}` }}>
     <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-      <span style={{ fontFamily: F.d, fontSize: 12, color: T.dim, minWidth: 26 }}>#{r.rank}</span>
+      <span style={{ fontFamily: F.m, fontSize: 13, color: T.dim, minWidth: 26 }}>#{r.rank}</span>
       <GradeChip grade={r.grade} small />
       <span style={{ flex: 1 }} />
-      <span style={{ fontSize: 11, color: T.dim }}>{[r.time, r.neutral ? "NEUTRAL" : ""].filter(Boolean).join(" · ")}</span>
+      <span style={{ fontSize: 12, color: T.dim }}>{[r.time, r.neutral ? "Neutral" : ""].filter(Boolean).join(" · ")}</span>
     </div>
     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: 10, marginTop: 8 }}>
       <div style={{ minWidth: 0 }}>
-        <div style={{ fontFamily: F.d, fontSize: 12, color: T.dim, letterSpacing: 1 }}>{A.abbr} {r.neutral ? "vs" : "@"} {H.abbr} <span style={{ fontFamily: F.m, fontSize: 10, color: T.faint, letterSpacing: 0 }}>{A.name} at {H.name}</span></div>
-        <div style={{ fontFamily: F.d, fontSize: 17, fontWeight: 700, color: r.status === "bet" ? "#fff" : T.dim, marginTop: 5, textShadow: r.status === "bet" ? `0 0 12px ${g.c}77` : "none" }}>{r.status === "bet" ? "▶ " : ""}{head}</div>
-        <div style={{ fontSize: 11, color: T.dim, marginTop: 3, lineHeight: 1.5 }}>{sub}</div>
+        <div style={{ fontFamily: F.m, fontSize: 13, color: T.dim }}>{A.abbr} {r.neutral ? "vs" : "@"} {H.abbr} <span style={{ fontFamily: F.m, fontSize: 11, color: T.faint }}>{A.name} at {H.name}</span></div>
+        <div style={{ fontFamily: F.m, fontSize: 17, fontWeight:500, color: r.status === "bet" ? "#fff" : T.dim, marginTop: 5 }}>{r.status === "bet" ? <><Icon name="play"/> </> : ""}{head}</div>
+        <div style={{ fontSize: 12, color: T.dim, marginTop: 3, lineHeight: 1.5 }}>{sub}</div>
       </div>
       {right}
     </div>
-    {proj && <div style={{ fontSize: 11, color: T.dim, marginTop: 6 }}>{proj}{marketLine(r, cfg) ? ` · market ${marketLine(r, cfg)}` : ""}</div>}
+    {proj && <div style={{ fontSize: 12, color: T.dim, marginTop: 6 }}>{proj}{marketLine(r, cfg) ? ` · market ${marketLine(r, cfg)}` : ""}</div>}
     <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
-      <button onClick={onToggle} aria-expanded={open} style={{ padding: "5px 11px", border: `1px solid ${T.line}`, background: open ? "rgba(143,0,255,0.18)" : "none", color: T.chrome, fontSize: 11, cursor: "pointer" }}>{open ? "HIDE WHY ▴" : "WHY ▾"}</button>
-      {r.sim && <button onClick={() => onRunFull(r)} style={{ padding: "5px 11px", border: `1px solid ${T.chrome}66`, background: "none", color: T.chrome, fontSize: 11, cursor: "pointer" }}>RUN FULL SIM ▸</button>}
+      <button onClick={onToggle} aria-expanded={open} style={{ padding: "5px 11px", border: `1px solid ${T.line}`, background: open ? "rgba(143,0,255,0.18)" : "none", color: T.chrome, fontSize: 12, cursor: "pointer" }}>{open ? "Hide why ▴" : "WHY ▾"}</button>
+      {r.sim && <button onClick={() => onRunFull(r)} style={{ padding: "5px 11px", border: `1px solid ${T.chrome}66`, background: "none", color: T.chrome, fontSize: 12, cursor: "pointer" }}>Run full SIM ▸</button>}
     </div>
     {open && <div style={{ marginTop: 6, paddingTop: 8, borderTop: `1px solid ${T.line}` }}>
       <BlenderBlock r={r} sport={sport} />
       <WhyBlock r={r} />
       {r.bets.length > 0 && <BetTable r={r} />}
-      {(A.goalie.name !== "TBD" || H.goalie.name !== "TBD") && <div style={{ fontSize: 10, color: T.faint, marginTop: 8 }}>{cfg.gkLabel}: {A.abbr} {A.goalie.name}{starterStat(A, sport) ? ` (${starterStat(A, sport)})` : ""} · {H.abbr} {H.goalie.name}{starterStat(H, sport) ? ` (${starterStat(H, sport)})` : ""}{r.venue ? ` · ${r.venue}` : ""}</div>}
-      {r.note && <div style={{ fontSize: 10, color: T.faint, marginTop: 3 }}>{r.note}</div>}
+      {(A.goalie.name !== "TBD" || H.goalie.name !== "TBD") && <div style={{ fontSize: 11, color: T.faint, marginTop: 8 }}>{cfg.gkLabel}: {A.abbr} {A.goalie.name}{starterStat(A, sport) ? ` (${starterStat(A, sport)})` : ""} · {H.abbr} {H.goalie.name}{starterStat(H, sport) ? ` (${starterStat(H, sport)})` : ""}{r.venue ? ` · ${r.venue}` : ""}</div>}
+      {r.note && <div style={{ fontSize: 11, color: T.faint, marginTop: 3 }}>{r.note}</div>}
     </div>}
   </div>;
 }
@@ -4378,36 +4359,36 @@ function ReportCard({ sport }) {
   if (!c || !(c.n >= 10)) return null;
   const u = SPORT_CFG[sport].unit, cells = [];
   // closing line value first: the measure that tells an edge from luck the fastest
-  if (cv?.all?.n > 0) cells.push(["CLOSING LINE VALUE", `${cv.all.mean >= 0 ? "+" : ""}${(cv.all.mean * 100).toFixed(1)}%`, cv.all.n >= 30 ? (cv.all.mean > 0 ? NEON.green : NEON.red) : T.ink, `beat the close on ${Math.round(cv.all.beat * 100)}% of ${cv.all.n} bets${cv.all.n < CLV_MIN ? ` · ${CLV_MIN - cv.all.n} more before it can switch a market off` : ""}`]);
-  for (const mk of ["ML", "SPR", "TOT"]) if (cv?.[mk]?.n >= 10) cells.push([`CLV · ${mk === "ML" ? "MONEYLINES" : mk === "SPR" ? "SPREADS" : "TOTALS"}`, `${cv[mk].mean >= 0 ? "+" : ""}${(cv[mk].mean * 100).toFixed(1)}%`, cv[mk].mean > 0 ? NEON.green : NEON.red, `±${(1.645 * cv[mk].se * 100).toFixed(1)}% (90%) · ${cv[mk].n} bets${LEARNED[sport]?.clvOff?.includes(mk) ? " · switched off" : ""}`]);
-  { const lp = LEARNED[sport]?.livePrac; if (lp && (lp.n || lp.pending)) cells.push(["LIVE PRACTICE", lp.n ? `${lp.units >= 0 ? "+" : ""}${lp.units.toFixed(1)}u` : "0 graded", lp.n >= 30 ? (lp.units >= 0 ? NEON.green : NEON.red) : T.ink, `${lp.w}-${lp.l} on ${lp.n} graded live edges at the books' live price${lp.pending ? `, ${lp.pending} waiting on a final` : ""} · not bets`]); }
+  if (cv?.all?.n > 0) cells.push(["Closing line value", `${cv.all.mean >= 0 ? "+" : ""}${(cv.all.mean * 100).toFixed(1)}%`, cv.all.n >= 30 ? (cv.all.mean > 0 ? NEON.green : NEON.red) : T.ink, `beat the close on ${Math.round(cv.all.beat * 100)}% of ${cv.all.n} bets${cv.all.n < CLV_MIN ? ` · ${CLV_MIN - cv.all.n} more before it can switch a market off` : ""}`]);
+  for (const mk of ["ML", "SPR", "TOT"]) if (cv?.[mk]?.n >= 10) cells.push([`CLV · ${mk === "ML" ? "Moneylines" : mk === "SPR" ? "Spreads" : "Totals"}`, `${cv[mk].mean >= 0 ? "+" : ""}${(cv[mk].mean * 100).toFixed(1)}%`, cv[mk].mean > 0 ? NEON.green : NEON.red, `±${(1.645 * cv[mk].se * 100).toFixed(1)}% (90%) · ${cv[mk].n} bets${LEARNED[sport]?.clvOff?.includes(mk) ? " · switched off" : ""}`]);
+  { const lp = LEARNED[sport]?.livePrac; if (lp && (lp.n || lp.pending)) cells.push(["Live practice", lp.n ? `${lp.units >= 0 ? "+" : ""}${lp.units.toFixed(1)}u` : "0 graded", lp.n >= 30 ? (lp.units >= 0 ? NEON.green : NEON.red) : T.ink, `${lp.w}-${lp.l} on ${lp.n} graded live edges at the books' live price${lp.pending ? `, ${lp.pending} waiting on a final` : ""} · not bets`]); }
   // v7: the closing-line proof each market needs before its picks turn official
   { const c7 = LEARNED[sport]?.clv7;
-    cells.push(["V7 PROOF", c7?.all?.n ? `${c7.all.mean >= 0 ? "+" : ""}${(c7.all.mean * 100).toFixed(1)}%` : "0 bets", provenOf(c7?.all) ? NEON.green : c7?.all?.n >= 30 && c7.all.mean < 0 ? NEON.red : T.ink,
+    cells.push(["V7 proof", c7?.all?.n ? `${c7.all.mean >= 0 ? "+" : ""}${(c7.all.mean * 100).toFixed(1)}%` : "0 bets", provenOf(c7?.all) ? NEON.green : c7?.all?.n >= 30 && c7.all.mean < 0 ? NEON.red : T.ink,
       ["ML", "SPR", "TOT"].map(mk => { const x = c7?.[mk]; return `${mk === "ML" ? "ML" : mk === "SPR" ? "spreads" : "totals"} ${provenOf(x) ? "official" : `${x?.n || 0}/${V7.clvMin}`}`; }).join(" · ")]); }
-  cells.push(["GAMES GRADED", String(c.n), T.ink, "every game, logged before it starts"]);
-  if (c.mae) cells.push(["MARGIN MISS", `${c.mae[0].toFixed(1)} ${u}`, c.maeMkt ? (c.mae[0] <= c.maeMkt[0] ? NEON.green : T.ink) : T.ink, c.maeMkt ? `closing line missed by ${c.maeMkt[0].toFixed(1)}` : "average miss on the final margin"]);
-  if (c.mae) cells.push(["TOTAL MISS", `${c.mae[1].toFixed(1)} ${u}`, c.maeMkt ? (c.mae[1] <= c.maeMkt[1] ? NEON.green : T.ink) : T.ink, c.maeMkt ? `closing total missed by ${c.maeMkt[1].toFixed(1)}` : "average miss on the final total"]);
-  if (c.nMl >= 10) cells.push(["WIN % SCORE", c.llSim.toFixed(3), c.llSim <= c.llMkt ? NEON.green : T.ink, `market ${c.llMkt.toFixed(3)} · lower is better`]);
+  cells.push(["Games graded", String(c.n), T.ink, "every game, logged before it starts"]);
+  if (c.mae) cells.push(["Margin miss", `${c.mae[0].toFixed(1)} ${u}`, c.maeMkt ? (c.mae[0] <= c.maeMkt[0] ? NEON.green : T.ink) : T.ink, c.maeMkt ? `closing line missed by ${c.maeMkt[0].toFixed(1)}` : "average miss on the final margin"]);
+  if (c.mae) cells.push(["Total miss", `${c.mae[1].toFixed(1)} ${u}`, c.maeMkt ? (c.mae[1] <= c.maeMkt[1] ? NEON.green : T.ink) : T.ink, c.maeMkt ? `closing total missed by ${c.maeMkt[1].toFixed(1)}` : "average miss on the final total"]);
+  if (c.nMl >= 10) cells.push(["Win % score", c.llSim.toFixed(3), c.llSim <= c.llMkt ? NEON.green : T.ink, `market ${c.llMkt.toFixed(3)} · lower is better`]);
   const [w, l, p] = c.picks;
-  if (w + l > 0) cells.push(["PICKS", `${w}-${l}${p ? `-${p}` : ""}`, c.units > 0 ? NEON.green : c.units < 0 ? NEON.red : T.ink, `${c.units > 0 ? "+" : ""}${c.units.toFixed(1)} units at the posted prices`]);
-  if (c.ats[0] + c.ats[1] >= 10) cells.push(["VS THE SPREAD", `${c.ats[0]}-${c.ats[1]}`, T.ink, "when the sim was 2+ off the line"]);
-  return <Panel title="ENGINE REPORT CARD" right={SPORT_CFG[sport].label}>
+  if (w + l > 0) cells.push(["Picks", `${w}-${l}${p ? `-${p}` : ""}`, c.units > 0 ? NEON.green : c.units < 0 ? NEON.red : T.ink, `${c.units > 0 ? "+" : ""}${c.units.toFixed(1)} units at the posted prices`]);
+  if (c.ats[0] + c.ats[1] >= 10) cells.push(["Vs the spread", `${c.ats[0]}-${c.ats[1]}`, T.ink, "when the sim was 2+ off the line"]);
+  return <Panel title="Engine report card" right={SPORT_CFG[sport].label}>
     <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(132px,1fr))", gap: 8 }}>
       {cells.map(([k, v, col, d]) => <div key={k} style={{ minWidth: 0, border: `1px solid ${T.line}`, padding: "9px 10px", background: "rgba(9,2,17,.5)" }}>
-        <div style={{ fontSize: 10, color: T.faint, letterSpacing: 1 }}>{k}</div>
-        <div style={{ fontFamily: F.d, fontSize: 15, fontWeight: 700, color: col, marginTop: 3, overflowWrap: "anywhere" }}>{v}</div>
-        <div style={{ fontSize: 10, color: T.dim, lineHeight: 1.45, marginTop: 3, overflowWrap: "anywhere" }}>{d}</div>
+        <div style={{ fontSize: 11, color: T.faint }}>{k}</div>
+        <div style={{ fontFamily: F.m, fontSize: 15, fontWeight:500, color: col, marginTop: 3, overflowWrap: "anywhere" }}>{v}</div>
+        <div style={{ fontSize: 11, color: T.dim, lineHeight: 1.45, marginTop: 3, overflowWrap: "anywhere" }}>{d}</div>
       </div>)}
     </div>
-    <div style={{ fontSize: 11, color: T.dim, lineHeight: 1.6, marginTop: 10 }}>The closing line is the bar: it is the sharpest public forecast there is. Green means the engine beat it on that measure.</div>
+    <div style={{ fontSize: 12, color: T.dim, lineHeight: 1.6, marginTop: 10 }}>The closing line is the bar: it is the sharpest public forecast there is. Green means the engine beat it on that measure.</div>
   </Panel>;
 }
 
 function SlateFootnote({ ranked, sport }) {
   const sd = SPREAD_SD[sport], sc = ranked.scale;
-  return <Panel title="HOW THIS IS RANKED">
-    <div style={{ fontSize: 11, color: T.dim, lineHeight: 1.75 }}>
+  return <Panel title="How this is ranked">
+    <div style={{ fontSize: 12, color: T.dim, lineHeight: 1.75 }}>
       <div>▸ Every game runs through the same factor engine and 10,000-run sim as the full sim. No AI picks anything: the inputs come straight from the live routes.</div>
       <div>▸ Team strength comes from every game of the season, adjusted for opponent, venue and recency{(POWER[sport] || POWER_DEF).mkt > 0 ? " (and each game's closing line)" : ""}, on top of each team's multi-season history.</div>
       <div>▸ The sim starts as {Math.round(blendW(sport) * 100)}% of the final number and the market price as {100 - Math.round(blendW(sport) * 100)}%: on thousands of past games the closing price out-predicted every model tested, so the sim has to earn more weight from graded games. A game with no value shows the price that would make it a bet.</div>
@@ -4459,18 +4440,18 @@ function BetTicker() {
     const age = a.updated ? Math.round((Date.now() - Date.parse(a.updated)) / 60e3) : null, fd = (a.feed || []).map(f => f.sport);
     return <>
       <div aria-hidden style={{ height: 36 }}/>
-      <div role="status" aria-label="worth betting now" style={{ position: "fixed", left: 0, right: 0, bottom: 0, zIndex: 45, height: 36, display: "flex", alignItems: "center", gap: 10, padding: "0 14px", background: "rgba(10,3,20,.97)", borderTop: `1px solid ${T.line}`, boxShadow: "0 -6px 18px rgba(0,0,0,.45)", fontFamily: F.m, fontSize: 12, color: T.dim, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-        <b style={{ fontFamily: F.d, fontSize: 9.5, letterSpacing: 1.5, color: T.chrome, flex: "none" }}>NOTHING TO BET</b>
+      <div role="status" aria-label="worth betting now" style={{ position: "fixed", left: 0, right: 0, bottom: 0, zIndex: 45, height: 36, display: "flex", alignItems: "center", gap: 10, padding: "0 14px", background: "rgba(10,3,20,.97)", borderTop: `1px solid ${T.line}`, boxShadow: "0 -6px 18px rgba(0,0,0,.45)", fontFamily: F.m, fontSize: 13, color: T.dim, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+        <b style={{ fontFamily: F.m, fontSize: 11, color: T.chrome, flex: "none" }}>Nothing to bet</b>
         <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>No official pick, practice pick or 2%+ price gap on a game still to come{fd.length ? ` · books feed behind for ${fd.join(", ")}` : ""}{age != null ? ` · checked ${age} min ago` : ""}</span>
       </div>
     </>;
   }
   const onSlip = new Set(cart.map(c => c.key));
-  const C = { pick: NEON.green, gap: NEON.gold, practice: NEON.teal, news: NEON.red }, tag = { pick: "OFFICIAL", gap: "PRICE GAP", practice: "PRACTICE GAP", news: "NEWS" };
+  const C = { pick: NEON.green, gap: NEON.gold, practice: NEON.teal, news: NEON.red }, tag = { pick: "Official", gap: "Price gap", practice: "Practice gap", news: "News" };
   const reduce = typeof window !== "undefined" && window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const run = items.map(it => <button key={it.id} onClick={() => it.leg && cartToggle(it.leg)} disabled={!it.leg} title={it.leg ? "tap to put it on (or take it off) the slip" : ""}
-    style={{ flex: "none", display: "inline-flex", alignItems: "center", gap: 8, height: 36, padding: "0 16px", border: "none", borderRight: `1px solid ${T.line}`, background: onSlip.has(pickKey(it.leg)) ? "rgba(23,242,208,.14)" : "none", color: T.ink, fontFamily: F.m, fontSize: 12, whiteSpace: "nowrap", cursor: it.leg ? "pointer" : "default" }}>
-    <b style={{ fontFamily: F.d, fontSize: 9.5, letterSpacing: 1.5, color: C[it.kind] }}>{tag[it.kind]}</b><span>{it.text}</span>{onSlip.has(pickKey(it.leg)) && <span style={{ color: NEON.teal }}>✓</span>}
+    style={{ flex: "none", display: "inline-flex", alignItems: "center", gap: 8, height: 36, padding: "0 16px", border: "none", borderRight: `1px solid ${T.line}`, background: onSlip.has(pickKey(it.leg)) ? "rgba(23,242,208,.14)" : "none", color: T.ink, fontFamily: F.m, fontSize: 13, whiteSpace: "nowrap", cursor: it.leg ? "pointer" : "default" }}>
+    <b style={{ fontFamily: F.m, fontSize: 11, color: C[it.kind] }}>{tag[it.kind]}</b><span>{it.text}</span>{onSlip.has(pickKey(it.leg)) && <span style={{ color: NEON.teal }}>✓</span>}
   </button>);
   const dur = Math.max(30, items.length * 7);
   return <>
@@ -4488,40 +4469,40 @@ function AlertsPanel({sport}){
   const a=useAlerts();if(!a)return null;
   const st=(a.stale||[]).filter(x=>x.sport===sport),nw=(a.news||[]).filter(x=>x.sport===sport),fd=(a.feed||[]).find(x=>x.sport===sport);
   const age=a.updated?Math.round((Date.now()-Date.parse(a.updated))/60e3):null,c=x=>`${Math.round(x*100)}¢`,pc1=x=>`${(x*100).toFixed(1)}%`;
-  return <Panel title="PRICE ALERTS" right={age!=null?`updated ${age} min ago`:""}>
-    {fd&&<div style={{padding:"8px 10px",marginBottom:6,borderLeft:`3px solid ${NEON.gold}`,background:"rgba(255,194,38,.07)",fontSize:12.5,color:T.ink,lineHeight:1.5,overflowWrap:"anywhere"}}><b style={{color:NEON.gold}}>Sportsbook feed is behind</b>: {fd.mins==null?"no pull today yet":`last pulled ${fd.mins} min ago`}. Without 6+ fresh books every bet here reads as a pass until it catches up.</div>}
-    {!st.length&&!nw.length&&!fd&&<div style={{fontSize:12,color:T.dim,lineHeight:1.6}}>Nothing right now: no book's price is 2%+ over the books' fair price (6+ fresh books, or 4+ with Pinnacle or Circa), and no key injury news is waiting to be priced in.</div>}
+  return <Panel title="Price alerts" right={age!=null?`updated ${age} min ago`:""}>
+    {fd&&<div style={{padding:"8px 10px",marginBottom:6,borderLeft:`3px solid ${NEON.gold}`,background:"rgba(255,194,38,.07)",fontSize:13,color:T.ink,lineHeight:1.5,overflowWrap:"anywhere"}}><b style={{color:NEON.gold}}>Sportsbook feed is behind</b>: {fd.mins==null?"no pull today yet":`last pulled ${fd.mins} min ago`}. Without 6+ fresh books every bet here reads as a pass until it catches up.</div>}
+    {!st.length&&!nw.length&&!fd&&<div style={{fontSize:13,color:T.dim,lineHeight:1.6}}>Nothing right now: no book's price is 2%+ over the books' fair price (6+ fresh books, or 4+ with Pinnacle or Circa), and no key injury news is waiting to be priced in.</div>}
     {st.map((x,i)=><div key={"s"+i} style={{padding:"8px 10px",marginBottom:6,borderLeft:`3px solid ${NEON.green}`,background:"rgba(43,255,136,.07)",minWidth:0}}>
-      <div style={{fontSize:12.5,color:T.ink}}><b style={{color:NEON.green}}>{gapName(x)}</b> at {x.venue||"Kalshi"} {x.venue==="Kalshi"||!x.venue?`${c(x.ask)} (fee in)`:fmtAm(x.price)} vs a fair {pc1(x.fair)}{x.books?` from ${x.books} books`:""}</div>
-      <div style={{fontSize:10.5,color:T.dim,marginTop:2}}>{x.away} @ {x.home} · {x.time||x.day} · EV +{(x.ev*100).toFixed(1)}%{x.proven===false?" · practice: this market hasn't proven itself on the closing line yet":""}</div>
+      <div style={{fontSize:13,color:T.ink}}><b style={{color:NEON.green}}>{gapName(x)}</b> at {x.venue||"Kalshi"} {x.venue==="Kalshi"||!x.venue?`${c(x.ask)} (fee in)`:fmtAm(x.price)} vs a fair {pc1(x.fair)}{x.books?` from ${x.books} books`:""}</div>
+      <div style={{fontSize:11,color:T.dim,marginTop:2}}>{x.away} @ {x.home} · {x.time||x.day} · EV +{(x.ev*100).toFixed(1)}%{x.proven===false?" · practice: this market hasn't proven itself on the closing line yet":""}</div>
     </div>)}
-    {nw.length>0&&a.newsGrade&&<div style={{fontSize:10.5,color:T.faint,margin:"2px 0 6px",lineHeight:1.5,overflowWrap:"anywhere"}}>News alerts, graded: {a.newsGrade.n?`${a.newsGrade.n} so far · books moved the way the news points ${a.newsGrade.movedWay??"–"}% of the time · betting the side it favours: ${a.newsGrade.clv!=null?`closing-line value ${a.newsGrade.clv>=0?"+":""}${(a.newsGrade.clv*100).toFixed(1)}%`:"no closing line yet"}, ${a.newsGrade.units>=0?"+":""}${a.newsGrade.units}u${a.newsGrade.unmoved.n?` (the "not priced in" ones: ${a.newsGrade.unmoved.n}, ${a.newsGrade.unmoved.units>=0?"+":""}${a.newsGrade.unmoved.units}u${a.newsGrade.unmoved.clv!=null?`, CLV ${(a.newsGrade.unmoved.clv*100).toFixed(1)}%`:""})`:""}`:"none graded yet"}. {a.newsGrade.proven?"They've earned a place on the ticker.":"Off the ticker until 50 are graded with closing-line value of 0 or better."}</div>}
+    {nw.length>0&&a.newsGrade&&<div style={{fontSize:11,color:T.faint,margin:"2px 0 6px",lineHeight:1.5,overflowWrap:"anywhere"}}>News alerts, graded: {a.newsGrade.n?`${a.newsGrade.n} so far · books moved the way the news points ${a.newsGrade.movedWay??"–"}% of the time · betting the side it favours: ${a.newsGrade.clv!=null?`closing-line value ${a.newsGrade.clv>=0?"+":""}${(a.newsGrade.clv*100).toFixed(1)}%`:"no closing line yet"}, ${a.newsGrade.units>=0?"+":""}${a.newsGrade.units}u${a.newsGrade.unmoved.n?` (the "not priced in" ones: ${a.newsGrade.unmoved.n}, ${a.newsGrade.unmoved.units>=0?"+":""}${a.newsGrade.unmoved.units}u${a.newsGrade.unmoved.clv!=null?`, CLV ${(a.newsGrade.unmoved.clv*100).toFixed(1)}%`:""})`:""}`:"none graded yet"}. {a.newsGrade.proven?"They've earned a place on the ticker.":"Off the ticker until 50 are graded with closing-line value of 0 or better."}</div>}
     {nw.map((x,i)=><div key={"n"+i} style={{padding:"8px 10px",marginBottom:6,borderLeft:`3px solid ${x.unmoved?NEON.gold:T.faint}`,background:x.unmoved?"rgba(255,194,38,.07)":"rgba(14,4,26,.5)",minWidth:0}}>
-      <div style={{fontSize:12.5,color:T.ink}}><b style={{color:x.unmoved?NEON.gold:T.ink}}>{x.team}</b> · {x.player}{x.pos?` (${x.pos})`:""}: {x.from} → {x.to}{x.rating?` · rated ${x.rating}`:""}</div>
-      <div style={{fontSize:10.5,color:T.dim,marginTop:2}}>{x.before!=null?(x.src==="books"?`books' fair for ${x.team} ${pc1(x.before)} → ${pc1(x.now)} in ${x.mins} min: ${x.unmoved?"not priced in yet":`moved ${x.move>0?"+":""}${(x.move*100).toFixed(1)} pts, priced in`}`:`Kalshi ${x.team} ${c(x.before)} → ${c(x.now)} in ${x.mins} min: ${x.unmoved?"not priced in yet":`moved ${x.move>0?"+":""}${Math.round(x.move*100)}¢, priced in`}`):"no price history for this game yet"} · {x.time||x.day}</div>
-      {x.note&&<div style={{fontSize:10.5,color:T.faint,marginTop:2,overflowWrap:"anywhere"}}>{x.note}</div>}
+      <div style={{fontSize:13,color:T.ink}}><b style={{color:x.unmoved?NEON.gold:T.ink}}>{x.team}</b> · {x.player}{x.pos?` (${x.pos})`:""}: {x.from} → {x.to}{x.rating?` · rated ${x.rating}`:""}</div>
+      <div style={{fontSize:11,color:T.dim,marginTop:2}}>{x.before!=null?(x.src==="books"?`books' fair for ${x.team} ${pc1(x.before)} → ${pc1(x.now)} in ${x.mins} min: ${x.unmoved?"not priced in yet":`moved ${x.move>0?"+":""}${(x.move*100).toFixed(1)} pts, priced in`}`:`Kalshi ${x.team} ${c(x.before)} → ${c(x.now)} in ${x.mins} min: ${x.unmoved?"not priced in yet":`moved ${x.move>0?"+":""}${Math.round(x.move*100)}¢, priced in`}`):"no price history for this game yet"} · {x.time||x.day}</div>
+      {x.note&&<div style={{fontSize:11,color:T.faint,marginTop:2,overflowWrap:"anywhere"}}>{x.note}</div>}
     </div>)}
-    <div style={{fontSize:10,color:T.faint,marginTop:6,lineHeight:1.5}}>Alerts point at prices that are behind the information; they aren't picks. A key player's news usually moves the sharp books within minutes.</div>
+    <div style={{fontSize:11,color:T.faint,marginTop:6,lineHeight:1.5}}>Alerts point at prices that are behind the information; they aren't picks. A key player's news usually moves the sharp books within minutes.</div>
   </Panel>;
 }
 function SlateScreen({ ranked, sport, meta, onBack, onBest, onRunFull, onRefresh, refreshing, err }) {
   const cfg = SPORT_CFG[sport], [open, setOpen] = useState({});
   const rows = ranked.rows, c = ranked.counts;
-  const heads = { bet: "OFFICIAL PICKS", model: "MODEL LEAN · NO ODDS", pass: "PRACTICE PICKS AND PASSES", nodata: "NOT ENOUGH DATA" };
+  const heads = { bet: "Official picks", model: "Model lean · no odds", pass: "Practice picks and passes", nodata: "Not enough data" };
   const when = meta.t ? new Date(meta.t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "";
-  const btn = { padding: "6px 12px", border: `1px solid ${T.chrome}66`, background: "none", color: T.chrome, fontSize: 11, cursor: "pointer" };
+  const btn = { padding: "6px 12px", border: `1px solid ${T.chrome}66`, background: "none", color: T.chrome, fontSize: 12, cursor: "pointer" };
   let last = null;
   return <Shell status="slate ready">
     <Panel style={{ marginTop: 16 }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
-        <div style={{ fontFamily: F.d, fontWeight: 900, fontSize: 22, letterSpacing: 3, color: "#fff", textShadow: `0 0 14px ${T.brand}` }}><Ico>{cfg.icon}</Ico> {cfg.label} SLATE</div>
-        <div style={{ fontSize: 11, color: T.dim }}>{meta.slateDate || ""}</div>
+        <div style={{ fontFamily: F.m, fontWeight:500, fontSize: 22, color: "#fff" }}><Ico>{cfg.icon}</Ico> {cfg.label} slate</div>
+        <div style={{ fontSize: 12, color: T.dim }}>{meta.slateDate || ""}</div>
       </div>
-      <div style={{ fontSize: 12, color: T.dim, marginTop: 8 }}>{rows.length} game{rows.length === 1 ? "" : "s"} · {c.bet} value play{c.bet === 1 ? "" : "s"}{c.pass ? ` · ${c.pass} no edge` : ""}{c.model ? ` · ${c.model} model-only` : ""}{c.nodata ? ` · ${c.nodata} no data` : ""}{when ? ` · scanned ${when}` : ""}</div>
+      <div style={{ fontSize: 13, color: T.dim, marginTop: 8 }}>{rows.length} game{rows.length === 1 ? "" : "s"} · {c.bet} value play{c.bet === 1 ? "" : "s"}{c.pass ? ` · ${c.pass} no edge` : ""}{c.model ? ` · ${c.model} model-only` : ""}{c.nodata ? ` · ${c.nodata} no data` : ""}{when ? ` · scanned ${when}` : ""}</div>
       <div style={{ display: "flex", gap: 8, marginTop: 12, flexWrap: "wrap", alignItems: "center" }}>
-        <button onClick={onBack} style={btn}>◂ BACK</button>
-        <button onClick={onBest} style={{ ...btn, borderColor: "#2BFF8899", color: "#2BFF88" }}>★ BEST OF SLATE</button>
-        <button onClick={onRefresh} disabled={refreshing} style={{ ...btn, opacity: refreshing ? .5 : 1 }}>{refreshing ? "SCANNING…" : "↻ REFRESH"}</button>
+        <button onClick={onBack} style={btn}>◂ Back</button>
+        <button onClick={onBest} style={{ ...btn, borderColor: "#2BFF8899", color: "#2BFF88" }}><Icon name="star"/> Best of slate</button>
+        <button onClick={onRefresh} disabled={refreshing} style={{ ...btn, opacity: refreshing ? .5 : 1 }}>{refreshing ? "Scanning…" : <><Icon name="refresh"/> Refresh</>}</button>
       </div>
       {err && <ErrorLine text={err} />}
     </Panel>
@@ -4529,30 +4510,30 @@ function SlateScreen({ ranked, sport, meta, onBack, onBest, onRunFull, onRefresh
     {rows.length === 0 && <Panel><div style={{ fontSize: 13, color: T.dim, padding: "18px 0", textAlign: "center" }}>No {cfg.label} games with usable data were found for this slate. Hit refresh to scan again.</div></Panel>}
     <div style={{ marginTop: 14 }}>
       {rows.map(r => {
-        const head = r.status !== last ? <div key={"h" + r.status} style={{ fontFamily: F.d, fontSize: 10, letterSpacing: 2, color: T.chrome, margin: "16px 0 8px" }}>{heads[r.status]} · {c[r.status]}</div> : null;
+        const head = r.status !== last ? <div key={"h" + r.status} style={{ fontFamily: F.m, fontSize: 11, color: T.chrome, margin: "16px 0 8px" }}>{heads[r.status]} · {c[r.status]}</div> : null;
         last = r.status;
         return [head, <SlateRow key={r.id} r={r} sport={sport} open={!!open[r.id]} onToggle={() => setOpen(o => ({ ...o, [r.id]: !o[r.id] }))} onRunFull={onRunFull} />];
       })}
     </div>
     {rows.length > 0 && <ReportCard sport={sport} />}
     {rows.length > 0 && <SlateFootnote ranked={ranked} sport={sport} />}
-    {meta.sources && meta.sources.length > 0 && <div style={{ fontSize: 10, color: T.faint, marginTop: 10 }}>sources: {meta.sources.join(" · ")}</div>}
+    {meta.sources && meta.sources.length > 0 && <div style={{ fontSize: 11, color: T.faint, marginTop: 10 }}>sources: {meta.sources.join(" · ")}</div>}
   </Shell>;
 }
 
 function BestPickScreen({ ranked, sport, meta, onBack, onSlate, onRunFull, onRefresh, refreshing, err }) {
   const cfg = SPORT_CFG[sport], r = ranked.best, rows = ranked.rows;
-  const btn = { padding: "10px 16px", border: `1px solid ${T.chrome}`, background: "rgba(143,0,255,0.25)", color: "#fff", fontFamily: F.d, fontSize: 11, letterSpacing: 2, cursor: "pointer" };
-  const ghost = { padding: "10px 16px", border: `1px solid ${T.line}`, background: "none", color: T.dim, fontFamily: F.d, fontSize: 11, letterSpacing: 2, cursor: "pointer" };
+  const btn = { padding: "10px 16px", border: `1px solid ${T.chrome}`, background: "rgba(143,0,255,0.25)", color: "#fff", fontFamily: F.m, fontSize: 12, cursor: "pointer" };
+  const ghost = { padding: "10px 16px", border: `1px solid ${T.line}`, background: "none", color: T.dim, fontFamily: F.m, fontSize: 12, cursor: "pointer" };
   const header = <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", gap: 8 }}>
-    <div style={{ fontFamily: F.d, fontWeight: 900, fontSize: 20, letterSpacing: 3, color: "#fff", textShadow: `0 0 14px ${T.brand}` }}>★ BEST OF SLATE</div>
-    <div style={{ fontSize: 11, color: T.dim }}><Ico>{cfg.icon}</Ico> {cfg.label}{meta.slateDate ? ` · ${meta.slateDate}` : ""}</div>
+    <div style={{ fontFamily: F.m, fontWeight:500, fontSize: 20, color: "#fff" }}><Icon name="star"/> Best of slate</div>
+    <div style={{ fontSize: 12, color: T.dim }}><Ico>{cfg.icon}</Ico> {cfg.label}{meta.slateDate ? ` · ${meta.slateDate}` : ""}</div>
   </div>;
   const footer = <div style={{ display: "flex", gap: 8, marginTop: 16, flexWrap: "wrap" }}>
-    {r && r.sim && <button onClick={() => onRunFull(r)} style={btn}>RUN FULL SIM ▸</button>}
-    <button onClick={onSlate} style={ghost}>▤ FULL SLATE</button>
-    <button onClick={onBack} style={ghost}>◂ BACK</button>
-    <button onClick={onRefresh} disabled={refreshing} style={{ ...ghost, opacity: refreshing ? .5 : 1 }}>{refreshing ? "SCANNING…" : "↻ REFRESH"}</button>
+    {r && r.sim && <button onClick={() => onRunFull(r)} style={btn}>Run full SIM ▸</button>}
+    <button onClick={onSlate} style={ghost}><Icon name="list"/> Full slate</button>
+    <button onClick={onBack} style={ghost}>◂ Back</button>
+    <button onClick={onRefresh} disabled={refreshing} style={{ ...ghost, opacity: refreshing ? .5 : 1 }}>{refreshing ? "Scanning…" : <><Icon name="refresh"/> Refresh</>}</button>
   </div>;
   const algo = <div style={{ marginTop: 12 }}>{err && <ErrorLine text={err} />}</div>;
 
@@ -4562,9 +4543,9 @@ function BestPickScreen({ ranked, sport, meta, onBack, onSlate, onRunFull, onRef
       <Panel style={{ marginTop: 16 }} color="#8E7BA5">
         {header}
         <div style={{ textAlign: "center", padding: "26px 0 10px" }}>
-          <div style={{ fontFamily: F.d, fontSize: 24, fontWeight: 900, color: T.dim, letterSpacing: 3 }}>NO PLAY</div>
+          <div style={{ fontFamily: F.m, fontSize: 24, fontWeight:500, color: T.dim }}>No play</div>
           <div style={{ fontSize: 13, color: T.dim, marginTop: 10, lineHeight: 1.7 }}>{rows.length ? `The algo finds no bet worth making on this ${cfg.label} slate at the posted prices.` : `No ${cfg.label} games with usable data were found for this slate.`}</div>
-          {closest && <div style={{ fontSize: 12, color: T.dim, marginTop: 10, lineHeight: 1.6 }}>Closest: {closest.md.away.abbr} @ {closest.md.home.abbr}, {closest.pick.label} ({gapWords(closest.pick)}){closest.practice ? `. ${closest.gate}.` : Number.isFinite(closest.pick.need7) ? `. It becomes a bet at ${fmtOdds(closest.pick.need7)} or better.` : closest.gate ? `. ${closest.gate}.` : ""}</div>}
+          {closest && <div style={{ fontSize: 13, color: T.dim, marginTop: 10, lineHeight: 1.6 }}>Closest: {closest.md.away.abbr} @ {closest.md.home.abbr}, {closest.pick.label} ({gapWords(closest.pick)}){closest.practice ? `. ${closest.gate}.` : Number.isFinite(closest.pick.need7) ? `. It becomes a bet at ${fmtOdds(closest.pick.need7)} or better.` : closest.gate ? `. ${closest.gate}.` : ""}</div>}
         </div>
         {algo}{footer}
       </Panel>
@@ -4573,8 +4554,8 @@ function BestPickScreen({ ranked, sport, meta, onBack, onSlate, onRunFull, onRef
   const g = GRADE[r.grade] || GRADE.PASS, pk = r.pick, A = r.md.away, H = r.md.home;
   const lean = r.status === "model", fav = lean ? (r.pricing.pH >= r.pricing.pA ? H : A) : null;
   const tile = (label, val, sub, col = "#fff") => <div style={{ flex: 1, minWidth: 130, textAlign: "center", padding: "10px 6px", border: `1px solid ${g.c}44`, background: `${g.c}0D` }}>
-    <div style={{ fontFamily: F.d, fontSize: 19, fontWeight: 700, color: col, textShadow: `0 0 10px ${col}66` }}>{val}</div>
-    <div style={{ fontSize: 10, color: T.dim, marginTop: 4 }}>{label}</div>{sub && <div style={{ fontSize: 10, color: T.faint, marginTop: 1 }}>{sub}</div>}
+    <div style={{ fontFamily: F.m, fontSize: 19, fontWeight:500, color: col }}>{val}</div>
+    <div style={{ fontSize: 11, color: T.dim, marginTop: 4 }}>{label}</div>{sub && <div style={{ fontSize: 11, color: T.faint, marginTop: 1 }}>{sub}</div>}
   </div>;
   const runners = rows.filter(x => x !== r && x.status === "bet").slice(0, 2);
   return <Shell status="best of slate">
@@ -4583,31 +4564,31 @@ function BestPickScreen({ ranked, sport, meta, onBack, onSlate, onRunFull, onRef
       <div style={{ textAlign: "center", padding: "18px 0 6px" }}>
         <div style={{ display: "flex", justifyContent: "center", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
           <GradeChip grade={r.grade} />
-          <span style={{ fontSize: 11, color: T.dim }}>{lean ? "model lean, no odds to price" : `#1 of ${rows.length} on the board`}</span>
+          <span style={{ fontSize: 12, color: T.dim }}>{lean ? "model lean, no odds to price" : `#1 of ${rows.length} on the board`}</span>
         </div>
-        <div style={{ fontSize: 12, color: T.dim, marginTop: 14 }}>{A.abbr} {r.neutral ? "vs" : "@"} {H.abbr}{r.time ? ` · ${r.time}` : ""}</div>
-        <div style={{ fontFamily: F.d, fontWeight: 900, fontSize: "clamp(26px,7.5vw,40px)", color: "#fff", marginTop: 6, lineHeight: 1.15, textShadow: `0 0 18px ${g.c}AA` }}>{lean ? `${fav.abbr} to win` : pk.label}</div>
-        <div style={{ fontSize: 11, color: g.c, letterSpacing: 2, marginTop: 6 }}>{lean ? "ALGO LEAN" : MKT_NAME[pk.market]}</div>
+        <div style={{ fontSize: 13, color: T.dim, marginTop: 14 }}>{A.abbr} {r.neutral ? "vs" : "@"} {H.abbr}{r.time ? ` · ${r.time}` : ""}</div>
+        <div style={{ fontFamily: F.m, fontWeight:500, fontSize: "clamp(26px,7.5vw,40px)", color: "#fff", marginTop: 6, lineHeight: 1.15 }}>{lean ? `${fav.abbr} to win` : pk.label}</div>
+        <div style={{ fontSize: 12, color: g.c, marginTop: 6 }}>{lean ? "Algo lean" : MKT_NAME[pk.market]}</div>
       </div>
       {!lean && <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10 }}>
-        {tile("PRICE GAP", `${signed(pk.mev * 100)}%`, `${fmtOdds(pk.odds)} vs fair`, g.c)}
-        {tile("FAIR PRICE", pc(pk.fair), `${pk.fairN} fresh books, no vig`, T.ink)}
-        {tile("MODEL (RECALIBRATED)", pc(pk.modelP), pk.push > 0.005 ? `push ${pc(pk.push)}` : "a check, not the pick", T.ink)}
-        {tile("STAKE", `${pk.stake}u`, "quarter Kelly at fair", g.c)}
+        {tile("Price gap", `${signed(pk.mev * 100)}%`, `${fmtOdds(pk.odds)} vs fair`, g.c)}
+        {tile("Fair price", pc(pk.fair), `${pk.fairN} fresh books, no vig`, T.ink)}
+        {tile("Model (recalibrated)", pc(pk.modelP), pk.push > 0.005 ? `push ${pc(pk.push)}` : "a check, not the pick", T.ink)}
+        {tile("Stake", `${pk.stake}u`, "quarter Kelly at fair", g.c)}
       </div>}
-      {lean && <div style={{ display: "flex", gap: 8, marginTop: 10 }}>{tile("ALGO WIN PROBABILITY", pc(Math.max(r.pricing.pH, r.pricing.pA)), "", g.c)}{tile("PROJECTED", `${A.abbr} ${r.proj.away.toFixed(1)} – ${H.abbr} ${r.proj.home.toFixed(1)}`, `total ${r.proj.total.toFixed(1)}`, T.ink)}</div>}
+      {lean && <div style={{ display: "flex", gap: 8, marginTop: 10 }}>{tile("Algo win probability", pc(Math.max(r.pricing.pH, r.pricing.pA)), "", g.c)}{tile("Projected", `${A.abbr} ${r.proj.away.toFixed(1)} – ${H.abbr} ${r.proj.home.toFixed(1)}`, `total ${r.proj.total.toFixed(1)}`, T.ink)}</div>}
       <div style={{ marginTop: 16, paddingTop: 12, borderTop: `1px solid ${T.line}` }}>
-        <div style={{ fontFamily: F.d, fontSize: 11, letterSpacing: 2, color: g.c, marginBottom: 6 }}>WHY</div>
+        <div style={{ fontFamily: F.m, fontSize: 12, color: g.c, marginBottom: 6 }}>Why</div>
         <BlenderBlock r={r} sport={sport} />
       <WhyBlock r={r} />
       </div>
       {runners.length > 0 && <div style={{ marginTop: 12, paddingTop: 12, borderTop: `1px solid ${T.line}` }}>
-        <div style={{ fontFamily: F.d, fontSize: 11, letterSpacing: 2, color: T.chrome, marginBottom: 6 }}>NEXT BEST</div>
-        {runners.map(x => <div key={x.id} style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 12, color: T.dim, padding: "4px 0" }}><span>#{x.rank} {x.md.away.abbr} @ {x.md.home.abbr}: <span style={{ color: T.ink }}>{x.pick.label}</span></span><span style={{ color: (GRADE[x.grade] || GRADE.PASS).c }}>{x.pick.mev != null ? `${signed(x.pick.mev * 100)}% gap` : "no books"}</span></div>)}
+        <div style={{ fontFamily: F.m, fontSize: 12, color: T.chrome, marginBottom: 6 }}>Next best</div>
+        {runners.map(x => <div key={x.id} style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 13, color: T.dim, padding: "4px 0" }}><span>#{x.rank} {x.md.away.abbr} @ {x.md.home.abbr}: <span style={{ color: T.ink }}>{x.pick.label}</span></span><span style={{ color: (GRADE[x.grade] || GRADE.PASS).c }}>{x.pick.mev != null ? `${signed(x.pick.mev * 100)}% gap` : "no books"}</span></div>)}
       </div>}
       {algo}{footer}
     </Panel>
-    <div style={{ fontSize: 10, color: T.dim, marginTop: 10, lineHeight: 1.6 }}>Picked by the sim, not by Claude: best grade, then highest Kelly score, of {rows.length} games. Inputs from the live routes.{meta.sources && meta.sources.length ? ` Sources: ${meta.sources.join(" · ")}.` : ""}</div>
+    <div style={{ fontSize: 11, color: T.dim, marginTop: 10, lineHeight: 1.6 }}>Picked by the sim, not by Claude: best grade, then highest Kelly score, of {rows.length} games. Inputs from the live routes.{meta.sources && meta.sources.length ? ` Sources: ${meta.sources.join(" · ")}.` : ""}</div>
   </Shell>;
 }
 
@@ -4618,7 +4599,7 @@ function gkTiles(t, sport) {
   const g = t.goalie, out = [];
   if (sport === "MLB") { if (g.gaa != null) out.push([g.gaa.toFixed(2), "ERA"]); if (g.n != null) out.push([Math.round(g.n), "IP"]); }
   else if (sport === "NHL") { if (g.svPct != null) out.push([dec3(g.svPct), "SV%"]); if (g.gaa != null) out.push([g.gaa.toFixed(2), "GAA"]); if (g.n != null) out.push([Math.round(g.n), "GS"]); }
-  else if (sport === "Soccer") { if (g.gaa != null) out.push([g.gaa.toFixed(2), "GA/G"]); if (g.svPct != null) out.push([`${Math.round(g.svPct * 100)}%`, "SAVED"]); if (g.n != null) out.push([Math.round(g.n), "MP"]); }
+  else if (sport === "Soccer") { if (g.gaa != null) out.push([g.gaa.toFixed(2), "GA/G"]); if (g.svPct != null) out.push([`${Math.round(g.svPct * 100)}%`, "Saved"]); if (g.n != null) out.push([Math.round(g.n), "MP"]); }
   else if (g.svPct != null) out.push([`${(g.svPct * 100).toFixed(1)}%`, sport === "NFL" || sport === "CFB" ? "comp" : "FG%"]);
   if (t.has.rating) out.push([g.rating, "rtg"]);
   return out;
@@ -4636,17 +4617,17 @@ function MarketLines({ md, sim, sport, A, H, AWAY_C, HOME_C }) {
   const tot = m.total ?? num(pb.ou?.total, null), aS = m.awaySpread ?? num(pb.ats?.awaySpread, null), aML = m.awayML ?? num(pb.ml?.awayML, null), hML = m.homeML ?? num(pb.ml?.homeML, null);
   const fo = o => o == null ? "" : fmtOdds(o), sg = x => (x > 0 ? "+" : "") + x;
   const xT = sim.avgHome + sim.avgAway, mm = sim.avgHome - sim.avgAway;
-  if (tot == null && aS == null && aML == null && hML == null) return <div style={{ fontSize: 11, color: T.dim, textAlign: "center", marginTop: 14, paddingTop: 12, borderTop: `1px solid ${T.line}` }}>No lines posted for this game yet.</div>;
+  if (tot == null && aS == null && aML == null && hML == null) return <div style={{ fontSize: 12, color: T.dim, textAlign: "center", marginTop: 14, paddingTop: 12, borderTop: `1px solid ${T.line}` }}>No lines posted for this game yet.</div>;
   const homeFav = aML != null && hML != null ? hML < aML : aS != null ? aS > 0 : mm >= 0;
   const cell = (label, main, sub, col) => <div style={{ flex: "1 1 150px", padding: "10px 8px", border: `1px solid ${T.line}`, background: "rgba(143,0,255,0.06)", textAlign: "center" }}>
-    <div style={{ fontSize: 10, color: T.dim, letterSpacing: 1.5 }}>{label}</div>
-    <div style={{ fontFamily: F.d, fontSize: 16, fontWeight: 700, color: col, marginTop: 4 }}>{main}</div>
-    {sub && <div style={{ fontSize: 10, color: T.faint, marginTop: 3, lineHeight: 1.5 }}>{sub}</div>}
+    <div style={{ fontSize: 11, color: T.dim }}>{label}</div>
+    <div style={{ fontFamily: F.m, fontSize: 16, fontWeight:500, color: col, marginTop: 4 }}>{main}</div>
+    {sub && <div style={{ fontSize: 11, color: T.faint, marginTop: 3, lineHeight: 1.5 }}>{sub}</div>}
   </div>;
   return <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 14, paddingTop: 12, borderTop: `1px solid ${T.line}` }}>
-    {tot != null && cell("OVER / UNDER", `${tot}`, `o ${fo(m.overOdds) || "—"} · u ${fo(m.underOdds) || "—"} · model ${xT.toFixed(1)}`, T.ink)}
-    {aS != null && cell("SPREAD", `${A.abbr} ${sg(aS)} · ${H.abbr} ${sg(-aS)}`, `${fo(m.awaySpreadOdds) || "—"} / ${fo(m.homeSpreadOdds) || "—"} · model ${mm >= 0 ? H.abbr : A.abbr} by ${Math.abs(mm).toFixed(1)}`, T.ink)}
-    {(aML != null || hML != null) && cell("FAVORITE", `${homeFav ? H.abbr : A.abbr} ${fo(homeFav ? hML : aML)}`, `${homeFav ? A.abbr : H.abbr} ${fo(homeFav ? aML : hML)}${cfg.hasDraw && m.drawML != null ? ` · draw ${fo(m.drawML)}` : ""} · model ${(homeFav ? sim.homeWin : sim.awayWin).toFixed(1)}%`, homeFav ? HOME_C : AWAY_C)}
+    {tot != null && cell("Over / under", `${tot}`, `o ${fo(m.overOdds) || "—"} · u ${fo(m.underOdds) || "—"} · model ${xT.toFixed(1)}`, T.ink)}
+    {aS != null && cell("Spread", `${A.abbr} ${sg(aS)} · ${H.abbr} ${sg(-aS)}`, `${fo(m.awaySpreadOdds) || "—"} / ${fo(m.homeSpreadOdds) || "—"} · model ${mm >= 0 ? H.abbr : A.abbr} by ${Math.abs(mm).toFixed(1)}`, T.ink)}
+    {(aML != null || hML != null) && cell("Favorite", `${homeFav ? H.abbr : A.abbr} ${fo(homeFav ? hML : aML)}`, `${homeFav ? A.abbr : H.abbr} ${fo(homeFav ? aML : hML)}${cfg.hasDraw && m.drawML != null ? ` · draw ${fo(m.drawML)}` : ""} · model ${(homeFav ? sim.homeWin : sim.awayWin).toFixed(1)}%`, homeFav ? HOME_C : AWAY_C)}
   </div>;
 }
 // MATCHUPS & MISMATCHES: each side's offense against the other's defense, unit by unit, with league ranks; then how
@@ -4655,43 +4636,43 @@ function MatchupsPanel({R,sport,AWAY_C,HOME_C}){
   if(!R)return null;
   const col=s=>s==="away"?AWAY_C:s==="home"?HOME_C:T.dim,[OFF,DEF]=muSideWords(sport);
   const Cell=({c,color,al})=><div style={{minWidth:0,textAlign:al}}>
-    <div style={{fontFamily:F.d,fontSize:13,color,lineHeight:1.25}}>{c.val}</div>
-    <div style={{fontSize:10,color:T.dim,lineHeight:1.3}}>{c.label}</div>
-    {c.rankTxt&&<div style={{fontSize:10,color:T.faint}}>{c.rankTxt}</div>}
+    <div style={{fontFamily:F.m,fontSize:13,color,lineHeight:1.25}}>{c.val}</div>
+    <div style={{fontSize:11,color:T.dim,lineHeight:1.3}}>{c.label}</div>
+    {c.rankTxt&&<div style={{fontSize:11,color:T.faint}}>{c.rankTxt}</div>}
   </div>;
   const Row=({u})=>{const e=muEdgeTeam(R,u),ec=col(e);return <div style={{padding:"8px 0",borderTop:`1px solid ${T.line}`}}>
     <div style={{display:"flex",justifyContent:"space-between",gap:8,alignItems:"baseline",marginBottom:5}}>
-      <span style={{fontSize:11,color:T.ink,minWidth:0}}>{u.label}</span>
-      <span style={{fontSize:9,fontFamily:F.d,letterSpacing:1,whiteSpace:"nowrap",padding:"2px 6px",border:`1px solid ${e?ec+"99":T.line}`,color:e?ec:T.dim,background:e?`${ec}14`:"none"}}>{muTagTxt(R,u).toUpperCase()}</span>
+      <span style={{fontSize:12,color:T.ink,minWidth:0}}>{u.label}</span>
+      <span style={{fontSize:11,fontFamily:F.m,whiteSpace:"nowrap",padding:"2px 6px",border:`1px solid ${e?ec+"99":T.line}`,color:e?ec:T.dim,background:e?`${ec}14`:"none"}}>{muTagTxt(R,u)}</span>
     </div>
     <div style={{display:"grid",gridTemplateColumns:"minmax(0,1fr) auto minmax(0,1fr)",gap:8,alignItems:"start"}}>
-      <Cell c={u.o} color={col(u.att)} al="left"/><span style={{fontSize:10,color:T.faint,paddingTop:2}}>vs</span><Cell c={u.d} color={col(u.def)} al="right"/>
+      <Cell c={u.o} color={col(u.att)} al="left"/><span style={{fontSize:11,color:T.faint,paddingTop:2}}>vs</span><Cell c={u.d} color={col(u.def)} al="right"/>
     </div>
   </div>;};
   const Block=({att})=>{const def=att==="away"?"home":"away",us=R.units.filter(u=>u.att===att);if(!us.length)return null;return <div style={{minWidth:0}}>
-    <div style={{fontFamily:F.d,fontSize:11,letterSpacing:1.5,marginBottom:4}}><span style={{color:col(att)}}>{R.nm[att]} {OFF.toUpperCase()}</span><span style={{color:T.faint}}> vs </span><span style={{color:col(def)}}>{R.nm[def]} {DEF.toUpperCase()}</span></div>
+    <div style={{fontFamily:F.m,fontSize:12,marginBottom:4}}><span style={{color:col(att)}}>{R.nm[att]} {OFF}</span><span style={{color:T.faint}}> vs </span><span style={{color:col(def)}}>{R.nm[def]} {DEF.toUpperCase()}</span></div>
     {us.map((u,i)=><Row key={i} u={u}/>)}
   </div>;};
   const Ident=({side})=>{const I=R.identity[side];return <div style={{minWidth:0,padding:"9px 11px",border:`1px solid ${T.line}`,borderLeft:`3px solid ${col(side)}`,background:"rgba(14,4,26,.5)"}}>
-    <div style={{fontFamily:F.d,fontSize:12,color:col(side),marginBottom:4}}>{R.nm[side]} · HOW THEY PLAY</div>
-    {I.off.length>0&&<div style={{fontSize:12,color:T.ink,lineHeight:1.6}}><span style={{color:T.dim}}>{OFF}: </span>{I.off.join(" · ")}</div>}
-    {I.def.length>0&&<div style={{fontSize:12,color:T.ink,lineHeight:1.6,marginTop:3}}><span style={{color:T.dim}}>{DEF}: </span>{I.def.join(" · ")}</div>}
-    {!I.off.length&&!I.def.length&&<div style={{fontSize:12,color:T.dim}}>Near the middle of the league in most areas.</div>}
+    <div style={{fontFamily:F.m,fontSize:13,color:col(side),marginBottom:4}}>{R.nm[side]} · how they play</div>
+    {I.off.length>0&&<div style={{fontSize:13,color:T.ink,lineHeight:1.6}}><span style={{color:T.dim}}>{OFF}: </span>{I.off.join(" · ")}</div>}
+    {I.def.length>0&&<div style={{fontSize:13,color:T.ink,lineHeight:1.6,marginTop:3}}><span style={{color:T.dim}}>{DEF}: </span>{I.def.join(" · ")}</div>}
+    {!I.off.length&&!I.def.length&&<div style={{fontSize:13,color:T.dim}}>Near the middle of the league in most areas.</div>}
   </div>;};
-  return <Panel title="MATCHUPS & MISMATCHES" right={R.season?.name?`${R.season.name} · ${muN(R)} teams`:`${muN(R)} teams`}>
-    {R.top.length>0?<div style={{display:"grid",gap:6,marginBottom:12}}>{R.units.filter(u=>Math.abs(u.edge)>=0.18).sort((a,b)=>Math.abs(b.edge)-Math.abs(a.edge)).slice(0,4).map((u,i)=>{const e=muEdgeTeam(R,u);return <div key={i} style={{fontSize:12,color:T.ink,lineHeight:1.55,padding:"7px 10px",borderLeft:`3px solid ${col(e)}`,background:`${col(e)}10`}}>{R.top[i]}</div>;})}</div>
-      :<div style={{fontSize:12,color:T.dim,marginBottom:12}}>No unit on either side is far ahead of the one it faces: close across the board.</div>}
+  return <Panel title="Matchups & mismatches" right={R.season?.name?`${R.season.name} · ${muN(R)} teams`:`${muN(R)} teams`}>
+    {R.top.length>0?<div style={{display:"grid",gap:6,marginBottom:12}}>{R.units.filter(u=>Math.abs(u.edge)>=0.18).sort((a,b)=>Math.abs(b.edge)-Math.abs(a.edge)).slice(0,4).map((u,i)=>{const e=muEdgeTeam(R,u);return <div key={i} style={{fontSize:13,color:T.ink,lineHeight:1.55,padding:"7px 10px",borderLeft:`3px solid ${col(e)}`,background:`${col(e)}10`}}>{R.top[i]}</div>;})}</div>
+      :<div style={{fontSize:13,color:T.dim,marginBottom:12}}>No unit on either side is far ahead of the one it faces: close across the board.</div>}
     <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,280px),1fr))",gap:"6px 18px"}}><Block att="away"/><Block att="home"/></div>
     {R.duels.length>0&&<div style={{marginTop:12}}>{R.duels.map((d,i)=><StatBar key={i} label={`${d.label}${d.a.rankTxt?` · ${d.a.rankTxt.split(" of ")[0]} vs ${d.h.rankTxt.split(" of ")[0]}`:""}`} valA={d.a.v} valB={d.h.v} colorA={AWAY_C} colorB={HOME_C} fmtA={d.a.val} fmtB={d.h.val}/>)}</div>}
     <div style={{marginTop:6,paddingTop:10,borderTop:`1px solid ${T.line}`}}>
-      <div style={{fontFamily:F.d,fontSize:11,letterSpacing:1.5,color:T.chrome,marginBottom:8}}>STYLES & SCHEMES</div>
+      <div style={{fontFamily:F.m,fontSize:12,color:T.chrome,marginBottom:8}}>Styles & schemes</div>
       <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,260px),1fr))",gap:8}}><Ident side="away"/><Ident side="home"/></div>
       {R.schemes.length>0&&<div style={{marginTop:10}}>
-        <div style={{fontFamily:F.d,fontSize:11,letterSpacing:1.5,color:T.chrome,marginBottom:6}}>STYLE AGAINST SCHEME</div>
-        {R.schemes.map((x,i)=><div key={i} style={{fontSize:12,color:T.ink,lineHeight:1.55,padding:"6px 10px",marginBottom:5,borderLeft:`3px solid ${col(x.side)}`,background:"rgba(14,4,26,.5)"}}>{x.txt}</div>)}
+        <div style={{fontFamily:F.m,fontSize:12,color:T.chrome,marginBottom:6}}>Style against scheme</div>
+        {R.schemes.map((x,i)=><div key={i} style={{fontSize:13,color:T.ink,lineHeight:1.55,padding:"6px 10px",marginBottom:5,borderLeft:`3px solid ${col(x.side)}`,background:"rgba(14,4,26,.5)"}}>{x.txt}</div>)}
       </div>}
     </div>
-    <div style={{fontSize:10,color:T.faint,marginTop:10,lineHeight:1.5}}>Edge = how far apart the two units rank in the league.{R.box&&(sport!=="NFL"&&sport!=="CFB"&&sport!=="NHL"&&sport!=="MLB")?` "Allowed" numbers come from every box score on file since ${new Date(R.box.since+"T12:00Z").toLocaleDateString("en-US",{month:"short",day:"numeric"})} (${R.nm.away} ${R.nA.away} games, ${R.nm.home} ${R.nA.home}).`:""} Display only: the engine's prices are unchanged.</div>
+    <div style={{fontSize:11,color:T.faint,marginTop:10,lineHeight:1.5}}>Edge = how far apart the two units rank in the league.{R.box&&(sport!=="NFL"&&sport!=="CFB"&&sport!=="NHL"&&sport!=="MLB")?` "Allowed" numbers come from every box score on file since ${new Date(R.box.since+"T12:00Z").toLocaleDateString("en-US",{month:"short",day:"numeric"})} (${R.nm.away} ${R.nA.away} games, ${R.nm.home} ${R.nA.home}).`:""} Display only: the engine's prices are unchanged.</div>
   </Panel>;
 }
 // ROSTERS: each team's units (offense / defense / special teams, starters and rotation; lines and pairs; lineup,
@@ -4700,19 +4681,19 @@ function RosterUnit({u,col,live}){
   const starters=u.players.filter(p=>p.role!=="rotation").length,rot=u.players.length-starters;
   return <div style={{marginTop:12}}>
     <div style={{display:"flex",justifyContent:"space-between",alignItems:"baseline",gap:8,paddingBottom:4,borderBottom:`1px solid ${col}55`}}>
-      <span style={{fontFamily:F.d,fontSize:10,letterSpacing:1.5,color:col}}>{u.label}<span style={{color:T.faint,letterSpacing:0}}> · {starters&&rot?`${starters} + ${rot} rotation`:u.players.length}</span></span>
-      <span style={{fontFamily:F.d,fontSize:15,fontWeight:700,color:col,textShadow:`0 0 8px ${col}66`}}>{u.rating!=null?u.rating.toFixed(1):"—"}</span>
+      <span style={{fontFamily:F.m,fontSize:11,color:col}}>{u.label}<span style={{color:T.faint}}> · {starters&&rot?`${starters} + ${rot} rotation`:u.players.length}</span></span>
+      <span style={{fontFamily:F.m,fontSize:15,fontWeight:500,color:col}}>{u.rating!=null?u.rating.toFixed(1):"—"}</span>
     </div>
     {u.players.map((p,j)=>{const ln=live?.get(String(p.id));return <div key={p.id+"-"+j} style={{display:"grid",gridTemplateColumns:"44px minmax(0,1fr) auto",gap:8,alignItems:"center",padding:"5px 0",borderBottom:`1px solid ${T.line}`,opacity:p.role==="rotation"?.78:1}}>
-      <span style={{fontSize:10,color:T.dim,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{p.pos}</span>
+      <span style={{fontSize:11,color:T.dim,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{p.pos}</span>
       <div style={{minWidth:0}}>
-        <div style={{fontSize:12.5,color:T.ink,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{p.name}{p.role==="rotation"&&<span style={{fontSize:9,color:T.faint,marginLeft:6,letterSpacing:1}}>ROT</span>}</div>
-        {(ln||p.why||p.note)&&<div style={{fontSize:10,color:ln?NEON.green:T.faint,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{ln?`tonight: ${ln}`:[p.note,p.why].filter(Boolean).join(" · ")}</div>}
+        <div style={{fontSize:13,color:T.ink,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{p.name}{p.role==="rotation"&&<span style={{fontSize:11,color:T.faint,marginLeft:6}}>Rot</span>}</div>
+        {(ln||p.why||p.note)&&<div style={{fontSize:11,color:ln?NEON.green:T.faint,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{ln?`tonight: ${ln}`:[p.note,p.why].filter(Boolean).join(" · ")}</div>}
       </div>
-      <span style={{fontFamily:F.d,fontSize:13,fontWeight:700,color:p.rating!=null?col:T.faint,minWidth:24,textAlign:"right"}}>{p.rating??"—"}</span>
+      <span style={{fontFamily:F.m,fontSize:13,fontWeight:500,color:p.rating!=null?col:T.faint,minWidth:24,textAlign:"right"}}>{p.rating??"—"}</span>
     </div>;})}
-    {u.grade&&<div style={{fontSize:10,color:T.dim,marginTop:5,lineHeight:1.5}}><span style={{color:col}}>{u.grade.label} {u.grade.rating.toFixed(1)}</span> · graded from the team: {u.grade.why}</div>}
-    {u.note&&<div style={{fontSize:10,color:T.faint,marginTop:4}}>{u.note}</div>}
+    {u.grade&&<div style={{fontSize:11,color:T.dim,marginTop:5,lineHeight:1.5}}><span style={{color:col}}>{u.grade.label} {u.grade.rating.toFixed(1)}</span> · graded from the team: {u.grade.why}</div>}
+    {u.note&&<div style={{fontSize:11,color:T.faint,marginTop:4}}>{u.note}</div>}
   </div>;
 }
 function RosterTab({md,sport,AWAY_C,HOME_C,info,cfg,fallback}){
@@ -4723,30 +4704,30 @@ function RosterTab({md,sport,AWAY_C,HOME_C,info,cfg,fallback}){
   const src=r=>!r?"":r.source==="depth"?"ESPN depth chart":`last game's ${ROSTER_FAM[sport]==="soccer"?"squad":"box score"}${r.from?.date?` (${new Date(r.from.date).toLocaleDateString("en-US",{timeZone:"America/New_York",month:"short",day:"numeric"})}${r.from.name?`, ${r.from.name}`:""})`:""}`;
   const proj=sides.map(([,t])=>t.lineupInfo?.teamRating>0?`${t.abbr} ${t.lineupInfo.teamRating.toFixed(1)}${t.lineupInfo.edge!=null?` (${t.lineupInfo.edge>=1?"+":""}${((t.lineupInfo.edge-1)*100).toFixed(1)}%)`:""}`:"").filter(Boolean);
   return <div>
-    {A?.power!=null&&H?.power!=null&&<Panel title="ROSTER POWER" right="every unit, season ratings">
+    {A?.power!=null&&H?.power!=null&&<Panel title="Roster power" right="every unit, season ratings">
       <div style={{display:"grid",gridTemplateColumns:"minmax(0,1fr) auto minmax(0,1fr)",alignItems:"center",gap:10,marginBottom:12}}>
-        <div><div style={{fontFamily:F.d,fontSize:28,fontWeight:700,color:AWAY_C,textShadow:`0 0 12px ${AWAY_C}77`}}>{A.power.toFixed(1)}</div><div style={{fontSize:10,color:T.dim}}>{md.away.abbr} roster</div></div>
-        <div style={{fontSize:11,color:T.dim,textAlign:"center"}}>{Math.abs(A.power-H.power)<0.5?"even":`${A.power>H.power?md.away.abbr:md.home.abbr} +${Math.abs(A.power-H.power).toFixed(1)}`}</div>
-        <div style={{textAlign:"right"}}><div style={{fontFamily:F.d,fontSize:28,fontWeight:700,color:HOME_C,textShadow:`0 0 12px ${HOME_C}77`}}>{H.power.toFixed(1)}</div><div style={{fontSize:10,color:T.dim}}>{md.home.abbr} roster</div></div>
+        <div><div style={{fontFamily:F.m,fontSize:28,fontWeight:500,color:AWAY_C}}>{A.power.toFixed(1)}</div><div style={{fontSize:11,color:T.dim}}>{md.away.abbr} roster</div></div>
+        <div style={{fontSize:12,color:T.dim,textAlign:"center"}}>{Math.abs(A.power-H.power)<0.5?"even":`${A.power>H.power?md.away.abbr:md.home.abbr} +${Math.abs(A.power-H.power).toFixed(1)}`}</div>
+        <div style={{textAlign:"right"}}><div style={{fontFamily:F.m,fontSize:28,fontWeight:500,color:HOME_C}}>{H.power.toFixed(1)}</div><div style={{fontSize:11,color:T.dim}}>{md.home.abbr} roster</div></div>
       </div>
       {units.map(u=>{const v=H.units.find(x=>x.key===u.key);return <StatBar key={u.key} label={u.label.toLowerCase()} valA={u.rating} valB={v.rating} colorA={AWAY_C} colorB={HOME_C} fmtA={u.rating.toFixed(1)} fmtB={v.rating.toFixed(1)}/>;})}
-      <div style={{fontSize:10,color:T.faint,lineHeight:1.5}}>Starters count fully, rotation players half. Display only: the projection still uses tonight's lineup rating{proj.length?` (${proj.join(", ")})`:""}, unchanged.</div>
+      <div style={{fontSize:11,color:T.faint,lineHeight:1.5}}>Starters count fully, rotation players half. Display only: the projection still uses tonight's lineup rating{proj.length?` (${proj.join(", ")})`:""}, unchanged.</div>
     </Panel>}
     <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,300px),1fr))",gap:"0 12px"}}>
       {sides.map(([side,team,col])=>{const r=R[side],live=team.lineupInfo?.live?new Map(team.lineupInfo.players.filter(p=>p.line).map(p=>[String(p.id),p.line])):null;
-        return <Panel key={side} color={col} title={`${team.abbr} · ROSTER`} right={team.coach}>
+        return <Panel key={side} color={col} title={`${team.abbr} · roster`} right={team.coach}>
           <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-end",gap:10,flexWrap:"wrap"}}>
-            <div><div style={{fontSize:10,color:T.dim,letterSpacing:1.5}}>POWER</div><div style={{fontFamily:F.d,fontSize:24,fontWeight:700,color:col,textShadow:`0 0 10px ${col}77`}}>{r?.power!=null?r.power.toFixed(1):r===undefined?"…":"—"}</div></div>
-            <div style={{display:"flex",gap:14}}>{[[cfg.gLabel,team.gpg],[cfg.dLabel||"allowed",team.gaa]].filter(([,v])=>Number.isFinite(v)).map(([l,v])=><div key={l} style={{textAlign:"right"}}><div style={{fontSize:10,color:T.dim}}>{l}</div><div style={{fontFamily:F.d,fontSize:15,fontWeight:700,color:col}}>{v.toFixed(1)}</div></div>)}</div>
+            <div><div style={{fontSize:11,color:T.dim}}>Power</div><div style={{fontFamily:F.m,fontSize:24,fontWeight:500,color:col}}>{r?.power!=null?r.power.toFixed(1):r===undefined?"…":"—"}</div></div>
+            <div style={{display:"flex",gap:14}}>{[[cfg.gLabel,team.gpg],[cfg.dLabel||"allowed",team.gaa]].filter(([,v])=>Number.isFinite(v)).map(([l,v])=><div key={l} style={{textAlign:"right"}}><div style={{fontSize:11,color:T.dim}}>{l}</div><div style={{fontFamily:F.m,fontSize:15,fontWeight:500,color:col}}>{v.toFixed(1)}</div></div>)}</div>
           </div>
-          {r===undefined&&<div style={{fontSize:12,color:T.dim,padding:"14px 0"}}>Loading the depth chart and rating every player…</div>}
+          {r===undefined&&<div style={{fontSize:13,color:T.dim,padding:"14px 0"}}>Loading the depth chart and rating every player…</div>}
           {r&&r.units.map(u=><RosterUnit key={u.key} u={u} col={col} live={live}/>)}
-          {r?.out?.length>0&&<div style={{fontSize:11,color:"#FF8095",marginTop:10,lineHeight:1.5}}>Out: {r.out.map(o=>`${o.name} (${o.pos}, ${o.status})`).join(" · ")}</div>}
-          {r&&<div style={{fontSize:10,color:T.faint,marginTop:8}}>From the {src(r)}; {r.source==="depth"?"anyone listed Out, IR or Doubtful is skipped for the next man up":"switches to tonight's lineup when it's posted"}.</div>}
+          {r?.out?.length>0&&<div style={{fontSize:12,color:"#FF8095",marginTop:10,lineHeight:1.5}}>Out: {r.out.map(o=>`${o.name} (${o.pos}, ${o.status})`).join(" · ")}</div>}
+          {r&&<div style={{fontSize:11,color:T.faint,marginTop:8}}>From the {src(r)}; {r.source==="depth"?"anyone listed Out, IR or Doubtful is skipped for the next man up":"switches to tonight's lineup when it's posted"}.</div>}
           {r===null&&fallback(team,col)}
         </Panel>;})}
     </div>
-    {info.injuryNote&&<Panel title="INJURIES AND NEWS"><div style={{fontSize:12,color:T.dim,lineHeight:1.7}}>{info.injuryNote}</div></Panel>}
+    {info.injuryNote&&<Panel title="Injuries and news"><div style={{fontSize:13,color:T.dim,lineHeight:1.7}}>{info.injuryNote}</div></Panel>}
   </div>;
 }
 // The rundown, color-coded: a section about one team (how the algo rates it) wears that team's color; in the other
@@ -4765,7 +4746,7 @@ function RdText({text,A,H,AC,HC}){
   const toks=[...rdTokens(A).map(k=>[k,AC]),...rdTokens(H).map(k=>[k,HC])].sort((x,y)=>y[0].length-x[0].length);
   if(!toks.length)return text;
   const re=new RegExp(`(?<![A-Za-z])(${toks.map(([k])=>rdEsc(k)).join("|")})(?![A-Za-z])`,"g"),out=[];let last=0,m,i=0;
-  while((m=re.exec(text))){if(m.index>last)out.push(text.slice(last,m.index));const c=toks.find(([k])=>k===m[0])[1];out.push(<b key={i++} style={{color:c,fontWeight:700}}>{m[0]}</b>);last=m.index+m[0].length;}
+  while((m=re.exec(text))){if(m.index>last)out.push(text.slice(last,m.index));const c=toks.find(([k])=>k===m[0])[1];out.push(<b key={i++} style={{color:c,fontWeight:500}}>{m[0]}</b>);last=m.index+m[0].length;}
   if(last<text.length)out.push(text.slice(last));
   return out;
 }
@@ -4773,7 +4754,7 @@ function RundownSection({sc,A,H,AC,HC}){
   const side=sc.title.includes(A.name)?"away":sc.title.includes(H.name)?"home":null,col=side==="away"?AC:side==="home"?HC:T.chrome;
   const paras=String(sc.body||"").split(/\n\n+/).filter(Boolean);
   return <div style={{marginBottom:14,padding:"10px 12px",border:`1px solid ${side?col+"55":T.line}`,borderLeft:`3px solid ${col}`,background:side?`${col}12`:"rgba(14,4,26,.45)"}}>
-    <div style={{fontFamily:F.d,fontSize:11,letterSpacing:1.5,color:col,marginBottom:6,textShadow:side?`0 0 10px ${col}55`:"none"}}>{sc.title}</div>
+    <div style={{fontFamily:F.m,fontSize:12,color:col,marginBottom:6}}>{sc.title}</div>
     {paras.map((p,i)=>{const ps=side?null:rdSide(p,A,H),pc=ps==="away"?AC:ps==="home"?HC:null;
       return <div key={i} style={{fontSize:13,color:T.ink,opacity:.9,lineHeight:1.75,marginTop:i?9:0,...(pc?{paddingLeft:9,borderLeft:`2px solid ${pc}`}:{})}}><RdText text={p} A={A} H={H} AC={AC} HC={HC}/></div>;})}
   </div>;
@@ -4785,42 +4766,42 @@ function BooksPanel({md,AWAY_C,HOME_C}){
   const A=md.away.abbr,H=md.home.abbr,fa=v=>v==null?"—":v>0?`+${v}`:String(v),fl=v=>v==null?"":v>0?`+${v}`:String(v);
   const rows=Object.entries(B.list).sort((x,y)=>String(x[1].title).localeCompare(String(y[1].title)));
   const best=B.best||{},isBest=(k,v)=>best[k]&&best[k].price===v;
-  const cell=(v,k,col)=><span style={{fontFamily:F.m,fontSize:12,color:isBest(k,v)?NEON.green:col||T.ink,fontWeight:isBest(k,v)?700:400}}>{fa(v)}</span>;
+  const cell=(v,k,col)=><span style={{fontFamily:F.m,fontSize:13,color:isBest(k,v)?NEON.green:col||T.ink,fontWeight:isBest(k,v)?700:400}}>{fa(v)}</span>;
   const c0=B.cons||{},c={...c0,awaySpread:best.line??c0.awaySpread,total:best.total??c0.total},fr=B.fair||{},pc1=x=>`${(x*100).toFixed(1)}%`;
   const SHARPK=new Set(B.sharp||[]);
-  return <Panel title="EVERY SPORTSBOOK" right={`${B.n} books${B.at?` · ${new Date(B.at).toLocaleTimeString("en-US",{timeZone:"America/New_York",hour:"numeric",minute:"2-digit"})} ET`:""}`}>
+  return <Panel title="Every sportsbook" right={`${B.n} books${B.at?` · ${new Date(B.at).toLocaleTimeString("en-US",{timeZone:"America/New_York",hour:"numeric",minute:"2-digit"})} ET`:""}`}>
     <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,150px),1fr))",gap:8,marginBottom:12}}>
       {[["Moneyline",`${A} ${fa(c0.awayML)} · ${H} ${fa(c0.homeML)}${c0.drawML!=null?` · draw ${fa(c0.drawML)}`:""}`,best.awayML&&`best ${A} ${fa(best.awayML.price)} ${best.awayML.book} · ${H} ${fa(best.homeML?.price)} ${best.homeML?.book||""}`],
         ["Spread",c0.awaySpread!=null?`${A} ${fl(c0.awaySpread)} (${fa(c0.awaySpreadOdds)})`:"—",best.awaySpread&&`best ${A} ${fa(best.awaySpread.price)} ${best.awaySpread.book} · ${H} ${fa(best.homeSpread?.price)} ${best.homeSpread?.book||""}`],
         ["Total",c0.total!=null?`${c0.total} (o ${fa(c0.overOdds)} / u ${fa(c0.underOdds)})`:"—",best.over&&`best over ${fa(best.over.price)} ${best.over.book} · under ${fa(best.under?.price)} ${best.under?.book||""}`]].map(([l,v,b])=>
         <div key={l} style={{padding:"8px 10px",border:`1px solid ${T.line}`,background:"rgba(14,4,26,.5)",minWidth:0}}>
-          <div style={{fontSize:10,color:T.dim,letterSpacing:1.5}}>{l.toUpperCase()} · CONSENSUS</div>
+          <div style={{fontSize:11,color:T.dim}}>{l} · consensus</div>
           <div style={{fontFamily:F.m,fontSize:13,color:T.ink,marginTop:2}}>{v}</div>
-          {b&&<div style={{fontSize:10,color:NEON.green,marginTop:3,lineHeight:1.4}}>{b}</div>}
+          {b&&<div style={{fontSize:11,color:NEON.green,marginTop:3,lineHeight:1.4}}>{b}</div>}
         </div>)}
     </div>
-    {fr.ml&&<div style={{fontSize:12,color:T.ink,marginBottom:10,lineHeight:1.6}}><span style={{color:T.dim}}>FAIR (margin out, sharp books weighted most): </span>
+    {fr.ml&&<div style={{fontSize:13,color:T.ink,marginBottom:10,lineHeight:1.6}}><span style={{color:T.dim}}>Fair (margin out, sharp books weighted most): </span>
       {A} {pc1(fr.ml.away)} · {H} {pc1(fr.ml.home)}{fr.ml.draw!=null?` · draw ${pc1(fr.ml.draw)}`:""}{fr.sp?` · line ${A} ${fl(fr.sp.line)}`:""}{fr.tot?` · total ${fr.tot.line}`:""} <span style={{color:T.faint}}>({fr.ml.src})</span></div>}
-    {B.skipped?.length>0&&<div style={{fontSize:11,color:T.dim,marginBottom:10,lineHeight:1.6,padding:"7px 9px",borderLeft:`3px solid ${NEON.gold}`,background:"rgba(14,4,26,.5)"}}>
-      <b style={{fontFamily:F.d,fontSize:9.5,letterSpacing:1.5,color:NEON.gold}}>PASSED OVER</b> <span>prices the engine doesn't trust, so the best price is the next book's:</span>
+    {B.skipped?.length>0&&<div style={{fontSize:12,color:T.dim,marginBottom:10,lineHeight:1.6,padding:"7px 9px",borderLeft:`3px solid ${NEON.gold}`,background:"rgba(14,4,26,.5)"}}>
+      <b style={{fontFamily:F.m,fontSize:11,color:NEON.gold}}>Passed over</b> <span>prices the engine doesn't trust, so the best price is the next book's:</span>
       {B.skipped.slice(0,8).map((x,i)=><div key={i} style={{overflowWrap:"anywhere"}}>{x.book} {x.market==="ml"?`${x.side==="away"?A:x.side==="home"?H:"draw"} ML`:x.market==="sp"?`${x.side==="away"?A:H} spread`:x.side} {fa(x.price)}: {x.why}</div>)}
     </div>}
-    {B.stale&&<div style={{fontSize:11,color:NEON.gold,marginBottom:10}}>These prices are more than 45 minutes old, so the engine isn't using them (it keeps ESPN's line). They refresh as often as the Odds API plan allows.</div>}
+    {B.stale&&<div style={{fontSize:12,color:NEON.gold,marginBottom:10}}>These prices are more than 45 minutes old, so the engine isn't using them (it keeps ESPN's line). They refresh as often as the Odds API plan allows.</div>}
     <div style={{overflowX:"auto"}}>
       <table style={{width:"100%",borderCollapse:"collapse",minWidth:460}}>
-        <thead><tr style={{fontSize:10,color:T.dim,textAlign:"left"}}>
-          <th style={{padding:"4px 6px",fontWeight:400}}>BOOK</th><th style={{padding:"4px 6px",fontWeight:400,color:AWAY_C}}>{A} ML</th><th style={{padding:"4px 6px",fontWeight:400,color:HOME_C}}>{H} ML</th>
-          <th style={{padding:"4px 6px",fontWeight:400}}>SPREAD ({A})</th><th style={{padding:"4px 6px",fontWeight:400}}>TOTAL</th></tr></thead>
+        <thead><tr style={{fontSize:11,color:T.dim,textAlign:"left"}}>
+          <th style={{padding:"4px 6px",fontWeight:400}}>Book</th><th style={{padding:"4px 6px",fontWeight:400,color:AWAY_C}}>{A} ML</th><th style={{padding:"4px 6px",fontWeight:400,color:HOME_C}}>{H} ML</th>
+          <th style={{padding:"4px 6px",fontWeight:400}}>Spread ({A})</th><th style={{padding:"4px 6px",fontWeight:400}}>Total</th></tr></thead>
         <tbody>{rows.map(([k,b])=><tr key={k} style={{borderTop:`1px solid ${T.line}`}}>
-          <td style={{padding:"6px",fontSize:12,color:T.ink,whiteSpace:"nowrap"}}>{b.title}{SHARPK.has(k)&&<span style={{fontSize:9,color:NEON.teal,marginLeft:6,letterSpacing:1}}>SHARP</span>}</td>
+          <td style={{padding:"6px",fontSize:13,color:T.ink,whiteSpace:"nowrap"}}>{b.title}{SHARPK.has(k)&&<span style={{fontSize:11,color:NEON.teal,marginLeft:6}}>Sharp</span>}</td>
           <td style={{padding:"6px"}}>{cell(b.ml?.away,"awayML",AWAY_C)}</td>
           <td style={{padding:"6px"}}>{cell(b.ml?.home,"homeML",HOME_C)}</td>
-          <td style={{padding:"6px",whiteSpace:"nowrap"}}>{b.sp?<><span style={{fontFamily:F.m,fontSize:12,color:T.ink}}>{fl(b.sp.away[0])} </span>{b.sp.away[0]===c.awaySpread?cell(b.sp.away[1],"awaySpread"):<span style={{fontFamily:F.m,fontSize:12,color:T.dim}}>{fa(b.sp.away[1])}</span>}</>:"—"}</td>
-          <td style={{padding:"6px",whiteSpace:"nowrap"}}>{b.tot?<span style={{fontFamily:F.m,fontSize:12,color:T.ink}}>{b.tot.line} <span style={{color:b.tot.line===c.total&&isBest("over",b.tot.over)?NEON.green:T.dim}}>o{fa(b.tot.over)}</span> <span style={{color:b.tot.line===c.total&&isBest("under",b.tot.under)?NEON.green:T.dim}}>u{fa(b.tot.under)}</span></span>:"—"}</td>
+          <td style={{padding:"6px",whiteSpace:"nowrap"}}>{b.sp?<><span style={{fontFamily:F.m,fontSize:13,color:T.ink}}>{fl(b.sp.away[0])} </span>{b.sp.away[0]===c.awaySpread?cell(b.sp.away[1],"awaySpread"):<span style={{fontFamily:F.m,fontSize:13,color:T.dim}}>{fa(b.sp.away[1])}</span>}</>:"—"}</td>
+          <td style={{padding:"6px",whiteSpace:"nowrap"}}>{b.tot?<span style={{fontFamily:F.m,fontSize:13,color:T.ink}}>{b.tot.line} <span style={{color:b.tot.line===c.total&&isBest("over",b.tot.over)?NEON.green:T.dim}}>o{fa(b.tot.over)}</span> <span style={{color:b.tot.line===c.total&&isBest("under",b.tot.under)?NEON.green:T.dim}}>u{fa(b.tot.under)}</span></span>:"—"}</td>
         </tr>)}</tbody>
       </table>
     </div>
-    <div style={{fontSize:10,color:T.faint,marginTop:8,lineHeight:1.5}}>Green = the best price on that side (among books updated in the last 45 minutes). The engine's fair chance comes from the books (sharp books weighted most) and every pick is priced at the best book. Kalshi's prices are shown so you can bet and tail there; they never decide a pick.</div>
+    <div style={{fontSize:11,color:T.faint,marginTop:8,lineHeight:1.5}}>Green = the best price on that side (among books updated in the last 45 minutes). The engine's fair chance comes from the books (sharp books weighted most) and every pick is priced at the best book. Kalshi's prices are shown so you can bet and tail there; they never decide a pick.</div>
   </Panel>;
 }
 function SimScreen({matchData,simResult,sport,isNeutral,onReset,onBack,lineupNote}){
@@ -4846,72 +4827,72 @@ function SimScreen({matchData,simResult,sport,isNeutral,onReset,onBack,lineupNot
   const confC={HIGH:"#FFFFFF",MODERATE:T.chrome,LEAN:T.dim}[sim.confidence];
   const favC=sim.homeWin>sim.awayWin?HOME_C:AWAY_C;
   const pct=n=>`${n>0?"+":""}${((n-1)*100).toFixed(1)}%`;
-  const chip=(l,v,c=T.ink)=><div key={l} style={{fontSize:11,border:`1px solid ${T.line}`,padding:"4px 9px",color:c}}><span style={{color:T.dim}}>{l} </span>{v}</div>;
+  const chip=(l,v,c=T.ink)=><div key={l} style={{fontSize:12,border:`1px solid ${T.line}`,padding:"4px 9px",color:c}}><span style={{color:T.dim}}>{l} </span>{v}</div>;
   const Team=({t,c,al,banner})=><div style={{textAlign:al}}>
-    <div style={{fontFamily:F.d,fontWeight:900,fontSize:"clamp(30px,8vw,46px)",color:c,textShadow:`0 0 18px ${c}99`,lineHeight:1}}>{t.abbr}</div>
-    <div style={{fontSize:11,color:T.dim,marginTop:5}}>{t.name}</div>
+    <div style={{fontFamily:F.m,fontWeight:500,fontSize:"clamp(30px,8vw,46px)",color:c,lineHeight:1}}>{t.abbr}</div>
+    <div style={{fontSize:12,color:T.dim,marginTop:5}}>{t.name}</div>
     <div style={{fontSize:13,color:c,marginTop:2}}>{t.record}</div>
-    <div style={{fontSize:10,color:T.faint,marginTop:3}}>{t.goalie.role} {t.goalie.name}{starterStat(t,sport)?` · ${starterStat(t,sport)}`:""}</div>
-    {banner&&<div style={{fontSize:11,color:c,marginTop:3}}>{banner}</div>}
+    <div style={{fontSize:11,color:T.faint,marginTop:3}}>{t.goalie.role} {t.goalie.name}{starterStat(t,sport)?` · ${starterStat(t,sport)}`:""}</div>
+    {banner&&<div style={{fontSize:12,color:c,marginTop:3}}>{banner}</div>}
   </div>;
   const TABS=["overview","betting","rundown","factors","rosters","scorelines"];
-  const noteEl=lineupNote?<div style={{marginTop:10,padding:"8px 12px",border:`1px solid ${NEON.green}66`,background:"rgba(43,255,136,.08)",fontSize:12,color:NEON.green}}>{lineupNote}</div>:null;
+  const noteEl=lineupNote?<div style={{marginTop:10,padding:"8px 12px",border:`1px solid ${NEON.green}66`,background:"rgba(43,255,136,.08)",fontSize:13,color:NEON.green}}>{lineupNote}</div>:null;
 
   return <Shell status="simulation complete">
     {/* HEADER */}
     <Panel color={favC} style={{marginTop:16}}>
-      <div style={{textAlign:"center",fontSize:11,color:T.dim,marginBottom:12}}>{[info.league,info.game,info.venue,info.time].filter(Boolean).join(" · ")}</div>
-      {matchData.live&&<div style={{textAlign:"center",fontSize:12,color:NEON.red,marginTop:-6,marginBottom:12,fontFamily:F.d,letterSpacing:1}}>● LIVE · {matchData.live.label} · {matchData.away.abbr} {matchData.live.as} – {matchData.home.abbr} {matchData.live.hs} · simulating the {Math.round(matchData.live.rem*100)}% that's left</div>}
-      {info.seriesContext&&<div style={{textAlign:"center",fontSize:11,color:T.chrome,marginBottom:10}}>{info.seriesContext}</div>}
+      <div style={{textAlign:"center",fontSize:12,color:T.dim,marginBottom:12}}>{[info.league,info.game,info.venue,info.time].filter(Boolean).join(" · ")}</div>
+      {matchData.live&&<div style={{textAlign:"center",fontSize:13,color:NEON.red,marginTop:-6,marginBottom:12,fontFamily:F.m}}>Live · {matchData.live.label} · {matchData.away.abbr} {matchData.live.as} – {matchData.home.abbr} {matchData.live.hs} · simulating the {Math.round(matchData.live.rem*100)}% that's left</div>}
+      {info.seriesContext&&<div style={{textAlign:"center",fontSize:12,color:T.chrome,marginBottom:10}}>{info.seriesContext}</div>}
       <div style={{display:"grid",gridTemplateColumns:"1fr auto 1fr",alignItems:"center",gap:12}}>
         <Team t={away} c={AWAY_C} al="right" banner={info.bannerAway}/>
         <div style={{position:"relative",width:64,height:64}}>
           <svg width="64" height="64" viewBox="0 0 64 64"><circle cx="32" cy="32" r="28" fill="none" stroke={T.line} strokeWidth="2"/><circle cx="32" cy="32" r="28" fill="none" stroke={T.chrome} strokeWidth="2" strokeDasharray="30 146" style={{transformOrigin:"32px 32px",animation:"spin 6s linear infinite"}}/><circle cx="32" cy="32" r="20" fill="none" stroke={T.chrome} strokeOpacity=".4" strokeDasharray="3 5"/></svg>
-          <div style={{position:"absolute",inset:0,display:"flex",alignItems:"center",justifyContent:"center",fontFamily:F.d,fontSize:15,color:T.chrome}}>{isNeutral?"N":"@"}</div>
+          <div style={{position:"absolute",inset:0,display:"flex",alignItems:"center",justifyContent:"center",fontFamily:F.m,fontSize:15,color:T.chrome}}>{isNeutral?"N":"@"}</div>
         </div>
         <Team t={home} c={HOME_C} al="left" banner={info.bannerHome}/>
       </div>
       <div style={{display:"flex",height:6,marginTop:16,WebkitMaskImage:SEG,maskImage:SEG}}>
-        <div style={{width:`${sim.awayWin}%`,background:AWAY_C,boxShadow:`0 0 10px ${AWAY_C}`,transition:"width 1.4s"}}/>{cfg.hasDraw&&<div style={{width:`${sim.drawPct}%`,background:T.dim,transition:"width 1.4s"}}/>}<div style={{flex:1,background:HOME_C,boxShadow:`0 0 10px ${HOME_C}`}}/>
+        <div style={{width:`${sim.awayWin}%`,background:AWAY_C,transition:"width 1.4s"}}/>{cfg.hasDraw&&<div style={{width:`${sim.drawPct}%`,background:T.dim,transition:"width 1.4s"}}/>}<div style={{flex:1,background:HOME_C}}/>
       </div>
       <div style={{display:"flex",gap:8,justifyContent:"center",flexWrap:"wrap",marginTop:14}}>
         {chip("confidence",sim.confidence,confC)}{chip("xTotal",`${(sim.avgHome+sim.avgAway).toFixed(1)} ${cfg.unit}`)}{chip("factors",`${sim.factors.display.length}`)}
-        {onBack&&<button onClick={onBack} style={{fontSize:11,color:"#2BFF88",border:"1px solid #2BFF8899",padding:"4px 10px",background:"none",cursor:"pointer"}}>◂ back to slate</button>}
-        <button onClick={onReset} style={{fontSize:11,color:T.chrome,border:`1px solid ${T.chrome}66`,padding:"4px 10px",background:"none",cursor:"pointer"}}>new matchup</button>
+        {onBack&&<button onClick={onBack} style={{fontSize:12,color:"#2BFF88",border:"1px solid #2BFF8899",padding:"4px 10px",background:"none",cursor:"pointer"}}>◂ back to slate</button>}
+        <button onClick={onReset} style={{fontSize:12,color:T.chrome,border:`1px solid ${T.chrome}66`,padding:"4px 10px",background:"none",cursor:"pointer"}}>new matchup</button>
       </div>
     </Panel>
 
     {/* TABS */}
     <nav className="bb-tabs" style={{display:"grid",marginTop:14,border:`1px solid ${T.line}`,background:T.panel}}>
-      {TABS.map(t=><button key={t} onClick={()=>setActiveTab(t)} style={{minWidth:0,padding:"12px 6px",border:"none",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis",borderBottom:`2px solid ${activeTab===t?T.chrome:"transparent"}`,background:activeTab===t?"rgba(143,0,255,0.18)":"none",color:activeTab===t?"#fff":T.dim,fontFamily:F.d,fontSize:11,letterSpacing:1,cursor:"pointer"}}>{t}</button>)}
+      {TABS.map(t=><button key={t} onClick={()=>setActiveTab(t)} style={{minWidth:0,padding:"12px 6px",border:"none",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis",borderBottom:`2px solid ${activeTab===t?T.chrome:"transparent"}`,background:activeTab===t?"rgba(143,0,255,0.18)":"none",color:activeTab===t?"#fff":T.dim,fontFamily:F.m,fontSize:12,cursor:"pointer"}}>{t}</button>)}
     </nav>
 
     {/* OVERVIEW */}
     {noteEl}
     {activeTab==="overview"&&<div>
-      <Panel title="MATCHUP CONTEXT">
+      <Panel title="Matchup context">
         <div style={{fontSize:13,color:T.dim,lineHeight:1.8}}>
           <div><b style={{color:HOME_C}}>{home.abbr}</b> {info.homeContext}</div>
           <div style={{marginTop:6}}><b style={{color:AWAY_C}}>{away.abbr}</b> {info.awayContext}</div>
         </div>
       </Panel>
       <MatchupsPanel R={mu} sport={sport} AWAY_C={AWAY_C} HOME_C={HOME_C}/>
-      <Panel title="WIN PROBABILITY" right="10,000 simulations">
+      <Panel title="Win probability" right="10,000 simulations">
         <div style={{display:"grid",gridTemplateColumns:"repeat(3,minmax(0,1fr))",gap:6,alignItems:"center"}}>
           <Ring pct={sim.awayWin} color={AWAY_C} label={away.abbr}/>
           <Ring pct={cfg.hasDraw?sim.drawPct:sim.extraPct} color={T.dim} label={cfg.hasDraw?"draw":cfg.otLabel} size={92}/>
           <Ring pct={sim.homeWin} color={HOME_C} label={home.abbr}/>
         </div>
       </Panel>
-      <Panel title={`EXPECTED ${cfg.unitFull.toUpperCase()}`}>
+      <Panel title={`Expected ${cfg.unitFull}`}>
         <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
-          <div style={{textAlign:"center"}}><div style={{fontFamily:F.d,fontSize:30,fontWeight:700,color:AWAY_C,textShadow:`0 0 12px ${AWAY_C}77`}}>{sim.avgAway.toFixed(2)}</div><div style={{fontSize:11,color:T.dim}}>{away.abbr} x{cfg.unit}</div></div>
-          <div style={{textAlign:"center"}}><div style={{fontSize:11,color:T.dim}}>projected margin</div><div style={{fontFamily:F.d,fontSize:15,color:favC}}>{sim.avgHome>=sim.avgAway?home.abbr:away.abbr} -{Math.abs(sim.avgHome-sim.avgAway).toFixed(1)}</div><div style={{fontSize:11,color:T.faint}}>xTotal {(sim.avgHome+sim.avgAway).toFixed(1)}</div></div>
-          <div style={{textAlign:"center"}}><div style={{fontFamily:F.d,fontSize:30,fontWeight:700,color:HOME_C,textShadow:`0 0 12px ${HOME_C}77`}}>{sim.avgHome.toFixed(2)}</div><div style={{fontSize:11,color:T.dim}}>{home.abbr} x{cfg.unit}</div></div>
+          <div style={{textAlign:"center"}}><div style={{fontFamily:F.m,fontSize:30,fontWeight:500,color:AWAY_C}}>{sim.avgAway.toFixed(2)}</div><div style={{fontSize:12,color:T.dim}}>{away.abbr} x{cfg.unit}</div></div>
+          <div style={{textAlign:"center"}}><div style={{fontSize:12,color:T.dim}}>projected margin</div><div style={{fontFamily:F.m,fontSize:15,color:favC}}>{sim.avgHome>=sim.avgAway?home.abbr:away.abbr} -{Math.abs(sim.avgHome-sim.avgAway).toFixed(1)}</div><div style={{fontSize:12,color:T.faint}}>xTotal {(sim.avgHome+sim.avgAway).toFixed(1)}</div></div>
+          <div style={{textAlign:"center"}}><div style={{fontFamily:F.m,fontSize:30,fontWeight:500,color:HOME_C}}>{sim.avgHome.toFixed(2)}</div><div style={{fontSize:12,color:T.dim}}>{home.abbr} x{cfg.unit}</div></div>
         </div>
         <MarketLines md={matchData} sim={sim} sport={sport} A={away} H={home} AWAY_C={AWAY_C} HOME_C={HOME_C}/>
       </Panel>
-      <Panel title="TEAM COMPARISON" right={<span><span style={{color:AWAY_C}}>■ {away.abbr}</span>  <span style={{color:HOME_C}}>■ {home.abbr}</span></span>}>
+      <Panel title="Team comparison" right={<span><span style={{color:AWAY_C}}>■ {away.abbr}</span>  <span style={{color:HOME_C}}>■ {home.abbr}</span></span>}>
         {away.skaters?.length>0&&home.skaters?.length>0&&<><StatBar label="avg skater rating" valA={awayStr.avg} valB={homeStr.avg} colorA={AWAY_C} colorB={HOME_C} fmtA={awayStr.avg.toFixed(1)} fmtB={homeStr.avg.toFixed(1)}/>
         <StatBar label="top-3 stars" valA={awayStr.topAvg} valB={homeStr.topAvg} colorA={AWAY_C} colorB={HOME_C} fmtA={awayStr.topAvg.toFixed(1)} fmtB={homeStr.topAvg.toFixed(1)}/></>}
         {away.has.gpg&&home.has.gpg&&<StatBar label={cfg.gLabel} valA={away.gpg} valB={home.gpg} colorA={AWAY_C} colorB={HOME_C} fmtA={away.gpg.toFixed(1)} fmtB={home.gpg.toFixed(1)}/>}
@@ -4925,24 +4906,24 @@ function SimScreen({matchData,simResult,sport,isNeutral,onReset,onBack,lineupNot
           const gk=team.goalie,pp=sim.plan.parts[team===home?"home":"away"],q=gkQuality(team,sport,pp.sp),tiles=gkTiles(team,sport);
           if(pp.sp!=null)tiles.push([`${pp.sp>=1?"+":""}${((pp.sp-1)*100).toFixed(0)}%`,"algo vs lg"]);
           return <Panel key={i} color={col} title={`${team.abbr} ${cfg.gkLabel}`} right={q}>
-            <div style={{fontFamily:F.d,fontSize:15,color:col,textShadow:`0 0 10px ${col}66`}}>{gk.name}</div>
-            <div style={{fontSize:11,color:T.dim,marginTop:2}}>{gk.role}</div>
+            <div style={{fontFamily:F.m,fontSize:15,color:col}}>{gk.name}</div>
+            <div style={{fontSize:12,color:T.dim,marginTop:2}}>{gk.role}</div>
             <div style={{display:"flex",gap:18,marginTop:10}}>
-              {tiles.length===0&&<div style={{fontSize:11,color:T.dim}}>no stats found, league average used</div>}
-              {tiles.map(([v,l])=><div key={l}><div style={{fontFamily:F.d,fontSize:18,fontWeight:700,color:col}}>{v}</div><div style={{fontSize:10,color:T.dim}}>{l}</div></div>)}
+              {tiles.length===0&&<div style={{fontSize:12,color:T.dim}}>no stats found, league average used</div>}
+              {tiles.map(([v,l])=><div key={l}><div style={{fontFamily:F.m,fontSize:18,fontWeight:500,color:col}}>{v}</div><div style={{fontSize:11,color:T.dim}}>{l}</div></div>)}
             </div>
-            <div style={{fontSize:11,color:T.dim,marginTop:10,lineHeight:1.5}}>{gk.note}</div>
+            <div style={{fontSize:12,color:T.dim,marginTop:10,lineHeight:1.5}}>{gk.note}</div>
           </Panel>;
         })}
       </div>
-      <Panel title="MODEL PREDICTION" right={<span style={{color:confC}}>{sim.confidence} confidence</span>} color={favC}>
+      <Panel title="Model prediction" right={<span style={{color:confC}}>{sim.confidence} confidence</span>} color={favC}>
         <div style={{fontSize:13,color:T.ink,lineHeight:1.8}}>{mini.map((x,i)=><p key={i} style={{margin:i?"8px 0 0":0}}>{x}</p>)}</div>
-        <div style={{fontSize:10,color:T.faint,marginTop:10}}>The full walkthrough is on the rundown tab.</div>
+        <div style={{fontSize:11,color:T.faint,marginTop:10}}>The full walkthrough is on the rundown tab.</div>
       </Panel>
-      <Panel title="MOST LIKELY FINAL SCORE">
+      <Panel title="Most likely final score">
         <div style={{textAlign:"center"}}>
-          <div style={{fontFamily:F.d,fontSize:20,color:"#fff",letterSpacing:3,textShadow:"0 0 14px rgba(143,0,255,0.9)"}}>{sim.topSL[0]?.score}</div>
-          <div style={{fontSize:12,color:T.dim,marginTop:5}}>occurs in {sim.topSL[0]?.pct.toFixed(1)}% of 10,000 simulations</div>
+          <div style={{fontFamily:F.m,fontSize:20,color:"#fff"}}>{sim.topSL[0]?.score}</div>
+          <div style={{fontSize:13,color:T.dim,marginTop:5}}>occurs in {sim.topSL[0]?.pct.toFixed(1)}% of 10,000 simulations</div>
         </div>
       </Panel>
     </div>}
@@ -4950,72 +4931,72 @@ function SimScreen({matchData,simResult,sport,isNeutral,onReset,onBack,lineupNot
     {activeTab==="betting"&&<><PublicBetting md={matchData} signals={signals} AWAY_C={AWAY_C} HOME_C={HOME_C}/><BooksPanel md={matchData} AWAY_C={AWAY_C} HOME_C={HOME_C}/></>}
 
     {/* RUNDOWN */}
-    {activeTab==="rundown"&&<Panel title="GAME RUNDOWN">
+    {activeTab==="rundown"&&<Panel title="Game rundown">
       {!rd&&!rdErr&&<div style={{textAlign:"center",padding:"26px 0"}}>
         <svg width="56" height="56" viewBox="0 0 56 56"><circle cx="28" cy="28" r="22" fill="none" stroke={T.chrome} strokeWidth="2" strokeDasharray="40 100" style={{transformOrigin:"28px 28px",animation:"spin 1.1s linear infinite"}}/><circle cx="28" cy="28" r="14" fill="none" stroke={T.chrome} strokeOpacity=".5" strokeDasharray="3 5" style={{transformOrigin:"28px 28px",animation:"spin 4s linear infinite reverse"}}/></svg>
-        <div style={{fontSize:12,color:T.dim,marginTop:10}}>{rdStatus||"Writing rundown…"}</div>
+        <div style={{fontSize:13,color:T.dim,marginTop:10}}>{rdStatus||"Writing rundown…"}</div>
       </div>}
-      {rdErr&&<div style={{padding:"10px 12px",border:"1px solid #FF335566",background:"rgba(255,51,85,.08)",fontSize:12,color:"#FF8095"}}>{rdErr}<div style={{marginTop:8}}><button onClick={loadRundown} style={{padding:"5px 12px",border:"1px solid #FF335599",background:"none",color:"#FF8095",fontSize:12,cursor:"pointer"}}>Retry rundown</button></div></div>}
+      {rdErr&&<div style={{padding:"10px 12px",border:"1px solid #FF335566",background:"rgba(255,51,85,.08)",fontSize:13,color:"#FF8095"}}>{rdErr}<div style={{marginTop:8}}><button onClick={loadRundown} style={{padding:"5px 12px",border:"1px solid #FF335599",background:"none",color:"#FF8095",fontSize:13,cursor:"pointer"}}>Retry rundown</button></div></div>}
       {rd&&<>
-        <div style={{fontFamily:F.d,fontSize:17,fontWeight:700,color:"#fff",lineHeight:1.4,marginBottom:16,textShadow:"0 0 14px rgba(143,0,255,0.63)"}}>{rd.headline}</div>
+        <div style={{fontFamily:F.m,fontSize:17,fontWeight:500,color:"#fff",lineHeight:1.4,marginBottom:16}}>{rd.headline}</div>
         {(rd.sections||[]).map((sc,i)=><RundownSection key={i} sc={sc} A={away} H={home} AC={AWAY_C} HC={HOME_C}/>)}
         {rd.honestRead&&<div style={{padding:"12px 14px",background:"rgba(143,0,255,0.11)",border:`1px solid ${T.line}`,borderLeft:`3px solid ${confC}`}}>
-          <div style={{fontFamily:F.d,fontSize:11,letterSpacing:1.5,color:confC,marginBottom:6}}>The honest read</div>
+          <div style={{fontFamily:F.m,fontSize:12,color:confC,marginBottom:6}}>The honest read</div>
           <div style={{fontSize:13,color:T.ink,lineHeight:1.8}}>{rd.honestRead}</div></div>}
-        <div style={{fontSize:10,color:T.faint,marginTop:12}}>Written from the sourced data and simulation output only.</div>
+        <div style={{fontSize:11,color:T.faint,marginTop:12}}>Written from the sourced data and simulation output only.</div>
       </>}
     </Panel>}
 
     {/* FACTORS */}
     {activeTab==="factors"&&<div>
-      <Panel title="SHARP FACTOR ANALYSIS">
+      <Panel title="Sharp factor analysis">
         <div style={{display:"flex",gap:10}}>
           {[[away.abbr,sim.factors.awayMult,AWAY_C],[home.abbr,sim.factors.homeMult,HOME_C]].map(([l,m,c])=>
             <div key={l} style={{flex:1,textAlign:"center",padding:"10px 6px",border:`1px solid ${c}55`,background:`${c}0F`}}>
-              <div style={{fontFamily:F.d,fontSize:20,fontWeight:700,color:c,textShadow:`0 0 12px ${c}77`}}>{pct(m)}</div>
-              <div style={{fontSize:11,color:T.dim,marginTop:3}}>{l} net adjustment</div>
+              <div style={{fontFamily:F.m,fontSize:20,fontWeight:500,color:c}}>{pct(m)}</div>
+              <div style={{fontSize:12,color:T.dim,marginTop:3}}>{l} net adjustment</div>
             </div>)}
         </div>
       </Panel>
-      {sim.factors.display.length===0&&<div style={{fontSize:12,color:T.dim,textAlign:"center",padding:"24px 0"}}>No significant edge factors detected for this matchup.</div>}
+      {sim.factors.display.length===0&&<div style={{fontSize:13,color:T.dim,textAlign:"center",padding:"24px 0"}}>No significant edge factors detected for this matchup.</div>}
       <div style={{marginTop:14}}>
         {sim.factors.display.map((f,i)=><FactorRow key={i} factor={f} awayColor={AWAY_C} homeColor={HOME_C} awayAbbr={away.abbr} homeAbbr={home.abbr}/>)}
       </div>
-      <div style={{fontSize:11,color:T.faint,lineHeight:1.7,marginTop:10}}>Each factor multiplies a team's expected score before Poisson sampling, and factors compound. A team with +8% rest, +3% sharp money and +4% revenge sees about 15% more expected output than the base model.</div>
+      <div style={{fontSize:12,color:T.faint,lineHeight:1.7,marginTop:10}}>Each factor multiplies a team's expected score before Poisson sampling, and factors compound. A team with +8% rest, +3% sharp money and +4% revenge sees about 15% more expected output than the base model.</div>
     </div>}
 
     {/* ROSTERS */}
     {activeTab==="rosters"&&<RosterTab md={matchData} sport={sport} AWAY_C={AWAY_C} HOME_C={HOME_C} info={info} cfg={cfg} fallback={(team,col)=><div style={{marginTop:8}}>
       <LineupBlock team={team} col={col} sport={sport}/>
       {(team.skaters||[]).map((p,j)=><SkaterRow key={j} player={p} color={col} sport={sport}/>)}
-      {!(team.skaters||[]).length&&!team.lineupInfo&&<div style={{fontSize:11,color:T.dim,lineHeight:1.6}}>No depth chart or recent box score on the routes for this team, so the algo rates it from its scoring and every past season instead.</div>}
+      {!(team.skaters||[]).length&&!team.lineupInfo&&<div style={{fontSize:12,color:T.dim,lineHeight:1.6}}>No depth chart or recent box score on the routes for this team, so the algo rates it from its scoring and every past season instead.</div>}
       <TeamRating team={team} col={col}/>
     </div>}/>}
 
     {/* SCORELINES */}
     {activeTab==="scorelines"&&<div>
-      <Panel title="TOP 8 SCORELINES">
+      <Panel title="Top 8 scorelines">
         {sim.topSL.map(({score,pct:p},i)=>{
           const m=score.match(/(\w+) (\d+)–(\d+) (\w+)/),aS=m?parseInt(m[2]):0,hS=m?parseInt(m[3]):0;
           const col=hS>aS?HOME_C:aS>hS?AWAY_C:T.dim,wL=hS>aS?home.abbr:aS>hS?away.abbr:cfg.hasDraw?"D":cfg.otLabel;
           return <div key={score} style={{display:"flex",alignItems:"center",gap:10,padding:"9px 0",borderBottom:`1px solid ${T.line}`}}>
-            <div style={{width:22,fontSize:11,color:T.faint}}>#{i+1}</div>
-            <div style={{width:150,fontFamily:F.d,fontSize:12,fontWeight:700,color:col}}>{score}</div>
-            <div style={{flex:1,height:4,background:"rgba(143,0,255,0.18)"}}><div style={{height:"100%",width:`${(p/sim.topSL[0].pct)*100}%`,background:col,boxShadow:`0 0 8px ${col}`}}/></div>
-            <div style={{width:44,textAlign:"right",fontSize:12,color:col}}>{p.toFixed(1)}%</div>
-            <div style={{width:30,fontSize:10,color:T.dim,textAlign:"center"}}>{wL}</div>
+            <div style={{width:22,fontSize:12,color:T.faint}}>#{i+1}</div>
+            <div style={{width:150,fontFamily:F.m,fontSize:13,fontWeight:500,color:col}}>{score}</div>
+            <div style={{flex:1,height:4,background:"rgba(143,0,255,0.18)"}}><div style={{height:"100%",width:`${(p/sim.topSL[0].pct)*100}%`,background:col}}/></div>
+            <div style={{width:44,textAlign:"right",fontSize:13,color:col}}>{p.toFixed(1)}%</div>
+            <div style={{width:30,fontSize:11,color:T.dim,textAlign:"center"}}>{wL}</div>
           </div>;
         })}
       </Panel>
-      <Panel title={`SCORE DISTRIBUTION (0–7)`} right={<span><span style={{color:HOME_C}}>■ {home.abbr}</span>  <span style={{color:AWAY_C}}>■ {away.abbr}</span></span>}>
+      <Panel title={`Score distribution (0–7)`} right={<span><span style={{color:HOME_C}}>■ {home.abbr}</span>  <span style={{color:AWAY_C}}>■ {away.abbr}</span></span>}>
         {[0,1,2,3,4,5,6,7].map(n=><div key={n} style={{display:"flex",alignItems:"center",gap:10,marginBottom:8}}>
-          <div style={{width:12,fontSize:11,color:T.dim}}>{n}</div>
+          <div style={{width:12,fontSize:12,color:T.dim}}>{n}</div>
           <div style={{flex:1,display:"flex",gap:3,height:8}}>
-            <div style={{flex:1,display:"flex",justifyContent:"flex-end"}}><div style={{width:`${(sim.scoreDist.home[n]/Math.max(...sim.scoreDist.home.slice(0,8)))*100}%`,height:8,background:HOME_C,boxShadow:`0 0 8px ${HOME_C}88`}}/></div>
+            <div style={{flex:1,display:"flex",justifyContent:"flex-end"}}><div style={{width:`${(sim.scoreDist.home[n]/Math.max(...sim.scoreDist.home.slice(0,8)))*100}%`,height:8,background:HOME_C}}/></div>
             <div style={{width:1,background:T.line}}/>
-            <div style={{flex:1}}><div style={{width:`${(sim.scoreDist.away[n]/Math.max(...sim.scoreDist.away.slice(0,8)))*100}%`,height:8,background:AWAY_C,boxShadow:`0 0 8px ${AWAY_C}88`}}/></div>
+            <div style={{flex:1}}><div style={{width:`${(sim.scoreDist.away[n]/Math.max(...sim.scoreDist.away.slice(0,8)))*100}%`,height:8,background:AWAY_C}}/></div>
           </div>
-          <div style={{display:"flex",gap:8,fontSize:11,width:84}}><span style={{color:HOME_C}}>{sim.scoreDist.home[n].toFixed(0)}%</span><span style={{color:AWAY_C}}>{sim.scoreDist.away[n].toFixed(0)}%</span></div>
+          <div style={{display:"flex",gap:8,fontSize:12,width:84}}><span style={{color:HOME_C}}>{sim.scoreDist.home[n].toFixed(0)}%</span><span style={{color:AWAY_C}}>{sim.scoreDist.away[n].toFixed(0)}%</span></div>
         </div>)}
       </Panel>
     </div>}
@@ -5026,9 +5007,9 @@ function SimScreen({matchData,simResult,sport,isNeutral,onReset,onBack,lineupNot
 // ─── TENNIS + MMA SCREENS ────────────────────────────────────────────────────
 const pct1 = p => `${(p * 100).toFixed(1)}%`;
 function FitNote({ fit, sport }) {
-  if (!fit) return <div style={{ fontSize: 11, color: T.dim, lineHeight: 1.7 }}>Ratings not built yet: the data job builds them from every {sport === "Tennis" ? "match" : "fight"} on record on its first run.</div>;
+  if (!fit) return <div style={{ fontSize: 12, color: T.dim, lineHeight: 1.7 }}>Ratings not built yet: the data job builds them from every {sport === "Tennis" ? "match" : "fight"} on record on its first run.</div>;
   const t = fit.test;
-  return <div style={{ fontSize: 11, color: T.dim, lineHeight: 1.7 }}>
+  return <div style={{ fontSize: 12, color: T.dim, lineHeight: 1.7 }}>
     Elo from {fit.matches.toLocaleString()} {sport === "Tennis" ? "matches" : "fights"} on record.{t ? ` Tested on the latest ${t.n.toLocaleString()} the fit never saw: picked the winner ${(t.acc * 100).toFixed(1)}% of the time (Brier ${t.brier.toFixed(3)}).` : ""} No odds on these routes, so these are model picks, not priced bets.
   </div>;
 }
@@ -5036,39 +5017,39 @@ function IndivCard({ m, sport, big, onSim }) {
   const a = m.a, b = m.b, fav = m.fav === "a" ? a : b, pf = m.fav === "a" ? m.pA : 1 - m.pA;
   const info = (p, r) => `Elo ${Math.round(r.r)} · ${r.n} ${sport === "Tennis" ? "matches" : "fights"} on file${r.last ? ` · last ${r.last.slice(0, 10)}` : ""}${p.rec ? ` · ${p.rec}` : ""}`;
   return <div style={{ border: `1px solid ${m.known ? T.chrome : T.line}`, padding: big ? "14px 14px" : "11px 12px", background: "rgba(14,4,26,.6)" }}>
-    <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap", fontSize: 11, color: T.dim }}>
+    <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap", fontSize: 12, color: T.dim }}>
       <span>{m.rank ? `#${m.rank} · ` : ""}{m.event}{m.round ? ` · ${m.round}` : ""}{m.weight ? ` · ${m.weight}` : ""}</span>
       <span>{m.date && m.state === "pre" && m.rank ? new Date(m.date).toLocaleString("en-US", { timeZone: "America/New_York", weekday: "short", hour: "numeric", minute: "2-digit" }) + " ET" : ""}</span>
     </div>
-    <div style={{ fontFamily: F.d, fontSize: big ? 22 : 15, color: "#fff", marginTop: 6 }}>▶ {fav.name} <span style={{ color: m.known ? "#39FF88" : T.dim }}>{pct1(pf)}</span></div>
-    <div style={{ fontSize: 12, color: T.ink, marginTop: 4 }}>{a.name} {pct1(m.pA)} · {b.name} {pct1(1 - m.pA)}{sport === "Tennis" ? ` · best of ${m.bo}` : ` · ${m.rounds || 3} rounds`}</div>
+    <div style={{ fontFamily: F.m, fontSize: big ? 22 : 15, color: "#fff", marginTop: 6 }}><Icon name="play"/> {fav.name} <span style={{ color: m.known ? "#39FF88" : T.dim }}>{pct1(pf)}</span></div>
+    <div style={{ fontSize: 13, color: T.ink, marginTop: 4 }}>{a.name} {pct1(m.pA)} · {b.name} {pct1(1 - m.pA)}{sport === "Tennis" ? ` · best of ${m.bo}` : ` · ${m.rounds || 3} rounds`}</div>
     {sport === "Tennis" && m.scores && <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>
-      {m.scores.map(([sc, p]) => <span key={sc} style={{ fontSize: 11, padding: "3px 7px", border: `1px solid ${T.line}`, color: T.ink }}>{sc} {pct1(p)}</span>)}</div>}
-    <div style={{ fontSize: 11, color: T.dim, marginTop: 8, lineHeight: 1.6 }}>{a.name}: {info(a, m.ra)}<br />{b.name}: {info(b, m.rb)}</div>
+      {m.scores.map(([sc, p]) => <span key={sc} style={{ fontSize: 12, padding: "3px 7px", border: `1px solid ${T.line}`, color: T.ink }}>{sc} {pct1(p)}</span>)}</div>}
+    <div style={{ fontSize: 12, color: T.dim, marginTop: 8, lineHeight: 1.6 }}>{a.name}: {info(a, m.ra)}<br />{b.name}: {info(b, m.rb)}</div>
     {m.v7 && (() => { const V = m.v7, p = V.pick, c = V.status === "bet" ? NEON.green : V.practice ? NEON.teal : T.faint;
-      return <div style={{ marginTop: 8, padding: "7px 9px", borderLeft: `3px solid ${c}`, background: "rgba(14,4,26,.5)", fontSize: 11.5, color: T.ink, lineHeight: 1.5, overflowWrap: "anywhere" }}>
-        <b style={{ fontFamily: F.d, fontSize: 10, letterSpacing: 1.2, color: c }}>{V.status === "bet" ? `PICK · ${V.grade}` : V.practice ? "PRACTICE" : V.bets.length ? "PASS" : "NO BOOK PRICE"}</b>{" "}
+      return <div style={{ marginTop: 8, padding: "7px 9px", borderLeft: `3px solid ${c}`, background: "rgba(14,4,26,.5)", fontSize: 12, color: T.ink, lineHeight: 1.5, overflowWrap: "anywhere" }}>
+        <b style={{ fontFamily: F.m, fontSize: 11, color: c }}>{V.status === "bet" ? `Pick · ${V.grade}` : V.practice ? "Practice" : V.bets.length ? "Pass" : "No book price"}</b>{" "}
         {p ? <>{p.label}{p.mev != null ? ` · gap ${p.mev >= 0 ? "+" : ""}${(p.mev * 100).toFixed(1)}% vs the books' fair ${pct1(p.fair)}${p.fairN ? ` (${p.fairN} books)` : ""}` : ""}{V.status === "bet" && p.stake ? ` · ${p.stake}u` : ""}</> : V.gate}
-        {p?.bar && V.status !== "bet" && <div style={{ fontSize: 10.5, color: T.dim, marginTop: 2 }}>{p.bar}</div>}
+        {p?.bar && V.status !== "bet" && <div style={{ fontSize: 11, color: T.dim, marginTop: 2 }}>{p.bar}</div>}
       </div>; })()}
-    {!m.known && <div style={{ fontSize: 11, color: "#FFB3C0", marginTop: 6 }}>Not enough {sport === "Tennis" ? "matches" : "fights"} on file for one side: shown, but never picked as the best.</div>}
-    {onSim && <button onClick={() => onSim(m)} style={{ ...btnStyle(), marginTop: 10, width: "100%" }}>SIMULATE ▸</button>}
+    {!m.known && <div style={{ fontSize: 12, color: "#FFB3C0", marginTop: 6 }}>Not enough {sport === "Tennis" ? "matches" : "fights"} on file for one side: shown, but never picked as the best.</div>}
+    {onSim && <button onClick={() => onSim(m)} style={{ ...btnStyle(), marginTop: 10, width: "100%" }}>Simulate ▸</button>}
   </div>;
 }
 function IndivSlateScreen({ res, best, onBack, onRefresh, onToggle, refreshing, onSim }) {
   const sp = res.sport, cfg = SPORT_CFG[sp];
   return <Shell status={best ? "best of slate" : "slate ready"}>
-    <Panel title={best ? "★ BEST OF SLATE" : `${cfg.label.toUpperCase()} SLATE`} right={`${res.list.length} ${sp === "Tennis" ? "matches" : "fights"}`}>
+    <Panel title={best ? "Best of slate" : `${cfg.label} slate`} right={`${res.list.length} ${sp === "Tennis" ? "matches" : "fights"}`}>
       <FitNote fit={res.fit} sport={sp} />
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 12 }}>
-        <button onClick={onBack} style={btnStyle()}>◂ BACK</button>
-        <button onClick={onToggle} style={btnStyle()}>{best ? "▤ FULL SLATE" : "★ BEST OF SLATE"}</button>
-        <button onClick={onRefresh} disabled={refreshing} style={btnStyle(!refreshing)}>{refreshing ? "REFRESHING…" : "↻ REFRESH"}</button>
+        <button onClick={onBack} style={btnStyle()}>◂ Back</button>
+        <button onClick={onToggle} style={btnStyle()}>{best ? <><Icon name="list"/> Full slate</> : <><Icon name="star"/> Best of slate</>}</button>
+        <button onClick={onRefresh} disabled={refreshing} style={btnStyle(!refreshing)}>{refreshing ? "Refreshing…" : <><Icon name="refresh"/> Refresh</>}</button>
       </div>
     </Panel>
-    {best ? (res.best ? <IndivCard m={res.best} sport={sp} big onSim={onSim} /> : <Panel title="NO PLAY"><div style={{ fontSize: 12, color: T.dim }}>{res.priced ? "No match clears the v7 bar: a 2%+ price gap over the books' fair price from enough fresh books, with the model not against it. Practice picks are on the full slate." : `No ${sp === "Tennis" ? "match" : "fight"} on the board has enough history on both sides to pick.`}</div></Panel>)
+    {best ? (res.best ? <IndivCard m={res.best} sport={sp} big onSim={onSim} /> : <Panel title="No play"><div style={{ fontSize: 13, color: T.dim }}>{res.priced ? "No match clears the v7 bar: a 2%+ price gap over the books' fair price from enough fresh books, with the model not against it. Practice picks are on the full slate." : `No ${sp === "Tennis" ? "match" : "fight"} on the board has enough history on both sides to pick.`}</div></Panel>)
       : res.list.length ? <div style={{ display: "grid", gap: 10 }}>{res.list.slice(0, 80).map(m => <IndivCard key={m.id} m={m} sport={sp} onSim={onSim} />)}</div>
-      : <Panel title="NOTHING SCHEDULED"><div style={{ fontSize: 12, color: T.dim }}>{sp === "Tennis" ? "No tennis matches left today or tomorrow." : "No UFC fights in the next 8 days."}</div></Panel>}
+      : <Panel title="Nothing scheduled"><div style={{ fontSize: 13, color: T.dim }}>{sp === "Tennis" ? "No tennis matches left today or tomorrow." : "No UFC fights in the next 8 days."}</div></Panel>}
   </Shell>;
 }
 function TennisLivePanel({ m, L }) {
@@ -5078,19 +5059,19 @@ function TennisLivePanel({ m, L }) {
   const games = st.ga || st.gb ? `, and it's ${st.ga}-${st.gb} in the ${["1st", "2nd", "3rd", "4th", "5th"][st.sa + st.sb] || "next"} set${st.ga !== st.gb ? ` (${sur(st.ga > st.gb ? A : B)} ahead)` : ""}` : st.sa + st.sb ? ", with the next set about to start" : "";
   const move = L.p - L.pre;
   const big = (name, x, c) => <div style={{ minWidth: 0, textAlign: "center" }}>
-    <div style={{ fontFamily: F.d, fontSize: "clamp(26px,8vw,38px)", fontWeight: 900, color: c, textShadow: `0 0 12px ${c}66` }}>{pc(x)}</div>
-    <div style={{ fontSize: 12, color: T.ink, marginTop: 2, overflowWrap: "anywhere" }}>{name}</div>
+    <div style={{ fontFamily: F.m, fontSize: "clamp(26px,8vw,38px)", fontWeight:500, color: c }}>{pc(x)}</div>
+    <div style={{ fontSize: 13, color: T.ink, marginTop: 2, overflowWrap: "anywhere" }}>{name}</div>
   </div>;
   return <>
-    <Panel title={L.over ? "FINAL" : "WIN PROBABILITY · NOW"} right={`best of ${L.bo}`} color={L.over ? NEON.green : NEON.red}>
+    <Panel title={L.over ? "Final" : "Win probability · now"} right={`best of ${L.bo}`} color={L.over ? NEON.green : NEON.red}>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", gap: 10 }}>{big(A, L.p, AWAY_DEF)}{big(B, 1 - L.p, HOME_DEF)}</div>
-      <div style={{ fontSize: 12, color: T.dim, textAlign: "center", marginTop: 10, lineHeight: 1.6 }}>Before the first point: {sur(A)} {pc(L.pre)}. {Math.abs(move) >= 0.005 ? `${sur(move > 0 ? A : B)} up ${(Math.abs(move) * 100).toFixed(1)} points since.` : "About where it started."}</div>
+      <div style={{ fontSize: 13, color: T.dim, textAlign: "center", marginTop: 10, lineHeight: 1.6 }}>Before the first point: {sur(A)} {pc(L.pre)}. {Math.abs(move) >= 0.005 ? `${sur(move > 0 ? A : B)} up ${(Math.abs(move) * 100).toFixed(1)} points since.` : "About where it started."}</div>
     </Panel>
-    {!L.over && <Panel title="FROM HERE" right="point by point">
+    {!L.over && <Panel title="From here" right="point by point">
       <p style={{ margin: 0, fontSize: 13, lineHeight: 1.7, color: T.ink }}>{where}{games}. {sur(A)} need {Math.max(0, need - st.sa)} more set{need - st.sa === 1 ? "" : "s"}, {sur(B)} {Math.max(0, need - st.sb)}.{st.ga || st.gb ? ` ${sur(L.set >= 0.5 ? A : B)} win this set ${pc(Math.max(L.set, 1 - L.set))} of the time.` : ""} {fav} win{fav === A ? "" : ""} the match {pc(Math.max(L.p, 1 - L.p))} from here.</p>
-      <div style={{ fontSize: 10, color: T.faint, letterSpacing: 1, margin: "12px 0 6px" }}>FINAL SCORE FROM HERE ({sur(A)} first)</div>
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>{L.scores.map(([k, v]) => <span key={k} style={{ padding: "4px 8px", border: `1px solid ${T.line}`, fontSize: 12, color: T.ink, whiteSpace: "nowrap" }}><b style={{ fontFamily: F.d }}>{k}</b> <span style={{ color: T.dim }}>{pc(v)}</span></span>)}</div>
-      <p style={{ margin: "12px 0 0", fontSize: 11, lineHeight: 1.6, color: T.dim }}>The model plays out every remaining point: {sur(A)} wins {pc(L.sv.pA)} of points on serve and {sur(B)} {pc(L.sv.pB)} (set so it matched the ratings before the match; tour average {pc(L.sv.base)}), tiebreaks at 6-6{L.slam ? ", a 10-point one in the final set" : ""}. The scoreboard doesn't show who's serving or the points in the current game, so both are averaged. Updates every 30 seconds.</p>
+      <div style={{ fontSize: 11, color: T.faint, margin: "12px 0 6px" }}>Final score from here ({sur(A)} first)</div>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>{L.scores.map(([k, v]) => <span key={k} style={{ padding: "4px 8px", border: `1px solid ${T.line}`, fontSize: 13, color: T.ink, whiteSpace: "nowrap" }}><b style={{ fontFamily: F.m }}>{k}</b> <span style={{ color: T.dim }}>{pc(v)}</span></span>)}</div>
+      <p style={{ margin: "12px 0 0", fontSize: 12, lineHeight: 1.6, color: T.dim }}>The model plays out every remaining point: {sur(A)} wins {pc(L.sv.pA)} of points on serve and {sur(B)} {pc(L.sv.pB)} (set so it matched the ratings before the match; tour average {pc(L.sv.base)}), tiebreaks at 6-6{L.slam ? ", a 10-point one in the final set" : ""}. The scoreboard doesn't show who's serving or the points in the current game, so both are averaged. Updates every 30 seconds.</p>
     </Panel>}
   </>;
 }
@@ -5115,16 +5096,16 @@ function IndivMatchScreen({ res, onBack }) {
   if (live && row) return <Shell status={live.over ? "final" : "live simulation"}>
     <ScorePanel F={indivFinal(sp, row)} sport={sp} row={row} live={!live.over}/>
     <TennisLivePanel m={m} L={live}/>
-    <Panel title="BEFORE THE START" right="from the ratings"><IndivCard m={m} sport={sp}/></Panel>
-    <Panel title="HOW THIS IS RATED"><FitNote fit={res.fit} sport={sp} /></Panel>
-    <button onClick={onBack} style={{ ...btnStyle(), width: "100%", padding: 12, marginTop: 14 }}>◂ BACK</button>
+    <Panel title="Before the start" right="from the ratings"><IndivCard m={m} sport={sp}/></Panel>
+    <Panel title="How this is rated"><FitNote fit={res.fit} sport={sp} /></Panel>
+    <button onClick={onBack} style={{ ...btnStyle(), width: "100%", padding: 12, marginTop: 14 }}>◂ Back</button>
   </Shell>;
   return <Shell status="matchup">
     <IndivCard m={m} sport={sp} big />
-    {sp === "Tennis" && m.bo5 && <Panel title="IF IT'S BEST OF FIVE"><div style={{ fontSize: 12, color: T.ink }}>{m.a.name} {pct1(m.bo5.p)} · {m.b.name} {pct1(1 - m.bo5.p)}</div>
-      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>{m.bo5.scores.map(([sc, p]) => <span key={sc} style={{ fontSize: 11, padding: "3px 7px", border: `1px solid ${T.line}`, color: T.ink }}>{sc} {pct1(p)}</span>)}</div></Panel>}
-    <Panel title="HOW THIS IS RATED"><FitNote fit={res.fit} sport={sp} /></Panel>
-    <button onClick={onBack} style={{ ...btnStyle(), width: "100%", padding: 12 }}>◂ BACK</button>
+    {sp === "Tennis" && m.bo5 && <Panel title="If it's best of five"><div style={{ fontSize: 13, color: T.ink }}>{m.a.name} {pct1(m.bo5.p)} · {m.b.name} {pct1(1 - m.bo5.p)}</div>
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>{m.bo5.scores.map(([sc, p]) => <span key={sc} style={{ fontSize: 12, padding: "3px 7px", border: `1px solid ${T.line}`, color: T.ink }}>{sc} {pct1(p)}</span>)}</div></Panel>}
+    <Panel title="How this is rated"><FitNote fit={res.fit} sport={sp} /></Panel>
+    <button onClick={onBack} style={{ ...btnStyle(), width: "100%", padding: 12 }}>◂ Back</button>
   </Shell>;
 }
 // ─── TENNIS SIMULATION: the same screen every sport gets. 10,000 matches played point by point from the ratings, each
@@ -5230,18 +5211,18 @@ function TennisSimScreen({ res, onBack, onReset }) {
     if (res.row && res.row.state === "in") t = setTimeout(poll, 30000);
     return () => { on = false; clearTimeout(t); };
   }, [res]);
-  if (err) return <Shell status="simulation"><Panel color={NEON.red}><div style={{ fontSize: 13, color: "#FF8095" }}>{err}</div></Panel><button onClick={onBack} style={{ ...btnStyle(), width: "100%", padding: 12, marginTop: 14 }}>◂ BACK</button></Shell>;
-  if (!D) return <Shell status="simulating"><Panel><div style={{ fontSize: 12, color: T.dim }}>Running 10,000 matches point by point…</div></Panel></Shell>;
+  if (err) return <Shell status="simulation"><Panel color={NEON.red}><div style={{ fontSize: 13, color: "#FF8095" }}>{err}</div></Panel><button onClick={onBack} style={{ ...btnStyle(), width: "100%", padding: 12, marginTop: 14 }}>◂ Back</button></Shell>;
+  if (!D) return <Shell status="simulating"><Panel><div style={{ fontSize: 13, color: T.dim }}>Running 10,000 matches point by point…</div></Panel></Shell>;
   const { m, S, pa, pb, live, bo, mkt, bets } = D, A = m.a.name, B = m.b.name, a = surname(A), b = surname(B), bk = { away: bets.find(x => x.side === "away"), home: bets.find(x => x.side === "home") };
   const AC = AWAY_DEF, HC = HOME_DEF, conf = !D.known ? "LEAN" : Math.abs(S.pA - 0.5) >= 0.2 ? "HIGH" : Math.abs(S.pA - 0.5) >= 0.08 ? "MODERATE" : "LEAN";
   const confC = { HIGH: "#FFFFFF", MODERATE: T.chrome, LEAN: T.dim }[conf], favC = S.pA >= 0.5 ? AC : HC;
-  const chip = (l, v, c = T.ink) => <div key={l} style={{ fontSize: 11, border: `1px solid ${T.line}`, padding: "4px 9px", color: c, whiteSpace: "nowrap" }}><span style={{ color: T.dim }}>{l} </span>{v}</div>;
+  const chip = (l, v, c = T.ink) => <div key={l} style={{ fontSize: 12, border: `1px solid ${T.line}`, padding: "4px 9px", color: c, whiteSpace: "nowrap" }}><span style={{ color: T.dim }}>{l} </span>{v}</div>;
   const rec = p => (p ? `${p.w}-${p.l} (12 mo)` : "no recent record");
   const Side = ({ nm, r, p, c, al }) => <div style={{ textAlign: al, minWidth: 0 }}>
-    <div style={{ fontFamily: F.d, fontWeight: 900, fontSize: "clamp(20px,6vw,38px)", color: c, textShadow: `0 0 18px ${c}99`, lineHeight: 1.05, overflowWrap: "anywhere" }}>{surname(nm).toUpperCase()}</div>
-    <div style={{ fontSize: 11, color: T.dim, marginTop: 5, overflowWrap: "anywhere" }}>{nm}</div>
+    <div style={{ fontFamily: F.m, fontWeight:500, fontSize: "clamp(20px,6vw,38px)", color: c, lineHeight: 1.05, overflowWrap: "anywhere" }}>{surname(nm)}</div>
+    <div style={{ fontSize: 12, color: T.dim, marginTop: 5, overflowWrap: "anywhere" }}>{nm}</div>
     <div style={{ fontSize: 13, color: c, marginTop: 2 }}>{rec(p)}</div>
-    <div style={{ fontSize: 10, color: T.faint, marginTop: 3 }}>Elo {Math.round(r.r)} · {r.n} on file</div>
+    <div style={{ fontSize: 11, color: T.faint, marginTop: 3 }}>Elo {Math.round(r.r)} · {r.n} on file</div>
   </div>;
   const TABS = ["overview", "betting", "rundown", "factors", "players", "scorelines"];
   const mini = tennisMini(D), sections = tennisRundownSections(D), factors = tennisFactors(D);
@@ -5249,137 +5230,137 @@ function TennisSimScreen({ res, onBack, onReset }) {
   const prof = p => p ? [["Win % (12 mo)", rate(p.w, p.l)], ["Sets won %", rate(p.sw, p.sl)], ["Games won %", rate(p.gw, p.gl)], ["Tiebreaks won %", rate(p.tbw, p.tbl)]] : [];
   return <Shell status={live ? "live simulation" : "simulation complete"}>
     <Panel color={favC} style={{ marginTop: 16 }}>
-      <div style={{ textAlign: "center", fontSize: 11, color: T.dim, marginBottom: 12, overflowWrap: "anywhere" }}>{[m.event, m.round, `best of ${bo}`, m.date ? etDayLabel(m.date) : ""].filter(Boolean).join(" · ")}</div>
-      {live && <div style={{ textAlign: "center", fontSize: 12, color: NEON.red, marginTop: -6, marginBottom: 12, fontFamily: F.d, letterSpacing: 1, overflowWrap: "anywhere" }}>● LIVE · {live.detail} · sets {live.sa}-{live.sb}{live.ga || live.gb ? ` · ${live.ga}-${live.gb}` : ""} · simulating what's left{at ? ` · ${at.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}` : ""}</div>}
+      <div style={{ textAlign: "center", fontSize: 12, color: T.dim, marginBottom: 12, overflowWrap: "anywhere" }}>{[m.event, m.round, `best of ${bo}`, m.date ? etDayLabel(m.date) : ""].filter(Boolean).join(" · ")}</div>
+      {live && <div style={{ textAlign: "center", fontSize: 13, color: NEON.red, marginTop: -6, marginBottom: 12, fontFamily: F.m, overflowWrap: "anywhere" }}>Live · {live.detail} · sets {live.sa}-{live.sb}{live.ga || live.gb ? ` · ${live.ga}-${live.gb}` : ""} · simulating what's left{at ? ` · ${at.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}` : ""}</div>}
       <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto minmax(0,1fr)", alignItems: "center", gap: 12 }}>
         <Side nm={A} r={m.ra} p={pa} c={AC} al="right"/>
         <div style={{ position: "relative", width: 56, height: 56 }}>
           <svg width="56" height="56" viewBox="0 0 64 64"><circle cx="32" cy="32" r="28" fill="none" stroke={T.line} strokeWidth="2"/><circle cx="32" cy="32" r="28" fill="none" stroke={T.chrome} strokeWidth="2" strokeDasharray="30 146" style={{ transformOrigin: "32px 32px", animation: "spin 6s linear infinite" }}/></svg>
-          <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", fontFamily: F.d, fontSize: 13, color: T.chrome }}>VS</div>
+          <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", fontFamily: F.m, fontSize: 13, color: T.chrome }}>VS</div>
         </div>
         <Side nm={B} r={m.rb} p={pb} c={HC} al="left"/>
       </div>
       <div style={{ display: "flex", height: 6, marginTop: 16, WebkitMaskImage: SEG, maskImage: SEG }}>
-        <div style={{ width: `${S.pA * 100}%`, background: AC, boxShadow: `0 0 10px ${AC}`, transition: "width 1.4s" }}/><div style={{ flex: 1, background: HC, boxShadow: `0 0 10px ${HC}` }}/>
+        <div style={{ width: `${S.pA * 100}%`, background: AC, transition: "width 1.4s" }}/><div style={{ flex: 1, background: HC }}/>
       </div>
       <div style={{ display: "flex", gap: 8, justifyContent: "center", flexWrap: "wrap", marginTop: 14 }}>
         {chip("confidence", conf, confC)}{chip("xGames", S.avgGames.toFixed(1))}{chip("factors", String(factors.length))}
-        {onReset && <button onClick={onReset} style={{ fontSize: 11, color: T.chrome, border: `1px solid ${T.chrome}66`, padding: "4px 10px", background: "none", cursor: "pointer" }}>new matchup</button>}
+        {onReset && <button onClick={onReset} style={{ fontSize: 12, color: T.chrome, border: `1px solid ${T.chrome}66`, padding: "4px 10px", background: "none", cursor: "pointer" }}>new matchup</button>}
       </div>
     </Panel>
     <nav className="bb-tabs" style={{ display: "grid", marginTop: 14, border: `1px solid ${T.line}`, background: T.panel }}>
-      {TABS.map(t => <button key={t} onClick={() => setTab(t)} style={{ minWidth: 0, padding: "12px 6px", border: "none", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", borderBottom: `2px solid ${tab === t ? T.chrome : "transparent"}`, background: tab === t ? "rgba(143,0,255,0.18)" : "none", color: tab === t ? "#fff" : T.dim, fontFamily: F.d, fontSize: 11, letterSpacing: 1, cursor: "pointer" }}>{t}</button>)}
+      {TABS.map(t => <button key={t} onClick={() => setTab(t)} style={{ minWidth: 0, padding: "12px 6px", border: "none", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", borderBottom: `2px solid ${tab === t ? T.chrome : "transparent"}`, background: tab === t ? "rgba(143,0,255,0.18)" : "none", color: tab === t ? "#fff" : T.dim, fontFamily: F.m, fontSize: 12, cursor: "pointer" }}>{t}</button>)}
     </nav>
 
     {tab === "overview" && <div>
-      <Panel title="MATCHUP CONTEXT">
+      <Panel title="Matchup context">
         <div style={{ fontSize: 13, color: T.dim, lineHeight: 1.8 }}>
           <div><b style={{ color: AC }}>{a}</b> {pa ? `${pa.w}-${pa.l} over the last 12 months, last 10 ${pa.form}` : "no matches in the last 12 months on record"}</div>
           <div style={{ marginTop: 6 }}><b style={{ color: HC }}>{b}</b> {pb ? `${pb.w}-${pb.l} over the last 12 months, last 10 ${pb.form}` : "no matches in the last 12 months on record"}</div>
           {D.h2h && <div style={{ marginTop: 6 }}>Head to head: {a} {D.h2h.a}-{D.h2h.b}</div>}
         </div>
       </Panel>
-      <Panel title="WIN PROBABILITY" right="10,000 simulations">
+      <Panel title="Win probability" right="10,000 simulations">
         <div style={{ display: "grid", gridTemplateColumns: "repeat(3,minmax(0,1fr))", gap: 6, alignItems: "center" }}>
           <Ring pct={S.pA * 100} color={AC} label={a.slice(0, 10)}/>
           <Ring pct={S.deciderPct * 100} color={T.dim} label="decider" size={92}/>
           <Ring pct={(1 - S.pA) * 100} color={HC} label={b.slice(0, 10)}/>
         </div>
       </Panel>
-      <Panel title="EXPECTED GAMES">
+      <Panel title="Expected games">
         <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto minmax(0,1fr)", alignItems: "center", gap: 10 }}>
-          <div style={{ textAlign: "center" }}><div style={{ fontFamily: F.d, fontSize: 30, fontWeight: 700, color: AC, textShadow: `0 0 12px ${AC}77` }}>{S.avgA.toFixed(1)}</div><div style={{ fontSize: 11, color: T.dim }}>{a}</div></div>
-          <div style={{ textAlign: "center" }}><div style={{ fontSize: 11, color: T.dim }}>game margin</div><div style={{ fontFamily: F.d, fontSize: 16, color: favC }}>{S.avgMargin >= 0 ? a : b} {Math.abs(S.avgMargin).toFixed(1)}</div><div style={{ fontSize: 11, color: T.dim }}>xGames {S.avgGames.toFixed(1)}</div></div>
-          <div style={{ textAlign: "center" }}><div style={{ fontFamily: F.d, fontSize: 30, fontWeight: 700, color: HC, textShadow: `0 0 12px ${HC}77` }}>{S.avgB.toFixed(1)}</div><div style={{ fontSize: 11, color: T.dim }}>{b}</div></div>
+          <div style={{ textAlign: "center" }}><div style={{ fontFamily: F.m, fontSize: 30, fontWeight:500, color: AC }}>{S.avgA.toFixed(1)}</div><div style={{ fontSize: 12, color: T.dim }}>{a}</div></div>
+          <div style={{ textAlign: "center" }}><div style={{ fontSize: 12, color: T.dim }}>game margin</div><div style={{ fontFamily: F.m, fontSize: 16, color: favC }}>{S.avgMargin >= 0 ? a : b} {Math.abs(S.avgMargin).toFixed(1)}</div><div style={{ fontSize: 12, color: T.dim }}>xGames {S.avgGames.toFixed(1)}</div></div>
+          <div style={{ textAlign: "center" }}><div style={{ fontFamily: F.m, fontSize: 30, fontWeight:500, color: HC }}>{S.avgB.toFixed(1)}</div><div style={{ fontSize: 12, color: T.dim }}>{b}</div></div>
         </div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))", gap: 8, marginTop: 14 }}>
-          {[[`${a.toUpperCase()} (BEST BOOK)`, bk.away ? fmtAm(bk.away.odds) : "not posted", bk.away ? `${bk.away.book || ""}${bk.away.fair != null ? ` · fair ${tPct(bk.away.fair)}` : ""} · model ${tPct(S.pA)}` : ""], [`${b.toUpperCase()} (BEST BOOK)`, bk.home ? fmtAm(bk.home.odds) : "not posted", bk.home ? `${bk.home.book || ""}${bk.home.fair != null ? ` · fair ${tPct(bk.home.fair)}` : ""} · model ${tPct(1 - S.pA)}` : ""], ["TIEBREAK IN MATCH", tPct(S.tbPct), `straight sets ${tPct(1 - S.deciderPct)}`]].map(([k, v, sub]) =>
-            <div key={k} style={{ minWidth: 0, border: `1px solid ${T.line}`, padding: "10px", textAlign: "center" }}><div style={{ fontSize: 10, color: T.faint, letterSpacing: 1, overflowWrap: "anywhere" }}>{k}</div><div style={{ fontFamily: F.d, fontSize: 15, color: "#fff", marginTop: 4 }}>{v}</div>{sub && <div style={{ fontSize: 10, color: T.dim, marginTop: 3 }}>{sub}</div>}</div>)}
+          {[[`${a} (best book)`, bk.away ? fmtAm(bk.away.odds) : "not posted", bk.away ? `${bk.away.book || ""}${bk.away.fair != null ? ` · fair ${tPct(bk.away.fair)}` : ""} · model ${tPct(S.pA)}` : ""], [`${b} (best book)`, bk.home ? fmtAm(bk.home.odds) : "not posted", bk.home ? `${bk.home.book || ""}${bk.home.fair != null ? ` · fair ${tPct(bk.home.fair)}` : ""} · model ${tPct(1 - S.pA)}` : ""], ["Tiebreak in match", tPct(S.tbPct), `straight sets ${tPct(1 - S.deciderPct)}`]].map(([k, v, sub]) =>
+            <div key={k} style={{ minWidth: 0, border: `1px solid ${T.line}`, padding: "10px", textAlign: "center" }}><div style={{ fontSize: 11, color: T.faint, overflowWrap: "anywhere" }}>{k}</div><div style={{ fontFamily: F.m, fontSize: 15, color: "#fff", marginTop: 4 }}>{v}</div>{sub && <div style={{ fontSize: 11, color: T.dim, marginTop: 3 }}>{sub}</div>}</div>)}
         </div>
       </Panel>
-      <Panel title="PLAYER COMPARISON">
+      <Panel title="Player comparison">
         <StatBar label="Elo rating" valA={m.ra.r} valB={m.rb.r} colorA={AC} colorB={HC} fmtA={String(Math.round(m.ra.r))} fmtB={String(Math.round(m.rb.r))}/>
         {pa && pb && prof(pa).map(([l, x], i) => { const y = prof(pb)[i][1]; return x != null && y != null ? <StatBar key={l} label={l} valA={x} valB={y} colorA={AC} colorB={HC} fmtA={tPct(x)} fmtB={tPct(y)}/> : null; })}
         {pa && pb && pa.avg3 && pb.avg3 && <StatBar label="games per best-of-3 match" valA={pa.avg3} valB={pb.avg3} colorA={AC} colorB={HC} fmtA={String(pa.avg3)} fmtB={String(pb.avg3)}/>}
       </Panel>
-      <Panel title="MODEL PREDICTION" right={<span style={{ color: confC }}>{conf} confidence</span>}>
+      <Panel title="Model prediction" right={<span style={{ color: confC }}>{conf} confidence</span>}>
         {mini.map((p, i) => <p key={i} style={{ margin: i ? "10px 0 0" : 0, fontSize: 13, color: T.ink, lineHeight: 1.7 }}>{keepScores(p)}</p>)}
-        <div style={{ fontSize: 10, color: T.faint, marginTop: 10 }}>The full walkthrough is on the rundown tab.</div>
+        <div style={{ fontSize: 11, color: T.faint, marginTop: 10 }}>The full walkthrough is on the rundown tab.</div>
       </Panel>
-      <Panel title="MOST LIKELY FINAL SCORE">
-        <div style={{ textAlign: "center", fontFamily: F.d, fontSize: 22, color: "#fff" }}>{a} {setsSorted[0][0]} {b}</div>
-        <div style={{ textAlign: "center", fontSize: 11, color: T.dim, marginTop: 4 }}>occurs in {tPct(setsSorted[0][1] / S.n)} of 10,000 simulations</div>
+      <Panel title="Most likely final score">
+        <div style={{ textAlign: "center", fontFamily: F.m, fontSize: 22, color: "#fff" }}>{a} {setsSorted[0][0]} {b}</div>
+        <div style={{ textAlign: "center", fontSize: 12, color: T.dim, marginTop: 4 }}>occurs in {tPct(setsSorted[0][1] / S.n)} of 10,000 simulations</div>
       </Panel>
     </div>}
 
     {tab === "betting" && <div>
-      <Panel title="SPORTSBOOKS" right={D.v7?.mkt ? `best of ${D.v7.mkt.nFresh || D.v7.mkt.nBooks || 0} books` : "not posted"}>
-        {!bets.length && <div style={{ fontSize: 12, color: T.dim, lineHeight: 1.6 }}>{live ? "Live: the call is made before the first point; there's no in-play price to read here." : `${D.v7?.gate || "No sportsbook prices for this match yet"}.`}</div>}
+      <Panel title="Sportsbooks" right={D.v7?.mkt ? `best of ${D.v7.mkt.nFresh || D.v7.mkt.nBooks || 0} books` : "not posted"}>
+        {!bets.length && <div style={{ fontSize: 13, color: T.dim, lineHeight: 1.6 }}>{live ? "Live: the call is made before the first point; there's no in-play price to read here." : `${D.v7?.gate || "No sportsbook prices for this match yet"}.`}</div>}
         {bets.map(x => <div key={x.key} style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", gap: 10, alignItems: "baseline", padding: "8px 0", borderTop: `1px solid ${T.line}` }}>
-          <div style={{ minWidth: 0 }}><div style={{ fontSize: 13, color: T.ink, overflowWrap: "anywhere" }}>{x.label}</div><div style={{ fontSize: 11, color: T.dim, marginTop: 2, overflowWrap: "anywhere" }}>books' fair {x.fair != null ? tPct(x.fair) : "–"}{x.fairN ? ` (${x.fairN} books)` : ""} · model {tPct(x.modelP ?? x.wc)}</div>{x.bar && <div style={{ fontSize: 10.5, color: x.practice ? NEON.teal : T.faint, marginTop: 2, overflowWrap: "anywhere" }}>{x.bar}</div>}</div>
-          <div style={{ textAlign: "right" }}><div style={{ fontFamily: F.d, fontSize: 14, color: x.mev >= V7.minGap && !x.bar ? NEON.green : x.practice ? NEON.teal : T.dim }}>{x.mev != null ? `${x.mev >= 0 ? "+" : ""}${(x.mev * 100).toFixed(1)}%` : "–"}</div><div style={{ fontSize: 10, color: T.dim }}>price gap</div></div>
+          <div style={{ minWidth: 0 }}><div style={{ fontSize: 13, color: T.ink, overflowWrap: "anywhere" }}>{x.label}</div><div style={{ fontSize: 12, color: T.dim, marginTop: 2, overflowWrap: "anywhere" }}>books' fair {x.fair != null ? tPct(x.fair) : "–"}{x.fairN ? ` (${x.fairN} books)` : ""} · model {tPct(x.modelP ?? x.wc)}</div>{x.bar && <div style={{ fontSize: 11, color: x.practice ? NEON.teal : T.faint, marginTop: 2, overflowWrap: "anywhere" }}>{x.bar}</div>}</div>
+          <div style={{ textAlign: "right" }}><div style={{ fontFamily: F.m, fontSize: 14, color: x.mev >= V7.minGap && !x.bar ? NEON.green : x.practice ? NEON.teal : T.dim }}>{x.mev != null ? `${x.mev >= 0 ? "+" : ""}${(x.mev * 100).toFixed(1)}%` : "–"}</div><div style={{ fontSize: 11, color: T.dim }}>price gap</div></div>
         </div>)}
-        {mkt && (mkt.a || mkt.b) && <div style={{ fontSize: 10.5, color: T.faint, marginTop: 8, lineHeight: 1.5 }}>On Kalshi (to bet or tail there; never used for the call): {[mkt.a && `${a} ${cents(mkt.a.price)}`, mkt.b && `${b} ${cents(mkt.b.price)}`].filter(Boolean).join(" · ")}</div>}
+        {mkt && (mkt.a || mkt.b) && <div style={{ fontSize: 11, color: T.faint, marginTop: 8, lineHeight: 1.5 }}>On Kalshi (to bet or tail there; never used for the call): {[mkt.a && `${a} ${cents(mkt.a.price)}`, mkt.b && `${b} ${cents(mkt.b.price)}`].filter(Boolean).join(" · ")}</div>}
       </Panel>
-      <Panel title="THE ALGO'S CALL">{tennisCall(D).map((p, i) => <p key={i} style={{ margin: i ? "10px 0 0" : 0, fontSize: 13, color: T.ink, lineHeight: 1.7 }}>{p}</p>)}</Panel>
-      <Panel title="PUBLIC BETTING"><div style={{ fontSize: 12, color: T.dim, lineHeight: 1.6 }}>The public betting sources don't post splits for tennis.</div></Panel>
+      <Panel title="The algo's call">{tennisCall(D).map((p, i) => <p key={i} style={{ margin: i ? "10px 0 0" : 0, fontSize: 13, color: T.ink, lineHeight: 1.7 }}>{p}</p>)}</Panel>
+      <Panel title="Public betting"><div style={{ fontSize: 13, color: T.dim, lineHeight: 1.6 }}>The public betting sources don't post splits for tennis.</div></Panel>
     </div>}
 
-    {tab === "rundown" && <Panel title="GAME RUNDOWN">
-      <div style={{ fontFamily: F.d, fontSize: 17, fontWeight: 700, color: "#fff", lineHeight: 1.4, marginBottom: 16, textShadow: "0 0 14px rgba(143,0,255,0.63)", overflowWrap: "anywhere" }}>{S.pA >= 0.5 ? a : b} {tPct(Math.max(S.pA, 1 - S.pA))}{live ? " from here" : ""}: {setsSorted[0][0]} the likeliest result</div>
+    {tab === "rundown" && <Panel title="Game rundown">
+      <div style={{ fontFamily: F.m, fontSize: 17, fontWeight:500, color: "#fff", lineHeight: 1.4, marginBottom: 16, overflowWrap: "anywhere" }}>{S.pA >= 0.5 ? a : b} {tPct(Math.max(S.pA, 1 - S.pA))}{live ? " from here" : ""}: {setsSorted[0][0]} the likeliest result</div>
       {sections.map((sc, i) => <div key={i} style={{ marginBottom: 16 }}>
-        <div style={{ fontFamily: F.d, fontSize: 11, letterSpacing: 1.5, color: T.chrome, marginBottom: 5 }}>{sc.title}</div>
+        <div style={{ fontFamily: F.m, fontSize: 12, color: T.chrome, marginBottom: 5 }}>{sc.title}</div>
         <div style={{ fontSize: 13, color: T.ink, opacity: .85, lineHeight: 1.8, whiteSpace: "pre-line" }}>{keepScores(sc.body)}</div></div>)}
-      <div style={{ fontSize: 10, color: T.faint, marginTop: 12 }}>Written from the sourced data and simulation output only.</div>
+      <div style={{ fontSize: 11, color: T.faint, marginTop: 12 }}>Written from the sourced data and simulation output only.</div>
     </Panel>}
 
-    {tab === "factors" && <Panel title="FACTORS" right={`${factors.length} in play`}>
+    {tab === "factors" && <Panel title="Factors" right={`${factors.length} in play`}>
       {factors.map((f, i) => <div key={i} style={{ display: "grid", gridTemplateColumns: "auto minmax(0,1fr) auto", gap: 10, alignItems: "baseline", padding: "8px 0", borderTop: i ? `1px solid ${T.line}` : "none" }}>
-        <span>{f.icon}</span>
-        <div style={{ minWidth: 0 }}><div style={{ fontSize: 13, color: T.ink }}>{f.label}</div><div style={{ fontSize: 11, color: T.dim, marginTop: 2, lineHeight: 1.5 }}>{f.desc}</div></div>
-        <span style={{ fontFamily: F.d, fontSize: 11, color: f.side === "a" ? AC : f.side === "b" ? HC : T.faint, whiteSpace: "nowrap" }}>{f.side === "a" ? a : f.side === "b" ? b : "—"}</span>
+        <Ico>{f.icon}</Ico>
+        <div style={{ minWidth: 0 }}><div style={{ fontSize: 13, color: T.ink }}>{f.label}</div><div style={{ fontSize: 12, color: T.dim, marginTop: 2, lineHeight: 1.5 }}>{f.desc}</div></div>
+        <span style={{ fontFamily: F.m, fontSize: 12, color: f.side === "a" ? AC : f.side === "b" ? HC : T.faint, whiteSpace: "nowrap" }}>{f.side === "a" ? a : f.side === "b" ? b : "—"}</span>
       </div>)}
     </Panel>}
 
-    {tab === "players" && [[A, m.ra, pa, AC], [B, m.rb, pb, HC]].map(([nm, r, p, c]) => <Panel key={nm} title={nm.toUpperCase()} color={c} right={p ? p.tour.toUpperCase() : ""}>
+    {tab === "players" && [[A, m.ra, pa, AC], [B, m.rb, pb, HC]].map(([nm, r, p, c]) => <Panel key={nm} title={nm} color={c} right={p ? p.tour.toUpperCase() : ""}>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(120px,1fr))", gap: 8 }}>
-        {[["ELO", String(Math.round(r.r))], ["ON FILE", `${r.n} matches`], ["12 MONTHS", p ? `${p.w}-${p.l}` : "–"], ["SETS", p ? `${p.sw}-${p.sl}` : "–"], ["GAMES WON", p ? tPct(rate(p.gw, p.gl) || 0) : "–"], ["TIEBREAKS", p ? `${p.tbw}-${p.tbl}` : "–"], ["STRAIGHT-SET WINS", p ? String(p.ss) : "–"], ["GAMES / BO3", p?.avg3 ? String(p.avg3) : "–"]].map(([k, v]) =>
-          <div key={k} style={{ minWidth: 0, border: `1px solid ${T.line}`, background: "rgba(9,2,17,.5)", padding: "9px 10px" }}><div style={{ fontSize: 10, color: T.faint, letterSpacing: 1 }}>{k}</div><div style={{ fontFamily: F.d, fontSize: 14, fontWeight: 700, color: T.ink, marginTop: 3 }}>{v}</div></div>)}
+        {[["ELO", String(Math.round(r.r))], ["On file", `${r.n} matches`], ["12 Months", p ? `${p.w}-${p.l}` : "–"], ["Sets", p ? `${p.sw}-${p.sl}` : "–"], ["Games won", p ? tPct(rate(p.gw, p.gl) || 0) : "–"], ["Tiebreaks", p ? `${p.tbw}-${p.tbl}` : "–"], ["Straight-set wins", p ? String(p.ss) : "–"], ["Games / BO3", p?.avg3 ? String(p.avg3) : "–"]].map(([k, v]) =>
+          <div key={k} style={{ minWidth: 0, border: `1px solid ${T.line}`, background: "rgba(9,2,17,.5)", padding: "9px 10px" }}><div style={{ fontSize: 11, color: T.faint }}>{k}</div><div style={{ fontFamily: F.m, fontSize: 14, fontWeight:500, color: T.ink, marginTop: 3 }}>{v}</div></div>)}
       </div>
-      {p?.form && <div style={{ marginTop: 12 }}><div style={{ fontSize: 10, color: T.faint, letterSpacing: 1, marginBottom: 6 }}>LAST 10 (OLDEST → NEWEST)</div>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>{p.form.split("").map((x, i) => <span key={i} style={{ width: 22, height: 22, display: "inline-flex", alignItems: "center", justifyContent: "center", fontFamily: F.d, fontSize: 11, border: `1px solid ${x === "W" ? NEON.green : NEON.red}88`, color: x === "W" ? NEON.green : NEON.red }}>{x}</span>)}</div>
-        <div style={{ fontSize: 11, color: T.dim, marginTop: 8 }}>Last played {p.last}.</div></div>}
+      {p?.form && <div style={{ marginTop: 12 }}><div style={{ fontSize: 11, color: T.faint, marginBottom: 6 }}>Last 10 (oldest → newest)</div>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>{p.form.split("").map((x, i) => <span key={i} style={{ width: 22, height: 22, display: "inline-flex", alignItems: "center", justifyContent: "center", fontFamily: F.m, fontSize: 12, border: `1px solid ${x === "W" ? NEON.green : NEON.red}88`, color: x === "W" ? NEON.green : NEON.red }}>{x}</span>)}</div>
+        <div style={{ fontSize: 12, color: T.dim, marginTop: 8 }}>Last played {p.last}.</div></div>}
     </Panel>)}
 
     {tab === "scorelines" && <div>
-      <Panel title="SET SCORES" right={`${a} first`}>
+      <Panel title="Set scores" right={`${a} first`}>
         {setsSorted.map(([k, v], i) => { const aw = +k.split("-")[0] > +k.split("-")[1], col = aw ? AC : HC;
           return <div key={k} style={{ display: "grid", gridTemplateColumns: "28px 52px minmax(0,1fr) 54px", gap: 10, alignItems: "center", padding: "9px 0", borderBottom: `1px solid ${T.line}` }}>
-            <span style={{ fontSize: 11, color: T.faint }}>#{i + 1}</span><span style={{ fontFamily: F.d, fontSize: 13, fontWeight: 700, color: col }}>{k}</span>
-            <div style={{ height: 4, background: "rgba(143,0,255,0.18)" }}><div style={{ height: "100%", width: `${(v / setsSorted[0][1]) * 100}%`, background: col, boxShadow: `0 0 8px ${col}` }}/></div>
-            <span style={{ textAlign: "right", fontSize: 12, color: col }}>{tPct(v / S.n)}</span></div>; })}
+            <span style={{ fontSize: 12, color: T.faint }}>#{i + 1}</span><span style={{ fontFamily: F.m, fontSize: 13, fontWeight:500, color: col }}>{k}</span>
+            <div style={{ height: 4, background: "rgba(143,0,255,0.18)" }}><div style={{ height: "100%", width: `${(v / setsSorted[0][1]) * 100}%`, background: col }}/></div>
+            <span style={{ textAlign: "right", fontSize: 13, color: col }}>{tPct(v / S.n)}</span></div>; })}
       </Panel>
-      <Panel title="TOTAL GAMES" right={`avg ${S.avgGames.toFixed(1)}`}>
+      <Panel title="Total games" right={`avg ${S.avgGames.toFixed(1)}`}>
         {(() => { const ks = Object.keys(S.games).map(Number).sort((x, y) => x - y), mx = Math.max(...Object.values(S.games));
           return <div style={{ display: "grid", gridTemplateColumns: `repeat(${ks.length},minmax(0,1fr))`, alignItems: "end", gap: 2, height: 110 }}>
             {ks.map(k => <div key={k} title={`${k} games: ${tPct(S.games[k] / S.n)}`} style={{ height: `${(S.games[k] / mx) * 100}%`, background: T.chrome, opacity: .8, minHeight: 1 }}/>)}
           </div>; })()}
-        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, color: T.faint, marginTop: 4 }}><span>{Math.min(...Object.keys(S.games).map(Number))}</span><span>games</span><span>{Math.max(...Object.keys(S.games).map(Number))}</span></div>
+        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: T.faint, marginTop: 4 }}><span>{Math.min(...Object.keys(S.games).map(Number))}</span><span>games</span><span>{Math.max(...Object.keys(S.games).map(Number))}</span></div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(120px,1fr))", gap: 8, marginTop: 12 }}>
-          {[Math.floor(S.avgGames) - 1.5, Math.floor(S.avgGames) + 0.5, Math.floor(S.avgGames) + 2.5].map(l => <div key={l} style={{ border: `1px solid ${T.line}`, padding: "8px 10px", fontSize: 12, color: T.ink }}>Over {l}: <b style={{ fontFamily: F.d }}>{tPct(overProb(S, l))}</b></div>)}
+          {[Math.floor(S.avgGames) - 1.5, Math.floor(S.avgGames) + 0.5, Math.floor(S.avgGames) + 2.5].map(l => <div key={l} style={{ border: `1px solid ${T.line}`, padding: "8px 10px", fontSize: 13, color: T.ink }}>Over {l}: <b style={{ fontFamily: F.m }}>{tPct(overProb(S, l))}</b></div>)}
         </div>
       </Panel>
-      <Panel title="GAME SPREAD" right={`${a} margin`}>
+      <Panel title="Game spread" right={`${a} margin`}>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(120px,1fr))", gap: 8 }}>
-          {[-4.5, -2.5, 2.5, 4.5].map(l => <div key={l} style={{ border: `1px solid ${T.line}`, padding: "8px 10px", fontSize: 12, color: T.ink }}>{a} {l > 0 ? "+" : ""}{l}: <b style={{ fontFamily: F.d }}>{tPct(coverProb(S, l))}</b></div>)}
+          {[-4.5, -2.5, 2.5, 4.5].map(l => <div key={l} style={{ border: `1px solid ${T.line}`, padding: "8px 10px", fontSize: 13, color: T.ink }}>{a} {l > 0 ? "+" : ""}{l}: <b style={{ fontFamily: F.m }}>{tPct(coverProb(S, l))}</b></div>)}
         </div>
       </Panel>
     </div>}
-    <button onClick={onBack} style={{ ...btnStyle(), width: "100%", padding: 12, marginTop: 14 }}>◂ BACK</button>
+    <button onClick={onBack} style={{ ...btnStyle(), width: "100%", padding: 12, marginTop: 14 }}>◂ Back</button>
   </Shell>;
 }
 
-const btnStyle = (on = true) => ({ padding: "9px 12px", border: `1px solid ${on ? T.chrome : T.line}`, background: on ? "rgba(143,0,255,0.2)" : "none", color: on ? "#fff" : T.faint, fontFamily: F.d, fontSize: 11, letterSpacing: 1.5, cursor: on ? "pointer" : "not-allowed" });
+const btnStyle = (on = true) => ({ padding: "9px 12px", border: `1px solid ${on ? T.chrome : T.line}`, background: on ? "rgba(143,0,255,0.2)" : "none", color: on ? "#fff" : T.faint, fontFamily: F.m, fontSize: 12, cursor: on ? "pointer" : "not-allowed" });
 
 
 // ─── APP ROOT ─────────────────────────────────────────────────────────────────
@@ -5489,25 +5470,25 @@ function BetSlipsScreen({ onBack, onTools }) {
 
   return <Shell status={me.username || "bet slips"}>
     <div style={{ display: "grid", gridTemplateColumns: "auto minmax(0,1fr)", alignItems: "center", gap: 12, marginTop: 16 }}>
-      <button onClick={onBack} style={btnStyle()}>◂ BACK</button>
-      <div style={{ ...oneLine, textAlign: "right", fontFamily: F.d, fontSize: 18, letterSpacing: 4, color: "#fff", textShadow: `0 0 14px ${T.brand}` }}>BET SLIPS</div>
+      <button onClick={onBack} style={btnStyle()}>◂ Back</button>
+      <div style={{ ...oneLine, textAlign: "right", fontFamily: F.m, fontSize: 18, color: "#fff" }}>Bet slips</div>
     </div>
-    {me.loading && <Panel><div style={{ fontSize: 12, color: T.dim }}>Loading…</div></Panel>}
-    {me.err && <Panel title="BET SLIPS" color={NEON.red}><div style={{ fontSize: 13, color: "#FF8095", lineHeight: 1.6 }}>{me.err}</div></Panel>}
+    {me.loading && <Panel><div style={{ fontSize: 13, color: T.dim }}>Loading…</div></Panel>}
+    {me.err && <Panel title="Bet slips" color={NEON.red}><div style={{ fontSize: 13, color: "#FF8095", lineHeight: 1.6 }}>{me.err}</div></Panel>}
     {!me.loading && !me.err && !me.username && <UsernamePanel onDone={u => setMe(x => ({ ...x, username: u }))}/>}
     {me.username && <>
       <nav className={me.practice ? "bb-subtabs bb-subtabs6" : "bb-subtabs"} style={{ display: "grid", marginTop: 14, border: `1px solid ${T.line}`, background: T.panel }}>
-        {[["slip", "NEW SLIP"], ["mine", "MY BETS"], ["board", "LEADERBOARD"], ["live", "LIVE TICKETS"], ["past", "PAST TICKETS"], ...(me.practice ? [["practice", "PRACTICE"]] : [])].map(([k, t]) => <button key={k} onClick={() => { setTab(k); setWho(null); setFlash(null); }} style={{ ...oneLine, padding: "12px 2px", border: "none", borderBottom: `2px solid ${tab === k ? T.chrome : "transparent"}`, background: tab === k ? "rgba(143,0,255,0.18)" : "none", color: tab === k ? "#fff" : T.dim, fontFamily: F.d, fontSize: "clamp(9px,2.8vw,11px)", letterSpacing: "clamp(0px,0.2vw,1px)", cursor: "pointer" }}>{t}</button>)}
+        {[["slip", "New slip"], ["mine", "My bets"], ["board", "Leaderboard"], ["live", "Live tickets"], ["past", "Past tickets"], ...(me.practice ? [["practice", "Practice"]] : [])].map(([k, t]) => <button key={k} onClick={() => { setTab(k); setWho(null); setFlash(null); }} style={{ ...oneLine, padding: "12px 2px", border: "none", borderBottom: `2px solid ${tab === k ? T.chrome : "transparent"}`, background: tab === k ? "rgba(143,0,255,0.18)" : "none", color: tab === k ? "#fff" : T.dim, fontFamily: F.m, fontSize: "clamp(11px,2.8vw,13px)", cursor: "pointer" }}>{t}</button>)}
       </nav>
       {tab === "slip" && <NewSlip kal={kal} onTools={onTools} onPlaced={msg => { setFlash(msg || null); setVer(v => v + 1); setTab("mine"); }}/>}
-      {tab === "live" && flash && <div style={{ marginTop: 14, padding: "10px 12px", border: `1px solid ${NEON.green}66`, background: "rgba(43,255,136,.07)", fontSize: 12, color: T.ink, lineHeight: 1.5 }}>✓ {flash}</div>}
+      {tab === "live" && flash && <div style={{ marginTop: 14, padding: "10px 12px", border: `1px solid ${NEON.green}66`, background: "rgba(43,255,136,.07)", fontSize: 13, color: T.ink, lineHeight: 1.5 }}>✓ {flash}</div>}
       {tab === "live" && <Tickets key={`live${ver}`} kind="live" onOpen={open} kal={kal} onTools={onTools} onCashed={m => { setFlash(m); setVer(v => v + 1); }} onTailed={msg => { setFlash(`${msg ? `${msg} ` : ""}Tail placed. It's in My Bets.`); setVer(v => v + 1); }}/>}
       {tab === "past" && <Tickets key={`past${ver}`} kind="past" onOpen={open}/>}
-      {tab === "mine" && flash && <div style={{ marginTop: 14, padding: "10px 12px", border: `1px solid ${NEON.green}66`, background: "rgba(43,255,136,.07)", fontSize: 12, color: T.ink, lineHeight: 1.5 }}>✓ {flash}</div>}
+      {tab === "mine" && flash && <div style={{ marginTop: 14, padding: "10px 12px", border: `1px solid ${NEON.green}66`, background: "rgba(43,255,136,.07)", fontSize: 13, color: T.ink, lineHeight: 1.5 }}>✓ {flash}</div>}
       {tab === "mine" && <Bettor key={`me${ver}`} path="slips" mine kal={kal} onCashed={m => setFlash(m)} onChange={() => setVer(v => v + 1)} onRenamed={u => { setMe(x => ({ ...x, username: u })); setVer(v => v + 1); }} username={me.username}/>}
       {tab === "board" && <Leaderboard key={`lb${ver}`} onOpen={open}/>}
       {tab === "practice" && me.practice && <PracticeTab onSlip={() => setTab("slip")}/>}
-      {tab === "user" && who && <Bettor key={`u${who}${ver}`} path={`user/${encodeURIComponent(who)}`} backLabel={{ board: "LEADERBOARD", live: "LIVE TICKETS", past: "PAST TICKETS" }[from] || "LEADERBOARD"} onBackBoard={() => setTab(from)}/>}
+      {tab === "user" && who && <Bettor key={`u${who}${ver}`} path={`user/${encodeURIComponent(who)}`} backLabel={{ board: "Leaderboard", live: "Live tickets", past: "Past tickets" }[from] || "Leaderboard"} onBackBoard={() => setTab(from)}/>}
     </>}
   </Shell>;
 }
@@ -5532,73 +5513,73 @@ function PracticeTab({ onSlip }) {
     return d.picks.filter(p => !p.res).map(p => ({ ...p, now: practiceNow(p, practiceRow(p, rows)) }))
       .sort((a, b) => (ord[a.now.state] ?? 3) - (ord[b.now.state] ?? 3) || `${a.day} ${a.now.date || ""}`.localeCompare(`${b.day} ${b.now.date || ""}`));
   }, [d, board]);
-  if (err && !d) return <Panel title="PRACTICE" color={NEON.red}><div style={{ fontSize: 13, color: "#FF8095" }}>{err}</div></Panel>;
-  if (!d) return <Panel><div style={{ fontSize: 12, color: T.dim }}>Loading…</div></Panel>;
-  if (!d.updated) return <Panel title="PRACTICE"><div style={{ fontSize: 12, color: T.dim, lineHeight: 1.6 }}>Nothing compiled yet. The next data run (every ~5 minutes) builds it.</div></Panel>;
+  if (err && !d) return <Panel title="Practice" color={NEON.red}><div style={{ fontSize: 13, color: "#FF8095" }}>{err}</div></Panel>;
+  if (!d) return <Panel><div style={{ fontSize: 13, color: T.dim }}>Loading…</div></Panel>;
+  if (!d.updated) return <Panel title="Practice"><div style={{ fontSize: 13, color: T.dim, lineHeight: 1.6 }}>Nothing compiled yet. The next data run (every ~5 minutes) builds it.</div></Panel>;
   const sports = ["All", ...d.sports.filter(s => s.rec.n + s.rec.pending > 0).map(s => s.sport)];
   const f = x => sp === "All" || x.sport === sp, tt = d.total || {};
-  const chip = (on, label, onClick, c = T.chrome) => <button key={label} onClick={onClick} style={{ padding: "6px 10px", border: `1px solid ${on ? c : T.line}`, background: on ? "rgba(143,0,255,.2)" : "none", color: on ? "#fff" : T.dim, fontFamily: F.d, fontSize: 9.5, letterSpacing: 1.2, cursor: "pointer", flex: "none" }}>{label}</button>;
+  const chip = (on, label, onClick, c = T.chrome) => <button key={label} onClick={onClick} style={{ padding: "6px 10px", border: `1px solid ${on ? c : T.line}`, background: on ? "rgba(143,0,255,.2)" : "none", color: on ? "#fff" : T.dim, fontFamily: F.m, fontSize: 11, cursor: "pointer", flex: "none" }}>{label}</button>;
   const stat = (k, v, c = T.ink, sub) => <div style={{ minWidth: 0, padding: "10px 10px", border: `1px solid ${T.line}`, background: "rgba(14,4,26,.5)" }}>
-    <div style={{ fontFamily: F.d, fontSize: 9, letterSpacing: 1.5, color: T.faint }}>{k}</div><div style={{ fontFamily: F.m, fontSize: 17, color: c, marginTop: 4, ...oneLine }}>{v}</div>{sub && <div style={{ fontSize: 10.5, color: T.dim, marginTop: 2, ...oneLine }}>{sub}</div>}</div>;
+    <div style={{ fontFamily: F.m, fontSize: 11, color: T.faint }}>{k}</div><div style={{ fontFamily: F.m, fontSize: 17, color: c, marginTop: 4, ...oneLine }}>{v}</div>{sub && <div style={{ fontSize: 11, color: T.dim, marginTop: 2, ...oneLine }}>{sub}</div>}</div>;
   const row = (key, c, top, mid, bottom) => <div key={key} style={{ padding: "9px 10px", marginBottom: 6, borderLeft: `3px solid ${c}`, background: "rgba(14,4,26,.5)", minWidth: 0 }}>
     <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", gap: 8, alignItems: "baseline" }}>{top}</div>
-    {mid && <div style={{ fontSize: 11.5, color: T.ink, marginTop: 3, overflowWrap: "anywhere", lineHeight: 1.5 }}>{mid}</div>}
-    {bottom && <div style={{ fontSize: 10.5, color: T.dim, marginTop: 2, overflowWrap: "anywhere", lineHeight: 1.5 }}>{bottom}</div>}</div>;
-  const resTag = (res, u, pending = "PENDING") => <span style={{ fontFamily: F.d, fontSize: 10, letterSpacing: 1, color: prResC(res), whiteSpace: "nowrap" }}>{res ? `${res} ${prU(u)}` : pending}</span>;
+    {mid && <div style={{ fontSize: 12, color: T.ink, marginTop: 3, overflowWrap: "anywhere", lineHeight: 1.5 }}>{mid}</div>}
+    {bottom && <div style={{ fontSize: 11, color: T.dim, marginTop: 2, overflowWrap: "anywhere", lineHeight: 1.5 }}>{bottom}</div>}</div>;
+  const resTag = (res, u, pending = "Pending") => <span style={{ fontFamily: F.m, fontSize: 11, color: prResC(res), whiteSpace: "nowrap" }}>{res ? `${res} ${prU(u)}` : pending}</span>;
   const picks = d.picks.filter(f), live = tracked.filter(f), news = d.news.filter(f);
   const inNow = tracked.filter(x => x.now.state === "in"), upNow = inNow.filter(x => x.now.now === "W").length, preN = tracked.filter(x => x.now.state === "pre").length;
-  const nowTag = { W: ["WINNING", NEON.green], L: ["LOSING", NEON.red], P: ["EVEN", NEON.gold] };
+  const nowTag = { W: ["Winning", NEON.green], L: ["Losing", NEON.red], P: ["Even", NEON.gold] };
   return <>
-    <Panel title="PRACTICE" right={`updated ${prWhen(Date.parse(d.updated))}`}>
-      <div style={{ fontSize: 12, color: T.dim, lineHeight: 1.6, marginBottom: 10 }}>Practice picks clear every v7 bar (a 2%+ price gap over the books' fair price from 6+ fresh books, model not against it) except one: the market hasn't yet shown {V7.clvMin} bets that beat the closing line on average, with the 95% lower bound above zero. Closing-line value is the proof; wins and losses this early are mostly luck.</div>
+    <Panel title="Practice" right={`updated ${prWhen(Date.parse(d.updated))}`}>
+      <div style={{ fontSize: 13, color: T.dim, lineHeight: 1.6, marginBottom: 10 }}>Practice picks clear every v7 bar (a 2%+ price gap over the books' fair price from 6+ fresh books, model not against it) except one: the market hasn't yet shown {V7.clvMin} bets that beat the closing line on average, with the 95% lower bound above zero. Closing-line value is the proof; wins and losses this early are mostly luck.</div>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(130px,1fr))", gap: 8 }}>
-        {stat("PRACTICE PICKS", `${tt.w}-${tt.l}`, T.ink, `${prU(tt.units)} · ${tt.pending} pending`)}
-        {stat("LIVE PRACTICE", board ? `${inNow.length} live` : `${tracked.length} open`, inNow.length ? NEON.teal : T.ink, board ? `${upNow} winning now · ${preN} to tail` : "checking scores…")}
-        {stat("NEWS ALERTS", `${d.news.filter(x => x.res).length} graded`, T.ink, `${d.news.length} logged`)}
+        {stat("Practice picks", `${tt.w}-${tt.l}`, T.ink, `${prU(tt.units)} · ${tt.pending} pending`)}
+        {stat("Live practice", board ? `${inNow.length} live` : `${tracked.length} open`, inNow.length ? NEON.teal : T.ink, board ? `${upNow} winning now · ${preN} to tail` : "checking scores…")}
+        {stat("News alerts", `${d.news.filter(x => x.res).length} graded`, T.ink, `${d.news.length} logged`)}
       </div>
     </Panel>
-    <Panel title="PROOF BY SPORT" right={`${V7.clvMin} bets beating the close turns a market official`}>
+    <Panel title="Proof by sport" right={`${V7.clvMin} bets beating the close turns a market official`}>
       <div style={{ display: "grid", gap: 6 }}>
         {d.sports.filter(s => s.rec.n + s.rec.pending > 0).map(s => <div key={s.sport} style={{ padding: "9px 10px", border: `1px solid ${T.line}`, background: "rgba(14,4,26,.5)", minWidth: 0 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}><b style={{ fontFamily: F.d, fontSize: 11, letterSpacing: 2, color: "#fff" }}>{s.sport}</b>
-            <span style={{ fontSize: 11, color: T.dim }}>picks {s.rec.w}-{s.rec.l}{s.rec.p ? `-${s.rec.p}` : ""} {prU(s.rec.units)}{s.rec.pending ? ` · ${s.rec.pending} pending` : ""}{(() => { const n = tracked.filter(x => x.sport === s.sport && x.now.state === "in").length; return n ? ` · ${n} live now` : ""; })()}</span></div>
+          <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}><b style={{ fontFamily: F.m, fontSize: 12, color: "#fff" }}>{s.sport}</b>
+            <span style={{ fontSize: 12, color: T.dim }}>picks {s.rec.w}-{s.rec.l}{s.rec.p ? `-${s.rec.p}` : ""} {prU(s.rec.units)}{s.rec.pending ? ` · ${s.rec.pending} pending` : ""}{(() => { const n = tracked.filter(x => x.sport === s.sport && x.now.state === "in").length; return n ? ` · ${n} live now` : ""; })()}</span></div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(3,minmax(0,1fr))", gap: 6, marginTop: 7 }}>
             {["ML", "SPR", "TOT"].map(m => { const q = s.proof[m], w = Math.min(100, (q.n / V7.clvMin) * 100), col = q.clv == null ? T.faint : q.proven ? NEON.green : q.clv < 0 ? NEON.red : NEON.gold; return <div key={m} style={{ minWidth: 0 }}>
-              <div style={{ fontSize: 10, color: T.faint, ...oneLine }}>{{ ML: "Moneyline", SPR: "Spread", TOT: "Total" }[m]} · {q.n}/{V7.clvMin}</div>
+              <div style={{ fontSize: 11, color: T.faint, ...oneLine }}>{{ ML: "Moneyline", SPR: "Spread", TOT: "Total" }[m]} · {q.n}/{V7.clvMin}</div>
               <div style={{ height: 4, background: "rgba(167,80,255,.18)", marginTop: 3 }}><div style={{ width: `${w}%`, height: 4, background: col }}/></div>
-              <div style={{ fontSize: 11, color: col, marginTop: 3, ...oneLine }}>{q.clv == null ? "no closes yet" : `CLV ${prPct(q.clv)}${q.proven ? " · proven" : ""}`}</div></div>; })}
+              <div style={{ fontSize: 12, color: col, marginTop: 3, ...oneLine }}>{q.clv == null ? "no closes yet" : `CLV ${prPct(q.clv)}${q.proven ? " · proven" : ""}`}</div></div>; })}
           </div>
         </div>)}
       </div>
     </Panel>
     <Panel>
-      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>{[["picks", `PICKS · ${picks.length}`], ["live", `LIVE · ${live.length}`], ["news", `NEWS · ${news.length}`]].map(([k, t]) => chip(view === k, t, () => { setView(k); setMore(60); }))}</div>
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>{[["picks", `Picks · ${picks.length}`], ["live", `Live · ${live.length}`], ["news", `News · ${news.length}`]].map(([k, t]) => chip(view === k, t, () => { setView(k); setMore(60); }))}</div>
       <div style={{ display: "flex", gap: 6, overflowX: "auto", marginTop: 8, paddingBottom: 2 }}>{sports.map(x => chip(sp === x, x, () => { setSp(x); setMore(60); }, NEON.teal))}</div>
       <div style={{ marginTop: 10 }}>
         {view === "picks" && (picks.length ? picks.slice(0, more).map((x, i) => row(`p${i}`, x.twoSided ? NEON.gold : prResC(x.res),
-          <><span style={{ fontSize: 12.5, color: x.twoSided ? T.dim : T.ink, ...oneLine }}><b>{x.bet}</b> {fmtAm(x.odds)}{x.book ? ` · ${x.book}` : ""}</span>{x.twoSided ? <span style={{ fontFamily: F.d, fontSize: 9.5, letterSpacing: 1, color: NEON.gold, whiteSpace: "nowrap" }}>NOT COUNTED</span> : resTag(x.res, x.u, x.status === "closed" ? "GRADING" : "PENDING")}</>,
+          <><span style={{ fontSize: 13, color: x.twoSided ? T.dim : T.ink, ...oneLine }}><b>{x.bet}</b> {fmtAm(x.odds)}{x.book ? ` · ${x.book}` : ""}</span>{x.twoSided ? <span style={{ fontFamily: F.m, fontSize: 11, color: NEON.gold, whiteSpace: "nowrap" }}>Not counted</span> : resTag(x.res, x.u, x.status === "closed" ? "Grading" : "Pending")}</>,
           `${x.sport} · ${x.away} @ ${x.home}${x.score ? ` · final ${x.score[0]}-${x.score[1]}` : ""} · ${x.day} ${x.time}`,
           <>gap {prPct(x.gap)}{x.model != null ? ` · model ${(x.model * 100).toFixed(0)}%` : ""}{x.stake != null ? ` · stake ${x.stake}u` : ""} · close {x.closeFair != null ? `${(x.closeFair * 100).toFixed(1)}% fair` : "–"} · <span style={{ color: x.clv == null ? T.dim : x.clv >= 0 ? NEON.green : NEON.red }}>CLV {prPct(x.clv)}</span> · taken {prWhen(x.at)}{x.twoSided && <span style={{ color: NEON.gold }}> · the other side of this game was logged first, so one of the two prices was stale: not counted</span>}</>))
-          : <div style={{ fontSize: 12, color: T.dim }}>No practice picks{sp !== "All" ? ` in ${sp}` : ""} in the last {d.days} days.</div>)}
+          : <div style={{ fontSize: 13, color: T.dim }}>No practice picks{sp !== "All" ? ` in ${sp}` : ""} in the last {d.days} days.</div>)}
         {view === "live" && (live.length ? live.slice(0, more).map((x, i) => { const n = x.now, leg = n.leg, on = leg && inCart.has(pickKey(leg)), tg = n.state === "in" ? nowTag[n.now] : null;
           const c = n.state === "in" ? (tg ? tg[1] : NEON.teal) : n.state === "pre" ? T.chrome : T.faint;
-          const status = n.state === "in" ? <span style={{ fontFamily: F.d, fontSize: 10, letterSpacing: 1, color: c, whiteSpace: "nowrap" }}>● {tg ? tg[0] : "LIVE"}</span>
-            : <span style={{ fontFamily: F.d, fontSize: 10, letterSpacing: 1, color: c, whiteSpace: "nowrap" }}>{n.state === "pre" ? "UPCOMING" : n.state === "post" ? "FINAL · GRADING" : "PENDING"}</span>;
+          const status = n.state === "in" ? <span style={{ fontFamily: F.m, fontSize: 11, color: c, whiteSpace: "nowrap" }}>● {tg ? tg[0] : "Live"}</span>
+            : <span style={{ fontFamily: F.m, fontSize: 11, color: c, whiteSpace: "nowrap" }}>{n.state === "pre" ? "Upcoming" : n.state === "post" ? "Final · grading" : "Pending"}</span>;
           return row(`l${i}`, c,
-            <><span style={{ fontSize: 12.5, color: T.ink, ...oneLine }}><b>{x.bet}</b> {fmtAm(x.odds)}{x.book ? ` · ${x.book}` : ""}</span>{status}</>,
+            <><span style={{ fontSize: 13, color: T.ink, ...oneLine }}><b>{x.bet}</b> {fmtAm(x.odds)}{x.book ? ` · ${x.book}` : ""}</span>{status}</>,
             `${x.sport} · ${x.away} @ ${x.home}${n.score ? ` · ${n.score[0]}-${n.score[1]}` : ""} · ${n.state === "in" || n.state === "post" ? n.detail : `${x.day} ${x.time}`}`,
             <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", gap: 8, alignItems: "center" }}>
               <span style={{ minWidth: 0 }}>gap {prPct(x.gap)}{x.model != null ? ` · model ${(x.model * 100).toFixed(0)}%` : ""}{x.stake != null ? ` · stake ${x.stake}u` : ""} · taken {prWhen(x.at)}{n.state === "off" ? " · not on today's board yet" : ""}</span>
-              {n.state === "pre" && leg && <button onClick={() => cartTail(leg, x.odds)} aria-pressed={on} style={{ padding: "6px 10px", border: `1px solid ${on ? NEON.teal : T.chrome}`, background: on ? "rgba(23,242,208,.16)" : "rgba(143,0,255,.2)", color: "#fff", fontFamily: F.d, fontSize: 9.5, letterSpacing: 1.5, cursor: "pointer", whiteSpace: "nowrap" }}>{on ? "✓ ON SLIP" : "TAIL"}</button>}
+              {n.state === "pre" && leg && <button onClick={() => cartTail(leg, x.odds)} aria-pressed={on} style={{ padding: "6px 10px", border: `1px solid ${on ? NEON.teal : T.chrome}`, background: on ? "rgba(23,242,208,.16)" : "rgba(143,0,255,.2)", color: "#fff", fontFamily: F.m, fontSize: 11, cursor: "pointer", whiteSpace: "nowrap" }}>{on ? "✓ On slip" : "Tail"}</button>}
             </div>); })
-          : <div style={{ fontSize: 12, color: T.dim }}>No open practice picks{sp !== "All" ? ` in ${sp}` : ""}. New ones show here as soon as they're taken.</div>)}
-        {view === "live" && cart.length > 0 && <button onClick={onSlip} style={{ ...btnStyle(true), width: "100%", marginTop: 4 }}>OPEN NEW SLIP · {cart.length} ON IT</button>}
+          : <div style={{ fontSize: 13, color: T.dim }}>No open practice picks{sp !== "All" ? ` in ${sp}` : ""}. New ones show here as soon as they're taken.</div>)}
+        {view === "live" && cart.length > 0 && <button onClick={onSlip} style={{ ...btnStyle(true), width: "100%", marginTop: 4 }}>Open new slip · {cart.length} on it</button>}
         {view === "news" && (news.length ? news.slice(0, more).map((x, i) => row(`n${i}`, prResC(x.res),
-          <><span style={{ fontSize: 12.5, color: T.ink, ...oneLine }}><b>{x.team}</b> · {x.player}{x.pos ? ` (${x.pos})` : ""}: {x.to}</span>{resTag(x.res, x.u)}</>,
+          <><span style={{ fontSize: 13, color: T.ink, ...oneLine }}><b>{x.team}</b> · {x.player}{x.pos ? ` (${x.pos})` : ""}: {x.to}</span>{resTag(x.res, x.u)}</>,
           `${x.sport} · bet the ${x.bet} side ${x.price != null ? `${fmtAm(x.price)}${x.venue ? ` at ${x.venue}` : ""}` : ""} · was ${x.from}`,
           `fair when seen ${x.fairAt != null ? `${(x.fairAt * 100).toFixed(1)}%` : "–"} → close ${x.closeFair != null ? `${(x.closeFair * 100).toFixed(1)}%` : "–"} · CLV ${prPct(x.clv)}${x.unmoved ? " · flagged not priced in" : ""} · ${x.day} ${x.time}`))
-          : <div style={{ fontSize: 12, color: T.dim }}>No news alerts{sp !== "All" ? ` in ${sp}` : ""}.</div>)}
-        {((view === "picks" ? picks : view === "live" ? live : news).length > more) && <button onClick={() => setMore(m => m + 100)} style={{ ...btnStyle(), width: "100%", marginTop: 4 }}>SHOW MORE</button>}
+          : <div style={{ fontSize: 13, color: T.dim }}>No news alerts{sp !== "All" ? ` in ${sp}` : ""}.</div>)}
+        {((view === "picks" ? picks : view === "live" ? live : news).length > more) && <button onClick={() => setMore(m => m + 100)} style={{ ...btnStyle(), width: "100%", marginTop: 4 }}>Show more</button>}
       </div>
     </Panel>
   </>;
@@ -5608,13 +5589,13 @@ function UsernamePanel({ onDone, current = "" }) {
   const [u, setU] = useState(current), [err, setErr] = useState(null), [busy, setBusy] = useState(false);
   const ok = USERNAME_RE.test(u.trim());
   const save = async () => { setBusy(true); setErr(null); try { const j = await api("POST", "me", { username: u.trim() }); onDone(j.username); } catch (e) { setErr(e.message); } finally { setBusy(false); } };
-  return <Panel title="PICK A USERNAME" right="shown on the leaderboards">
-    <div style={{ fontSize: 12, color: T.dim, lineHeight: 1.6, marginBottom: 10 }}>This is the name everyone sees next to your record and winnings. Your email stays private.</div>
+  return <Panel title="Pick a username" right="shown on the leaderboards">
+    <div style={{ fontSize: 13, color: T.dim, lineHeight: 1.6, marginBottom: 10 }}>This is the name everyone sees next to your record and winnings. Your email stays private.</div>
     <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", gap: 8 }}>
       <input value={u} onChange={e => setU(e.target.value)} onKeyDown={e => e.key === "Enter" && ok && !busy && save()} placeholder="3–16 letters, numbers or _" maxLength={16} style={fieldStyle()}/>
-      <button onClick={save} disabled={!ok || busy} style={{ ...btnStyle(ok && !busy), padding: "0 16px" }}>{busy ? "…" : "SAVE"}</button>
+      <button onClick={save} disabled={!ok || busy} style={{ ...btnStyle(ok && !busy), padding: "0 16px" }}>{busy ? "…" : "Save"}</button>
     </div>
-    {err && <div style={{ marginTop: 8, fontSize: 12, color: "#FF8095" }}>{err}</div>}
+    {err && <div style={{ marginTop: 8, fontSize: 13, color: "#FF8095" }}>{err}</div>}
   </Panel>;
 }
 
@@ -5629,8 +5610,8 @@ const blankLine = () => ({ id: _lineId++, text: "", odds: "", choice: null });
 function TailBox({ title, onClose, children }) {
   return <div style={{ marginTop: 8, border: `1px solid ${NEON.gold}88`, background: "rgba(255,194,38,.05)", padding: "12px" }}>
     <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", gap: 10, alignItems: "center", marginBottom: 10 }}>
-      <span style={{ minWidth: 0, fontFamily: F.d, fontSize: 11, letterSpacing: 1.5, color: NEON.gold, overflowWrap: "anywhere" }}>{title}</span>
-      <button aria-label="close tail" onClick={onClose} style={{ background: "none", border: `1px solid ${T.line}`, color: T.dim, fontFamily: F.m, fontSize: 11, padding: "4px 9px", cursor: "pointer", whiteSpace: "nowrap" }}>close</button>
+      <span style={{ minWidth: 0, fontFamily: F.m, fontSize: 12, color: NEON.gold, overflowWrap: "anywhere" }}>{title}</span>
+      <button aria-label="close tail" onClick={onClose} style={{ background: "none", border: `1px solid ${T.line}`, color: T.dim, fontFamily: F.m, fontSize: 12, padding: "4px 9px", cursor: "pointer", whiteSpace: "nowrap" }}>close</button>
     </div>
     {children}
   </div>;
@@ -5707,31 +5688,31 @@ function NewSlip({ onPlaced, kal, onTools, seed = null, onUnseed }) {
     } catch (e) { setReview(false); setErr(`${r.summary} It's on Kalshi, but saving it here failed: ${e.message} Add it again with Kalshi switched off to track it.`); }
   };
   const Box = seed ? TailBox : Panel;
-  return <Box title={seed ? `TAIL ${seed.from.toUpperCase()}` : "NEW SLIP"} right={seed ? null : board ? `${rows.filter(r => r.state === "pre").length} games open` : "loading games…"} onClose={onUnseed}>
-    {seed && <div style={{ fontSize: 12, color: T.ink, lineHeight: 1.55, marginBottom: 12 }}>
+  return <Box title={seed ? `Tail ${seed.from}` : "New slip"} right={seed ? null : board ? `${rows.filter(r => r.state === "pre").length} games open` : "loading games…"} onClose={onUnseed}>
+    {seed && <div style={{ fontSize: 13, color: T.ink, lineHeight: 1.55, marginBottom: 12 }}>
         {seed.legs.length ? <>The picks are loaded{toK ? " at Kalshi's prices." : " at their odds. Change the odds to the price you're getting."}{seed.left ? ` ${seed.left} pick${seed.left > 1 ? "s are" : " is"} already decided, so ${seed.left > 1 ? "they were" : "it was"} left off.` : ""}{seed.props ? ` ${seed.props} player prop${seed.props > 1 ? "s" : ""} from their book can't be placed here, so ${seed.props > 1 ? "they were" : "it was"} left off.` : ""}{liveSeeded && !toK ? (kal ? " Some of these games are live: switch Send to Kalshi on to bet them live." : " Some of these games are live: connect Kalshi in Tools → Kalshi to bet them live.") : ""}</> : "Every pick on that ticket is already decided, so there's nothing left to tail."}
     </div>}
-    {!seed && <div style={{ fontSize: 11, color: T.dim, lineHeight: 1.6, marginBottom: 12 }}>One pick per line: <span style={{ color: T.ink }}>Real Madrid ML</span>, <span style={{ color: T.ink }}>Lakers -3.5</span>, <span style={{ color: T.ink }}>Chiefs/Bills over 47.5</span>, <span style={{ color: T.ink }}>Arsenal draw</span>. Odds on the right. Two or more lines make a parlay. Games already underway can be bet live when the slip goes to Kalshi.</div>}
-    {!kal && onTools && <button onClick={onTools} style={{ display: "block", width: "100%", marginBottom: 12, padding: "9px 12px", border: `1px dashed ${T.line}`, background: "none", color: T.dim, fontFamily: F.m, fontSize: 11, textAlign: "left", cursor: "pointer", lineHeight: 1.5 }}>Want slips sent to your Kalshi account? Connect it in <span style={{ color: T.chrome, textDecoration: "underline" }}>Tools → Kalshi</span>.</button>}
+    {!seed && <div style={{ fontSize: 12, color: T.dim, lineHeight: 1.6, marginBottom: 12 }}>One pick per line: <span style={{ color: T.ink }}>Real Madrid ML</span>, <span style={{ color: T.ink }}>Lakers -3.5</span>, <span style={{ color: T.ink }}>Chiefs/Bills over 47.5</span>, <span style={{ color: T.ink }}>Arsenal draw</span>. Odds on the right. Two or more lines make a parlay. Games already underway can be bet live when the slip goes to Kalshi.</div>}
+    {!kal && onTools && <button onClick={onTools} style={{ display: "block", width: "100%", marginBottom: 12, padding: "9px 12px", border: `1px dashed ${T.line}`, background: "none", color: T.dim, fontFamily: F.m, fontSize: 12, textAlign: "left", cursor: "pointer", lineHeight: 1.5 }}>Want slips sent to your Kalshi account? Connect it in <span style={{ color: T.chrome, textDecoration: "underline" }}>Tools → Kalshi</span>.</button>}
     {kal && <button onClick={() => { setKOn(!kOn); setReview(false); }} aria-pressed={toK} style={{ display: "grid", gridTemplateColumns: "auto minmax(0,1fr) auto", gap: 10, alignItems: "center", width: "100%", marginBottom: 12, padding: "10px 12px", border: `1px solid ${toK ? NEON.teal : T.line}`, background: toK ? "rgba(23,242,208,.08)" : "none", color: T.ink, cursor: "pointer", textAlign: "left", fontFamily: F.m }}>
       <span style={{ width: 34, height: 18, borderRadius: 9, background: toK ? NEON.teal : T.line, position: "relative", display: "inline-block" }}><span style={{ position: "absolute", top: 2, left: toK ? 18 : 2, width: 14, height: 14, borderRadius: 7, background: "#fff", transition: "left .15s" }}/></span>
-      <span style={{ minWidth: 0, fontSize: 12, lineHeight: 1.4 }}>{toK ? `Send to Kalshi${kal.env === "demo" ? " (demo)" : ""}: priced at Kalshi's odds, confirmed before it's bought` : "Track only (not sent to Kalshi)"}</span>
-      <span style={{ fontFamily: F.d, fontSize: 10, letterSpacing: 1, color: toK ? NEON.teal : T.faint }}>{toK ? "ON" : "OFF"}</span>
+      <span style={{ minWidth: 0, fontSize: 13, lineHeight: 1.4 }}>{toK ? `Send to Kalshi${kal.env === "demo" ? " (demo)" : ""}: priced at Kalshi's odds, confirmed before it's bought` : "Track only (not sent to Kalshi)"}</span>
+      <span style={{ fontFamily: F.m, fontSize: 11, color: toK ? NEON.teal : T.faint }}>{toK ? "ON" : "OFF"}</span>
     </button>}
     <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", gap: 10, alignItems: "center", marginBottom: 12 }}>
-      <span style={{ fontSize: 10, color: T.faint, letterSpacing: 1 }}>ODDS AS</span>
+      <span style={{ fontSize: 11, color: T.faint }}>Odds as</span>
       <div role="group" aria-label="odds format" style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(0,auto))", border: `1px solid ${T.line}` }}>
-        {[["am", "−120"], ["pct", "54%"]].map(([k, t]) => <button key={k} onClick={() => setFmt(k)} aria-pressed={fmt === k} aria-label={k === "am" ? "American odds" : "percent odds"} style={{ padding: "7px 14px", border: "none", background: fmt === k ? "rgba(143,0,255,0.3)" : "none", color: fmt === k ? "#fff" : T.dim, fontFamily: F.d, fontSize: 12, cursor: "pointer", whiteSpace: "nowrap" }}>{t}</button>)}
+        {[["am", "−120"], ["pct", "54%"]].map(([k, t]) => <button key={k} onClick={() => setFmt(k)} aria-pressed={fmt === k} aria-label={k === "am" ? "American odds" : "percent odds"} style={{ padding: "7px 14px", border: "none", background: fmt === k ? "rgba(143,0,255,0.3)" : "none", color: fmt === k ? "#fff" : T.dim, fontFamily: F.m, fontSize: 13, cursor: "pointer", whiteSpace: "nowrap" }}>{t}</button>)}
       </div>
     </div>
-    <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) 72px 40px", gap: 8, fontSize: 10, color: T.faint, letterSpacing: 1, marginBottom: 6 }}><span>PICK</span><span>{toK ? "KALSHI" : fmt === "pct" ? "ODDS %" : "ODDS"}</span><span/></div>
+    <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) 72px 40px", gap: 8, fontSize: 11, color: T.faint, marginBottom: 6 }}><span>Pick</span><span>{toK ? "Kalshi" : fmt === "pct" ? "Odds %" : "Odds"}</span><span/></div>
     {read.map((x, i) => {
       const last = i === read.length - 1;
       return <div key={x.l.id} style={{ marginBottom: 12 }}>
         <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) 72px 40px", gap: 8 }}>
-          <input aria-label={`pick ${i + 1}`} value={x.l.text} onChange={e => set(x.l.id, { text: e.target.value, choice: null, seed: null })} placeholder={i ? "Another pick" : "Real Madrid ML"} style={x.leg ? { ...fieldStyle(NEON.green), color: NEON.green, fontWeight: 700 } : fieldStyle()}/>
-          {toK ? <input aria-label={`odds ${i + 1}`} readOnly value={rd[i].k?.ok ? (fmt === "pct" ? `${Math.round(rd[i].k.price * 100)}%` : fmtAm(rd[i].k.am)) : ""} placeholder="Kalshi" title="Kalshi's current price" style={{ ...fieldStyle(NEON.teal), textAlign: "right", fontFamily: F.d, padding: "11px 8px", color: "#fff" }}/>
-            : <input aria-label={`odds ${i + 1}`} value={x.l.odds} onChange={e => set(x.l.id, { odds: (fmt === "pct" ? e.target.value.replace(/[^\d.%]/g, "") : e.target.value.replace(/[^\d+-]/g, "")).slice(0, 7) })} placeholder={fmt === "pct" ? "52.4" : "-110"} inputMode={fmt === "pct" ? "decimal" : "numeric"} style={{ ...fieldStyle(), textAlign: "right", fontFamily: F.d, padding: "11px 8px", color: x.l.odds && x.odds == null ? "#FF8095" : T.ink }}/>}
+          <input aria-label={`pick ${i + 1}`} value={x.l.text} onChange={e => set(x.l.id, { text: e.target.value, choice: null, seed: null })} placeholder={i ? "Another pick" : "Real Madrid ML"} style={x.leg ? { ...fieldStyle(NEON.green), color: NEON.green, fontWeight:500 } : fieldStyle()}/>
+          {toK ? <input aria-label={`odds ${i + 1}`} readOnly value={rd[i].k?.ok ? (fmt === "pct" ? `${Math.round(rd[i].k.price * 100)}%` : fmtAm(rd[i].k.am)) : ""} placeholder="Kalshi" title="Kalshi's current price" style={{ ...fieldStyle(NEON.teal), textAlign: "right", fontFamily: F.m, padding: "11px 8px", color: "#fff" }}/>
+            : <input aria-label={`odds ${i + 1}`} value={x.l.odds} onChange={e => set(x.l.id, { odds: (fmt === "pct" ? e.target.value.replace(/[^\d.%]/g, "") : e.target.value.replace(/[^\d+-]/g, "")).slice(0, 7) })} placeholder={fmt === "pct" ? "52.4" : "-110"} inputMode={fmt === "pct" ? "decimal" : "numeric"} style={{ ...fieldStyle(), textAlign: "right", fontFamily: F.m, padding: "11px 8px", color: x.l.odds && x.odds == null ? "#FF8095" : T.ink }}/>}
           {last
             ? <button aria-label="add a line" onClick={() => setLines(ls => [...ls, blankLine()])} style={{ ...btnStyle(), padding: 0, fontSize: 18 }}>+</button>
             : <button aria-label={`remove line ${i + 1}`} onClick={() => setLines(ls => ls.filter(l => l.id !== x.l.id))} style={{ ...btnStyle(false), padding: 0, fontSize: 16, cursor: "pointer", color: T.dim }}>×</button>}
@@ -5740,28 +5721,28 @@ function NewSlip({ onPlaced, kal, onTools, seed = null, onUnseed }) {
         {toK && x.leg && (x.leg.kalshi || x.leg.state === "pre" || x.leg.state === "in") && <KalshiLine k={rd[i].k} onLine={line => set(x.l.id, { kline: line })}/>}
       </div>;
     })}
-    <div style={{ fontSize: 10, color: T.faint, letterSpacing: 1, margin: "4px 0 6px" }}>BET AMOUNT</div>
+    <div style={{ fontSize: 11, color: T.faint, margin: "4px 0 6px" }}>Bet amount</div>
     <div style={{ position: "relative" }}>
-      <span style={{ position: "absolute", left: 12, top: "50%", transform: "translateY(-50%)", color: T.dim, fontFamily: F.d }}>$</span>
-      <input aria-label="bet amount" value={stake} onChange={e => setStake(e.target.value.replace(/[^\d.]/g, "").slice(0, 10))} placeholder="10.00" inputMode="decimal" style={{ ...fieldStyle(), paddingLeft: 26, fontFamily: F.d }}/>
+      <span style={{ position: "absolute", left: 12, top: "50%", transform: "translateY(-50%)", color: T.dim, fontFamily: F.m }}>$</span>
+      <input aria-label="bet amount" value={stake} onChange={e => setStake(e.target.value.replace(/[^\d.]/g, "").slice(0, 10))} placeholder="10.00" inputMode="decimal" style={{ ...fieldStyle(), paddingLeft: 26, fontFamily: F.m }}/>
     </div>
     <div style={{ marginTop: 12, border: `1px solid ${T.line}`, background: "rgba(143,0,255,.07)", padding: "12px" }}>
       <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", gap: 10, alignItems: "baseline" }}>
-        <span style={{ ...oneLine, fontFamily: F.d, fontSize: 11, letterSpacing: 2, color: T.chrome }}>{used.length > 1 ? `PARLAY · ${used.length} LEGS` : "STRAIGHT BET"}</span>
-        <span style={{ fontFamily: F.d, fontSize: 20, fontWeight: 700, color: "#fff", whiteSpace: "nowrap" }}>{toK && used.length > 1 ? "QUOTE" : price ? oddsAs(price.am, fmt) : "–"}</span>
+        <span style={{ ...oneLine, fontFamily: F.m, fontSize: 12, color: T.chrome }}>{used.length > 1 ? `Parlay · ${used.length} legs` : "Straight bet"}</span>
+        <span style={{ fontFamily: F.m, fontSize: 20, fontWeight:500, color: "#fff", whiteSpace: "nowrap" }}>{toK && used.length > 1 ? "Quote" : price ? oddsAs(price.am, fmt) : "–"}</span>
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(3,minmax(0,1fr))", gap: 8, marginTop: 10 }}>
-        {(toK && used.length === 1 && rd.find(x => !x.empty)?.k?.ok && amt > 0 ? (z => [["COST", cash(z.cost)], ["TO WIN", cash(z.payout - z.cost)], ["PAYOUT", cash(z.payout)]])(sizeOrder(amt, rd.find(x => !x.empty).k.price))
-          : toK && used.length > 1 ? [["BET", amt > 0 ? cash(amt) : "–"], ["PRICE", "on request"], ["PAYOUT", "with quote"]]
-          : [["BET", amt > 0 ? cash(amt) : "–"], ["TO WIN", price?.profit != null ? cash(price.profit) : "–"], ["PAYOUT", price?.payout != null ? cash(price.payout) : "–"]]).map(([k, v]) =>
-          <div key={k} style={{ minWidth: 0 }}><div style={{ fontSize: 10, color: T.faint, letterSpacing: 1 }}>{k}</div><div style={{ ...oneLine, fontFamily: F.d, fontSize: 14, color: k === "TO WIN" ? NEON.green : T.ink, marginTop: 3 }}>{v}</div></div>)}
+        {(toK && used.length === 1 && rd.find(x => !x.empty)?.k?.ok && amt > 0 ? (z => [["Cost", cash(z.cost)], ["To win", cash(z.payout - z.cost)], ["Payout", cash(z.payout)]])(sizeOrder(amt, rd.find(x => !x.empty).k.price))
+          : toK && used.length > 1 ? [["BET", amt > 0 ? cash(amt) : "–"], ["Price", "on request"], ["Payout", "with quote"]]
+          : [["BET", amt > 0 ? cash(amt) : "–"], ["To win", price?.profit != null ? cash(price.profit) : "–"], ["Payout", price?.payout != null ? cash(price.payout) : "–"]]).map(([k, v]) =>
+          <div key={k} style={{ minWidth: 0 }}><div style={{ fontSize: 11, color: T.faint }}>{k}</div><div style={{ ...oneLine, fontFamily: F.m, fontSize: 14, color: k === "To win" ? NEON.green : T.ink, marginTop: 3 }}>{v}</div></div>)}
       </div>
     </div>
-    {err && <div style={{ marginTop: 10, padding: "10px 12px", border: "1px solid #FF335566", background: "rgba(255,51,85,.08)", fontSize: 12, color: "#FF8095", lineHeight: 1.5 }}>{err}</div>}
-    {note && <div style={{ marginTop: 10, padding: "10px 12px", border: `1px solid ${NEON.green}66`, background: "rgba(43,255,136,.07)", fontSize: 12, color: T.ink, lineHeight: 1.5 }}>{note}</div>}
+    {err && <div style={{ marginTop: 10, padding: "10px 12px", border: "1px solid #FF335566", background: "rgba(255,51,85,.08)", fontSize: 13, color: "#FF8095", lineHeight: 1.5 }}>{err}</div>}
+    {note && <div style={{ marginTop: 10, padding: "10px 12px", border: `1px solid ${NEON.green}66`, background: "rgba(43,255,136,.07)", fontSize: 13, color: T.ink, lineHeight: 1.5 }}>{note}</div>}
     {review && toK ? <KalshiReview kal={kal} plan={used.map(x => ({ k: x.k }))} stake={amt} onDone={kalshiDone} onCancel={() => setReview(false)}/>
-      : <button onClick={place} disabled={!canPlace} style={{ width: "100%", marginTop: 12, padding: 14, border: `1px solid ${canPlace ? (toK ? NEON.teal : T.chrome) : T.line}`, background: canPlace ? (toK ? "rgba(23,242,208,.18)" : "rgba(143,0,255,0.3)") : "none", color: canPlace ? "#fff" : T.faint, fontFamily: F.d, fontSize: 13, letterSpacing: 3, cursor: canPlace ? "pointer" : "not-allowed" }}>{busy ? "PLACING…" : used.some(x => !x.leg) ? "TAP A PICK ON EVERY LINE" : toK ? "REVIEW ON KALSHI" : "PLACE SLIP"}</button>}
-    {board && board.reached < board.tried && <div style={{ fontSize: 10, color: T.faint, marginTop: 8 }}>{board.tried - board.reached} of {board.tried} scoreboards didn't answer; some games may be missing.</div>}
+      : <button onClick={place} disabled={!canPlace} style={{ width: "100%", marginTop: 12, padding: 14, border: `1px solid ${canPlace ? (toK ? NEON.teal : T.chrome) : T.line}`, background: canPlace ? (toK ? "rgba(23,242,208,.18)" : "rgba(143,0,255,0.3)") : "none", color: canPlace ? "#fff" : T.faint, fontFamily: F.m, fontSize: 13, cursor: canPlace ? "pointer" : "not-allowed" }}>{busy ? "Placing…" : used.some(x => !x.leg) ? "Tap a pick on every line" : toK ? "Review on Kalshi" : "Place slip"}</button>}
+    {board && board.reached < board.tried && <div style={{ fontSize: 11, color: T.faint, marginTop: 8 }}>{board.tried - board.reached} of {board.tried} scoreboards didn't answer; some games may be missing.</div>}
   </Box>;
 }
 // ─── KALSHI on the slip: each person's own key, kept on their device; every order confirmed before it's sent ─────
@@ -5896,29 +5877,29 @@ function KalshiPanel({ username, kal, setKal }) {
     } catch (e) { setErr(e.message); } finally { setBusy(false); }
   };
   const file = async f => { if (f) setPem(await f.text()); };
-  if (kal) return <><Panel title="KALSHI" right={kal.env === "demo" ? "DEMO (practice money)" : "LIVE"} color={NEON.green}>
+  if (kal) return <><Panel title="Kalshi" right={kal.env === "demo" ? "Demo (practice money)" : "Live"} color={NEON.green}>
     <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(140px,1fr))", gap: 8 }}>
-      {[["STATUS", "Connected", NEON.green], ["API KEY", `••••${kal.tail || ""}`, T.ink], ["BALANCE", bal == null ? "…" : bal.ok ? kalshiMoney(bal.v) : "—", T.ink]].map(([k, v, c]) => <div key={k} style={{ minWidth: 0, border: `1px solid ${T.line}`, background: "rgba(9,2,17,.5)", padding: "9px 10px" }}>
-        <div style={{ fontSize: 10, color: T.faint, letterSpacing: 1 }}>{k}</div><div style={{ fontFamily: F.d, fontSize: 14, fontWeight: 700, color: c, marginTop: 3, overflowWrap: "anywhere" }}>{v}</div></div>)}
+      {[["Status", "Connected", NEON.green], ["API key", `••••${kal.tail || ""}`, T.ink], ["Balance", bal == null ? "…" : bal.ok ? kalshiMoney(bal.v) : "—", T.ink]].map(([k, v, c]) => <div key={k} style={{ minWidth: 0, border: `1px solid ${T.line}`, background: "rgba(9,2,17,.5)", padding: "9px 10px" }}>
+        <div style={{ fontSize: 11, color: T.faint }}>{k}</div><div style={{ fontFamily: F.m, fontSize: 14, fontWeight:500, color: c, marginTop: 3, overflowWrap: "anywhere" }}>{v}</div></div>)}
     </div>
-    {bal && !bal.ok && <div style={{ marginTop: 10, fontSize: 12, color: "#FF8095", lineHeight: 1.5 }}>{bal.msg}</div>}
-    <div style={{ fontSize: 12, color: T.dim, lineHeight: 1.7, marginTop: 12 }}>Your key is saved on this device only, in a form even this site can't read back. Each order is signed here and passed to Kalshi; the site's server never sees your key. On another phone or computer, add it there too.</div>
-    <button onClick={async () => { await forgetKey(username); setKal(null); }} style={{ ...btnStyle(), marginTop: 12 }}>REMOVE KEY FROM THIS DEVICE</button>
+    {bal && !bal.ok && <div style={{ marginTop: 10, fontSize: 13, color: "#FF8095", lineHeight: 1.5 }}>{bal.msg}</div>}
+    <div style={{ fontSize: 13, color: T.dim, lineHeight: 1.7, marginTop: 12 }}>Your key is saved on this device only, in a form even this site can't read back. Each order is signed here and passed to Kalshi; the site's server never sees your key. On another phone or computer, add it there too.</div>
+    <button onClick={async () => { await forgetKey(username); setKal(null); }} style={{ ...btnStyle(), marginTop: 12 }}>Remove key from this device</button>
   </Panel><SyncPanel kal={kal}/></>;
   const ok = keyId.trim().length > 8 && /BEGIN/.test(pem) && !busy;
-  return <Panel title="CONNECT KALSHI" right="your own API key">
-    <div style={{ fontSize: 12, color: T.dim, lineHeight: 1.7 }}>On kalshi.com: Account &amp; security → API Keys → Create key. Copy the Key ID and download the private key file, then add both here. The key stays on this device: it's stored so even this site can't read it back, every order is signed here, and nothing is sent to Kalshi until you confirm it.</div>
-    <div style={{ fontSize: 10, color: T.faint, letterSpacing: 1, margin: "12px 0 6px" }}>ACCOUNT</div>
+  return <Panel title="Connect Kalshi" right="your own API key">
+    <div style={{ fontSize: 13, color: T.dim, lineHeight: 1.7 }}>On kalshi.com: Account &amp; security → API Keys → Create key. Copy the Key ID and download the private key file, then add both here. The key stays on this device: it's stored so even this site can't read it back, every order is signed here, and nothing is sent to Kalshi until you confirm it.</div>
+    <div style={{ fontSize: 11, color: T.faint, margin: "12px 0 6px" }}>Account</div>
     <div style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", border: `1px solid ${T.line}` }}>
-      {[["live", "LIVE"], ["demo", "DEMO (practice)"]].map(([k, t]) => <button key={k} onClick={() => setEnv(k)} style={{ padding: "10px 4px", border: "none", background: env === k ? "rgba(143,0,255,0.22)" : "none", borderBottom: `2px solid ${env === k ? T.chrome : "transparent"}`, color: env === k ? "#fff" : T.dim, fontFamily: F.d, fontSize: 11, letterSpacing: 1, cursor: "pointer" }}>{t}</button>)}
+      {[["live", "Live"], ["demo", "Demo (practice)"]].map(([k, t]) => <button key={k} onClick={() => setEnv(k)} style={{ padding: "10px 4px", border: "none", background: env === k ? "rgba(143,0,255,0.22)" : "none", borderBottom: `2px solid ${env === k ? T.chrome : "transparent"}`, color: env === k ? "#fff" : T.dim, fontFamily: F.m, fontSize: 12, cursor: "pointer" }}>{t}</button>)}
     </div>
-    <div style={{ fontSize: 10, color: T.faint, letterSpacing: 1, margin: "12px 0 6px" }}>KEY ID</div>
+    <div style={{ fontSize: 11, color: T.faint, margin: "12px 0 6px" }}>Key ID</div>
     <input aria-label="Kalshi key ID" value={keyId} onChange={e => setKeyId(e.target.value)} placeholder="a952bcbe-ec3b-4b5b-b8f9-…" autoComplete="off" spellCheck={false} style={fieldStyle()}/>
-    <div style={{ fontSize: 10, color: T.faint, letterSpacing: 1, margin: "12px 0 6px" }}>PRIVATE KEY</div>
-    <textarea aria-label="Kalshi private key" value={pem} onChange={e => setPem(e.target.value)} placeholder={"-----BEGIN RSA PRIVATE KEY-----\n…\n-----END RSA PRIVATE KEY-----"} rows={5} autoComplete="off" spellCheck={false} style={{ ...fieldStyle(), fontSize: 11, resize: "vertical", lineHeight: 1.4 }}/>
-    <label style={{ display: "inline-block", marginTop: 8, fontSize: 11, color: T.chrome, cursor: "pointer", textDecoration: "underline" }}>or choose the key file<input type="file" accept=".key,.pem,.txt" onChange={e => file(e.target.files?.[0])} style={{ display: "none" }}/></label>
-    {err && <div style={{ marginTop: 10, padding: "10px 12px", border: "1px solid #FF335566", background: "rgba(255,51,85,.08)", fontSize: 12, color: "#FF8095", lineHeight: 1.5 }}>{err}</div>}
-    <button onClick={save} disabled={!ok} style={{ width: "100%", marginTop: 12, padding: 13, border: `1px solid ${ok ? T.chrome : T.line}`, background: ok ? "rgba(143,0,255,0.3)" : "none", color: ok ? "#fff" : T.faint, fontFamily: F.d, fontSize: 12, letterSpacing: 2, cursor: ok ? "pointer" : "not-allowed" }}>{busy ? "CHECKING WITH KALSHI…" : "SAVE ON THIS DEVICE"}</button>
+    <div style={{ fontSize: 11, color: T.faint, margin: "12px 0 6px" }}>Private key</div>
+    <textarea aria-label="Kalshi private key" value={pem} onChange={e => setPem(e.target.value)} placeholder={"-----BEGIN RSA PRIVATE KEY-----\n…\n-----END RSA PRIVATE KEY-----"} rows={5} autoComplete="off" spellCheck={false} style={{ ...fieldStyle(), fontSize: 12, resize: "vertical", lineHeight: 1.4 }}/>
+    <label style={{ display: "inline-block", marginTop: 8, fontSize: 12, color: T.chrome, cursor: "pointer", textDecoration: "underline" }}>or choose the key file<input type="file" accept=".key,.pem,.txt" onChange={e => file(e.target.files?.[0])} style={{ display: "none" }}/></label>
+    {err && <div style={{ marginTop: 10, padding: "10px 12px", border: "1px solid #FF335566", background: "rgba(255,51,85,.08)", fontSize: 13, color: "#FF8095", lineHeight: 1.5 }}>{err}</div>}
+    <button onClick={save} disabled={!ok} style={{ width: "100%", marginTop: 12, padding: 13, border: `1px solid ${ok ? T.chrome : T.line}`, background: ok ? "rgba(143,0,255,0.3)" : "none", color: ok ? "#fff" : T.faint, fontFamily: F.m, fontSize: 13, cursor: ok ? "pointer" : "not-allowed" }}>{busy ? "Checking with Kalshi…" : "Save on this device"}</button>
   </Panel>;
 }
 
@@ -5942,11 +5923,11 @@ function SyncPanel({ kal }) {
     try { const r = await api("DELETE", "kalshi-sync"); if (r.keyId && r.env === kal.env) await kalshiCall(kal, "DELETE", `api_keys/${encodeURIComponent(r.keyId)}`).catch(() => {}); await load(); }
     catch (e) { setErr(e.message); } finally { setBusy(false); }
   };
-  return <Panel title="KEEP MY KALSHI SYNCED" right={st?.on ? "ON" : "OFF"} color={st?.on ? NEON.green : T.chrome}>
-    <div style={{ fontSize: 12, color: T.dim, lineHeight: 1.7 }}>Bets you make in the Kalshi app show up on Live Tickets even when you're not on this site. Turning it on makes a separate <b style={{ color: T.ink }}>read-only</b> Kalshi key for the site: it can see your positions but can't place trades or move money. Your trading key stays on this device. Turn it off any time and that read-only key is deleted.</div>
-    {st?.on && <div style={{ marginTop: 10, fontSize: 12, color: T.ink, lineHeight: 1.6 }}>On · read-only key ••••{st.tail}{st.synced ? ` · last synced ${new Date(st.synced).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}` : ""}{st.error ? <span style={{ color: "#FF8095" }}> · {st.error}</span> : null}</div>}
-    {err && <div style={{ marginTop: 10, padding: "10px 12px", border: "1px solid #FF335566", background: "rgba(255,51,85,.08)", fontSize: 12, color: "#FF8095", lineHeight: 1.5 }}>{err}</div>}
-    {st && <button onClick={st.on ? off : on} disabled={busy} aria-label={st.on ? "turn off sync" : "turn on sync"} style={{ ...btnStyle(!busy), width: "100%", marginTop: 12, padding: 12 }}>{busy ? "…" : st.on ? "TURN OFF (DELETES THE READ-ONLY KEY)" : "TURN ON"}</button>}
+  return <Panel title="Keep my Kalshi synced" right={st?.on ? "ON" : "OFF"} color={st?.on ? NEON.green : T.chrome}>
+    <div style={{ fontSize: 13, color: T.dim, lineHeight: 1.7 }}>Bets you make in the Kalshi app show up on Live Tickets even when you're not on this site. Turning it on makes a separate <b style={{ color: T.ink }}>read-only</b> Kalshi key for the site: it can see your positions but can't place trades or move money. Your trading key stays on this device. Turn it off any time and that read-only key is deleted.</div>
+    {st?.on && <div style={{ marginTop: 10, fontSize: 13, color: T.ink, lineHeight: 1.6 }}>On · read-only key ••••{st.tail}{st.synced ? ` · last synced ${new Date(st.synced).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}` : ""}{st.error ? <span style={{ color: "#FF8095" }}> · {st.error}</span> : null}</div>}
+    {err && <div style={{ marginTop: 10, padding: "10px 12px", border: "1px solid #FF335566", background: "rgba(255,51,85,.08)", fontSize: 13, color: "#FF8095", lineHeight: 1.5 }}>{err}</div>}
+    {st && <button onClick={st.on ? off : on} disabled={busy} aria-label={st.on ? "turn off sync" : "turn on sync"} style={{ ...btnStyle(!busy), width: "100%", marginTop: 12, padding: 12 }}>{busy ? "…" : st.on ? "Turn off (deletes the read-only key)" : "Turn on"}</button>}
   </Panel>;
 }
 
@@ -5957,15 +5938,15 @@ function ToolsScreen({ onBack, start = "book", onTab }) {
   useEffect(() => { if (me.username) savedKey(me.username).then(k => setKal(k || null)).catch(() => setKal(null)); }, [me.username]);
   return <Shell status="tools">
     <div style={{ display: "grid", gridTemplateColumns: "auto minmax(0,1fr)", alignItems: "center", gap: 12, marginTop: 16 }}>
-      <button onClick={onBack} style={btnStyle()}>◂ BACK</button>
-      <div style={{ textAlign: "right", fontFamily: F.d, fontSize: 18, letterSpacing: 4, color: "#fff", textShadow: `0 0 14px ${T.brand}` }}>TOOLS</div>
+      <button onClick={onBack} style={btnStyle()}>◂ Back</button>
+      <div style={{ textAlign: "right", fontFamily: F.m, fontSize: 18, color: "#fff" }}>Tools</div>
     </div>
     <nav style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", marginTop: 14, border: `1px solid ${T.line}`, background: T.panel }}>
-      {[["book", "THE BOOK"], ["kalshi", kal ? "KALSHI ✓" : "KALSHI"]].map(([k, t]) => <button key={k} onClick={() => setTab(k)} style={{ padding: "12px 4px", border: "none", borderBottom: `2px solid ${tab === k ? T.chrome : "transparent"}`, background: tab === k ? "rgba(143,0,255,0.18)" : "none", color: tab === k ? "#fff" : T.dim, fontFamily: F.d, fontSize: 11, letterSpacing: 1.5, cursor: "pointer" }}>{t}</button>)}
+      {[["book", "The book"], ["kalshi", kal ? "Kalshi ✓" : "Kalshi"]].map(([k, t]) => <button key={k} onClick={() => setTab(k)} style={{ padding: "12px 4px", border: "none", borderBottom: `2px solid ${tab === k ? T.chrome : "transparent"}`, background: tab === k ? "rgba(143,0,255,0.18)" : "none", color: tab === k ? "#fff" : T.dim, fontFamily: F.m, fontSize: 12, cursor: "pointer" }}>{t}</button>)}
     </nav>
     {tab === "book" && <TheBook/>}
     {tab === "kalshi" && <>
-      {me.loading && <Panel><div style={{ fontSize: 12, color: T.dim }}>Loading…</div></Panel>}
+      {me.loading && <Panel><div style={{ fontSize: 13, color: T.dim }}>Loading…</div></Panel>}
       {me.err && <Panel color={NEON.red}><div style={{ fontSize: 13, color: "#FF8095", lineHeight: 1.6 }}>{me.err}</div></Panel>}
       {!me.loading && !me.err && !me.username && <UsernamePanel onDone={u => setMe({ username: u })}/>}
       {me.username && <KalshiPanel username={me.username} kal={kal} setKal={setKal}/>}
@@ -5977,11 +5958,11 @@ function ToolsScreen({ onBack, start = "book", onTab }) {
 const BOOK_C = { H: { bg: "rgba(241,230,255,.06)", fg: T.ink }, S: { bg: "rgba(255,194,38,.85)", fg: "#1a0f00" }, D: { bg: "rgba(43,255,136,.78)", fg: "#03140a" }, Ds: { bg: "rgba(23,242,208,.62)", fg: "#021412" },
   Y: { bg: "rgba(43,255,136,.78)", fg: "#03140a" }, N: { bg: "rgba(241,230,255,.06)", fg: T.dim }, "Y/N": { bg: "rgba(23,242,208,.62)", fg: "#021412" }, SUR: { bg: "rgba(255,51,85,.82)", fg: "#fff" }, "-": { bg: "transparent", fg: "transparent" } };
 function BookGrid({ title, rows }) {
-  const cell = { display: "flex", alignItems: "center", justifyContent: "center", height: "clamp(24px,6.4vw,34px)", fontFamily: F.d, fontWeight: 700, fontSize: "clamp(8px,2.5vw,13px)", letterSpacing: 0, whiteSpace: "nowrap", overflow: "hidden" };
+  const cell = { display: "flex", alignItems: "center", justifyContent: "center", height: "clamp(24px,6.4vw,34px)", fontFamily: F.m, fontWeight:500, fontSize: "clamp(11px,2.5vw,13px)", whiteSpace: "nowrap", overflow: "hidden" };
   const cols = "minmax(34px,1.15fr) repeat(10,minmax(0,1fr))";
   return <Panel title={title} right="dealer upcard →">
     <div style={{ display: "grid", gridTemplateColumns: cols, gap: 2 }}>
-      <span style={{ ...cell, color: T.faint, fontSize: "clamp(7px,2.1vw,10px)" }}>HAND</span>
+      <span style={{ ...cell, color: T.faint, fontSize: "clamp(11px,2.1vw,12px)" }}>Hand</span>
       {UP.map(u => <span key={u} style={{ ...cell, color: T.chrome, background: "rgba(143,0,255,.16)" }}>{u}</span>)}
       {rows.map(([k, r]) => [
         <span key={`k${k}`} style={{ ...cell, justifyContent: "flex-start", paddingLeft: 4, color: "#fff", background: "rgba(143,0,255,.10)", fontSize: k.length > 4 ? "clamp(7px,2.1vw,11px)" : cell.fontSize }}>{k}</span>,
@@ -5996,37 +5977,37 @@ const HAND_OPTS = [...Array.from({ length: 17 }, (_, i) => ({ v: `h${21 - i}`, t
 function TheBook() {
   const [hand, setHand] = useState("h16"), [up, setUp] = useState("10"), [das, setDas] = useState(true), [sur, setSur] = useState(true);
   const h = HAND_OPTS.find(o => o.v === hand), call = bookCall(h.h, up, { das, surrender: sur }), c = BOOK_C[call.code] || BOOK_C.H;
-  const tog = (on, set, label) => <button onClick={() => set(!on)} aria-pressed={on} style={{ padding: "8px 6px", border: `1px solid ${on ? T.chrome : T.line}`, background: on ? "rgba(143,0,255,.2)" : "none", color: on ? "#fff" : T.dim, fontFamily: F.m, fontSize: 11, cursor: "pointer", lineHeight: 1.35, overflowWrap: "anywhere" }}>{on ? "✓ " : ""}{label}</button>;
+  const tog = (on, set, label) => <button onClick={() => set(!on)} aria-pressed={on} style={{ padding: "8px 6px", border: `1px solid ${on ? T.chrome : T.line}`, background: on ? "rgba(143,0,255,.2)" : "none", color: on ? "#fff" : T.dim, fontFamily: F.m, fontSize: 12, cursor: "pointer", lineHeight: 1.35, overflowWrap: "anywhere" }}>{on ? "✓ " : ""}{label}</button>;
   return <>
-    <Panel color={NEON.gold} style={{ marginTop: 14 }}>
+    <Panel color={T.chrome} style={{ marginTop: 14 }}>
       <div style={{ textAlign: "center" }}>
-        <div style={{ fontFamily: F.d, fontSize: "clamp(22px,7vw,34px)", fontWeight: 900, letterSpacing: 4, color: "#fff", textShadow: `0 0 18px ${NEON.gold}88` }}>THE BOOK</div>
-        <div style={{ fontSize: 12, color: T.dim, marginTop: 6, lineHeight: 1.6 }}>Blackjack basic strategy · Bobby's Boardroom edition</div>
+        <div style={{ fontFamily: F.m, fontSize: "clamp(22px,7vw,34px)", fontWeight:500, color: "#fff" }}>The book</div>
+        <div style={{ fontSize: 13, color: T.dim, marginTop: 6, lineHeight: 1.6 }}>Blackjack basic strategy · Bobby's Boardroom edition</div>
       </div>
     </Panel>
-    <Panel title="WHAT DO I DO?" right="your hand vs the dealer">
+    <Panel title="What do i do?" right="your hand vs the dealer">
       <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr)", gap: 10 }}>
-        <label style={{ fontSize: 10, color: T.faint, letterSpacing: 1 }}>YOUR HAND
-          <select aria-label="your hand" value={hand} onChange={e => setHand(e.target.value)} style={{ ...fieldStyle(), marginTop: 6, fontFamily: F.d, appearance: "auto" }}>{HAND_OPTS.map(o => <option key={o.v} value={o.v}>{o.t}</option>)}</select>
+        <label style={{ fontSize: 11, color: T.faint }}>Your hand
+          <select aria-label="your hand" value={hand} onChange={e => setHand(e.target.value)} style={{ ...fieldStyle(), marginTop: 6, fontFamily: F.m, appearance: "auto" }}>{HAND_OPTS.map(o => <option key={o.v} value={o.v}>{o.t}</option>)}</select>
         </label>
-        <div><div style={{ fontSize: 10, color: T.faint, letterSpacing: 1, marginBottom: 6 }}>DEALER SHOWS</div>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(5,minmax(0,1fr))", gap: 4 }}>{UP.map(u => <button key={u} onClick={() => setUp(u)} aria-pressed={up === u} style={{ padding: "9px 0", border: `1px solid ${up === u ? T.chrome : T.line}`, background: up === u ? "rgba(143,0,255,.3)" : "none", color: up === u ? "#fff" : T.dim, fontFamily: F.d, fontSize: 13, cursor: "pointer" }}>{u}</button>)}</div></div>
+        <div><div style={{ fontSize: 11, color: T.faint, marginBottom: 6 }}>Dealer shows</div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(5,minmax(0,1fr))", gap: 4 }}>{UP.map(u => <button key={u} onClick={() => setUp(u)} aria-pressed={up === u} style={{ padding: "9px 0", border: `1px solid ${up === u ? T.chrome : T.line}`, background: up === u ? "rgba(143,0,255,.3)" : "none", color: up === u ? "#fff" : T.dim, fontFamily: F.m, fontSize: 13, cursor: "pointer" }}>{u}</button>)}</div></div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", gap: 6 }}>{tog(das, setDas, "double after split")}{tog(sur, setSur, "surrender offered")}</div>
       </div>
       <div style={{ marginTop: 14, padding: "14px", textAlign: "center", border: `1px solid ${T.line}`, background: c.bg === BOOK_C.H.bg ? "rgba(143,0,255,.12)" : c.bg }}>
-        <div style={{ fontFamily: F.d, fontSize: "clamp(20px,6vw,28px)", fontWeight: 900, letterSpacing: 2, color: c.bg === BOOK_C.H.bg ? "#fff" : c.fg }}>{call.act.toUpperCase()}</div>
-        <div style={{ fontSize: 12, marginTop: 4, color: c.bg === BOOK_C.H.bg ? T.dim : c.fg }}>{h.t} vs {up}{call.note ? ` · ${call.note}` : ""}</div>
+        <div style={{ fontFamily: F.m, fontSize: "clamp(20px,6vw,28px)", fontWeight:500, color: c.bg === BOOK_C.H.bg ? "#fff" : c.fg }}>{call.act}</div>
+        <div style={{ fontSize: 13, marginTop: 4, color: c.bg === BOOK_C.H.bg ? T.dim : c.fg }}>{h.t} vs {up}{call.note ? ` · ${call.note}` : ""}</div>
       </div>
     </Panel>
-    <BookGrid title="HARD TOTALS" rows={HARD}/>
-    <BookGrid title="SOFT TOTALS" rows={SOFT}/>
-    <BookGrid title="PAIR SPLITTING" rows={PAIRS}/>
-    <BookGrid title="SURRENDER" rows={SURRENDER}/>
-    <Panel color={NEON.red}><div style={{ textAlign: "center", fontFamily: F.d, fontSize: "clamp(11px,3.4vw,14px)", letterSpacing: 2, color: "#fff", lineHeight: 1.5 }}>INSURANCE OR EVEN MONEY: DON'T TAKE</div></Panel>
-    <Panel title="KEY">
+    <BookGrid title="Hard totals" rows={HARD}/>
+    <BookGrid title="Soft totals" rows={SOFT}/>
+    <BookGrid title="Pair splitting" rows={PAIRS}/>
+    <BookGrid title="Surrender" rows={SURRENDER}/>
+    <Panel color={NEON.red}><div style={{ textAlign: "center", fontFamily: F.m, fontSize: "clamp(11px,3.4vw,14px)", color: "#fff", lineHeight: 1.5 }}>Insurance or even money: don't take</div></Panel>
+    <Panel title="Key">
       <div style={{ display: "grid", gap: 6 }}>{KEY.map(([k, d]) => <div key={k} style={{ display: "grid", gridTemplateColumns: "48px minmax(0,1fr)", gap: 10, alignItems: "center" }}>
-        <span style={{ display: "flex", alignItems: "center", justifyContent: "center", height: 26, fontFamily: F.d, fontWeight: 700, fontSize: 12, background: BOOK_C[k].bg, color: BOOK_C[k].fg === "transparent" ? T.ink : BOOK_C[k].fg, border: `1px solid ${T.line}` }}>{k}</span>
-        <span style={{ fontSize: 12, color: T.ink, lineHeight: 1.4 }}>{d}</span></div>)}</div>
+        <span style={{ display: "flex", alignItems: "center", justifyContent: "center", height: 26, fontFamily: F.m, fontWeight:500, fontSize: 13, background: BOOK_C[k].bg, color: BOOK_C[k].fg === "transparent" ? T.ink : BOOK_C[k].fg, border: `1px solid ${T.line}` }}>{k}</span>
+        <span style={{ fontSize: 13, color: T.ink, lineHeight: 1.4 }}>{d}</span></div>)}</div>
     </Panel>
   </>;
 }
@@ -6056,19 +6037,19 @@ function useKalshiMap(kal, on, legs) {
 }
 function KalshiLine({ k, onLine }) {
   if (!k) return null;
-  const box = c => ({ marginTop: 4, padding: "6px 10px", borderLeft: `2px solid ${c}`, background: `${c}10`, fontSize: 11, lineHeight: 1.5 });
+  const box = c => ({ marginTop: 4, padding: "6px 10px", borderLeft: `2px solid ${c}`, background: `${c}10`, fontSize: 12, lineHeight: 1.5 });
   if (k.loading) return <div style={box(T.dim)}><span style={{ color: T.dim }}>Checking Kalshi…</span></div>;
   if (!k.ok) return <div style={box(NEON.gold)}>
     <span style={{ color: NEON.gold }}>Kalshi: {k.why}</span>
     {k.options?.length > 0 && <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6 }}>
       <span style={{ color: T.faint }}>use Kalshi's:</span>
-      {k.options.map(o => <button key={o.line} onClick={() => onLine(o.line)} style={{ padding: "3px 8px", border: `1px solid ${NEON.gold}66`, background: "none", color: T.ink, fontFamily: F.m, fontSize: 11, cursor: "pointer", whiteSpace: "nowrap" }}>{o.text}</button>)}
+      {k.options.map(o => <button key={o.line} onClick={() => onLine(o.line)} style={{ padding: "3px 8px", border: `1px solid ${NEON.gold}66`, background: "none", color: T.ink, fontFamily: F.m, fontSize: 12, cursor: "pointer", whiteSpace: "nowrap" }}>{o.text}</button>)}
     </div>}
   </div>;
   return <div style={box(NEON.teal)}>
     <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", gap: 8 }}>
       <span style={{ color: T.ink, overflowWrap: "anywhere" }}>Kalshi: {k.label} · buy {k.side.toUpperCase()}</span>
-      <span style={{ fontFamily: F.d, color: "#fff", whiteSpace: "nowrap" }}>{cents(k.price)} ({fmtAm(k.am)})</span>
+      <span style={{ fontFamily: F.m, color: "#fff", whiteSpace: "nowrap" }}>{cents(k.price)} ({fmtAm(k.am)})</span>
     </div>
   </div>;
 }
@@ -6198,37 +6179,37 @@ function KalshiReview({ kal, plan, stake, onDone, onCancel }) {
     finally { buying.current = false; }
   };
   const cc = q ? comboCost(q.best, stake) : null;
-  const row = (a, b, c) => <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", gap: 10, padding: "5px 0", borderTop: `1px solid ${T.line}`, fontSize: 12 }}><span style={{ color: T.dim }}>{a}</span><span style={{ fontFamily: F.d, color: c || T.ink, textAlign: "right" }}>{b}</span></div>;
-  const big = (on, txt, fn, c = T.chrome) => <button onClick={fn} disabled={!on} style={{ width: "100%", marginTop: 10, padding: 13, border: `1px solid ${on ? c : T.line}`, background: on ? `${c}33` : "none", color: on ? "#fff" : T.faint, fontFamily: F.d, fontSize: 12, letterSpacing: 2, cursor: on ? "pointer" : "not-allowed" }}>{txt}</button>;
+  const row = (a, b, c) => <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", gap: 10, padding: "5px 0", borderTop: `1px solid ${T.line}`, fontSize: 13 }}><span style={{ color: T.dim }}>{a}</span><span style={{ fontFamily: F.m, color: c || T.ink, textAlign: "right" }}>{b}</span></div>;
+  const big = (on, txt, fn, c = T.chrome) => <button onClick={fn} disabled={!on} style={{ width: "100%", marginTop: 10, padding: 13, border: `1px solid ${on ? c : T.line}`, background: on ? `${c}33` : "none", color: on ? "#fff" : T.faint, fontFamily: F.m, fontSize: 13, cursor: on ? "pointer" : "not-allowed" }}>{txt}</button>;
   return <div style={{ marginTop: 12, border: `1px solid ${NEON.teal}88`, background: "rgba(23,242,208,.05)", padding: 12 }}>
-    <div style={{ fontFamily: F.d, fontSize: 11, letterSpacing: 2, color: NEON.teal }}>REVIEW · KALSHI {kal.env === "demo" ? "DEMO" : "LIVE"}</div>
-    <div style={{ marginTop: 8 }}>{plan.map((p, i) => <div key={i} style={{ fontSize: 12, color: T.ink, padding: "3px 0", overflowWrap: "anywhere" }}>{plan.length > 1 ? `${i + 1}. ` : ""}{p.k.label} · {p.k.side.toUpperCase()} {cents(p.k.price)}</div>)}</div>
+    <div style={{ fontFamily: F.m, fontSize: 12, color: NEON.teal }}>Review · Kalshi {kal.env === "demo" ? "demo" : "live"}</div>
+    <div style={{ marginTop: 8 }}>{plan.map((p, i) => <div key={i} style={{ fontSize: 13, color: T.ink, padding: "3px 0", overflowWrap: "anywhere" }}>{plan.length > 1 ? `${i + 1}. ` : ""}{p.k.label} · {p.k.side.toUpperCase()} {cents(p.k.price)}</div>)}</div>
     {straight && size && <div style={{ marginTop: 8 }}>
       {row("Contracts", size.count.toFixed(2))}{row("Price", `${cents(k.price)} (${fmtAm(k.am)})`)}{row("Cost", kalshiMoney(size.cost))}{row("Kalshi fee (est.)", kalshiMoney(size.fee))}{row("Pays if it wins", kalshiMoney(size.payout), NEON.green)}
       {row("Your Kalshi cash", !fund ? "checking…" : fund.err ? "couldn't check" : kalshiMoney(fund.total), fund && !fund.err && !fund.covered ? NEON.red : undefined)}
-      {fund && !fund.err && fund.covered && fund.moves.length > 0 && <div style={{ fontSize: 11, color: T.dim, lineHeight: 1.6, marginTop: 6 }}>This market trades on Kalshi's {shardName(fund.shard)} shard, which holds {kalshiMoney(fund.here)} of your cash. The slip moves {kalshiMoney(fund.moves.reduce((a, m) => a + m.amount, 0))} there first, inside your Kalshi account (the Kalshi app does this on its own), then buys.</div>}
-      {fund && !fund.err && !fund.covered && <div style={{ marginTop: 8, padding: "10px 12px", border: "1px solid #FF335566", background: "rgba(255,51,85,.08)", fontSize: 12, color: "#FF8095", lineHeight: 1.5 }}>Not enough cash in your Kalshi account: {kalshiMoney(fund.total)} available, this needs {kalshiMoney(fund.need)} with the fee.</div>}
+      {fund && !fund.err && fund.covered && fund.moves.length > 0 && <div style={{ fontSize: 12, color: T.dim, lineHeight: 1.6, marginTop: 6 }}>This market trades on Kalshi's {shardName(fund.shard)} shard, which holds {kalshiMoney(fund.here)} of your cash. The slip moves {kalshiMoney(fund.moves.reduce((a, m) => a + m.amount, 0))} there first, inside your Kalshi account (the Kalshi app does this on its own), then buys.</div>}
+      {fund && !fund.err && !fund.covered && <div style={{ marginTop: 8, padding: "10px 12px", border: "1px solid #FF335566", background: "rgba(255,51,85,.08)", fontSize: 13, color: "#FF8095", lineHeight: 1.5 }}>Not enough cash in your Kalshi account: {kalshiMoney(fund.total)} available, this needs {kalshiMoney(fund.need)} with the fee.</div>}
     </div>}
     {!straight && (st.step === "review" || st.step === "accepting") && <div style={{ marginTop: 8 }}>
       {row("Combo price", q ? `${cents(q.best.price)} (${fmtAm(q.best.am)})` : "asking Kalshi…", q ? undefined : T.dim)}{row("Contracts", cc ? `${cc.est ? "about " : ""}${cc.contracts.toFixed(2)}` : "—")}{row("Cost", cc ? kalshiMoney(cc.cost) : "—")}{row("Kalshi fee (est.)", cc ? kalshiMoney(cc.fee) : "—")}{row("You pay", cc ? kalshiMoney(cc.total) : "—", cc?.over ? NEON.red : "#fff")}{row("Pays if every leg wins", cc ? kalshiMoney(cc.payout) : "—", NEON.green)}
-      {cc?.over && <div style={{ marginTop: 8, padding: "10px 12px", border: "1px solid #FF335566", background: "rgba(255,51,85,.08)", fontSize: 12, color: "#FF8095", lineHeight: 1.5 }}>Kalshi's quote would cost {kalshiMoney(cc.total)}, more than the {kalshiMoney(stake)} on this slip, so it can't be bought. Still asking for one that fits.</div>}
-      {cc?.short && <div style={{ fontSize: 12, color: NEON.gold, marginTop: 6, lineHeight: 1.5 }}>Kalshi's quote covers {kalshiMoney(cc.total)} of the {kalshiMoney(stake)} on this slip. Confirming buys {kalshiMoney(cc.total)}.</div>}
-      <div style={{ fontSize: 11, color: T.faint, marginTop: 6, lineHeight: 1.5 }}>{q ? `Live from Kalshi's market makers, refreshed every second. The slip records what Kalshi actually fills, read back from your account.` : waited >= 15 ? "No Kalshi market maker has priced this combo yet. Still asking every second; nothing is bought until you confirm." : "Kalshi prices combos through market makers. Getting the price…"}</div>
-      {st.note && <div style={{ fontSize: 12, color: NEON.gold, marginTop: 6, lineHeight: 1.5 }}>{st.note}</div>}
+      {cc?.over && <div style={{ marginTop: 8, padding: "10px 12px", border: "1px solid #FF335566", background: "rgba(255,51,85,.08)", fontSize: 13, color: "#FF8095", lineHeight: 1.5 }}>Kalshi's quote would cost {kalshiMoney(cc.total)}, more than the {kalshiMoney(stake)} on this slip, so it can't be bought. Still asking for one that fits.</div>}
+      {cc?.short && <div style={{ fontSize: 13, color: NEON.gold, marginTop: 6, lineHeight: 1.5 }}>Kalshi's quote covers {kalshiMoney(cc.total)} of the {kalshiMoney(stake)} on this slip. Confirming buys {kalshiMoney(cc.total)}.</div>}
+      <div style={{ fontSize: 12, color: T.faint, marginTop: 6, lineHeight: 1.5 }}>{q ? `Live from Kalshi's market makers, refreshed every second. The slip records what Kalshi actually fills, read back from your account.` : waited >= 15 ? "No Kalshi market maker has priced this combo yet. Still asking every second; nothing is bought until you confirm." : "Kalshi prices combos through market makers. Getting the price…"}</div>
+      {st.note && <div style={{ fontSize: 13, color: NEON.gold, marginTop: 6, lineHeight: 1.5 }}>{st.note}</div>}
     </div>}
-    {st.step === "failed" && <div style={{ marginTop: 10, padding: "10px 12px", border: "1px solid #FF335566", background: "rgba(255,51,85,.08)", fontSize: 12, color: "#FF8095", lineHeight: 1.5 }}>{st.msg}</div>}
-    {st.step === "sending" && st.what && <div style={{ fontSize: 12, color: T.dim, marginTop: 8 }}>{st.what}</div>}
-    {straight && (st.step === "review" || st.step === "sending") && big(st.step === "review" && !(fund && !fund.err && !fund.covered), st.step === "sending" ? "SENDING TO KALSHI…" : `CONFIRM: BUY ON KALSHI FOR ${kalshiMoney(need)}`, buyStraight, NEON.teal)}
-    {!straight && (st.step === "review" || st.step === "accepting") && big(st.step === "review" && !!cc && !cc.over, st.step === "accepting" ? "BUYING ON KALSHI…" : cc ? `CONFIRM: BUY THE COMBO FOR ${kalshiMoney(cc.total)}` : "GETTING KALSHI'S PRICE…", buyCombo, NEON.teal)}
-    {st.step === "failed" && big(true, "TRY AGAIN", () => { rfqRef.current = null; setQ(null); setSt({ step: "review" }); setRound(r => r + 1); })}
-    <button onClick={onCancel} disabled={st.step === "sending" || st.step === "accepting"} style={{ width: "100%", marginTop: 8, padding: 10, border: `1px solid ${T.line}`, background: "none", color: T.dim, fontFamily: F.d, fontSize: 11, letterSpacing: 2, cursor: "pointer" }}>CANCEL</button>
+    {st.step === "failed" && <div style={{ marginTop: 10, padding: "10px 12px", border: "1px solid #FF335566", background: "rgba(255,51,85,.08)", fontSize: 13, color: "#FF8095", lineHeight: 1.5 }}>{st.msg}</div>}
+    {st.step === "sending" && st.what && <div style={{ fontSize: 13, color: T.dim, marginTop: 8 }}>{st.what}</div>}
+    {straight && (st.step === "review" || st.step === "sending") && big(st.step === "review" && !(fund && !fund.err && !fund.covered), st.step === "sending" ? "Sending to Kalshi…" : `Confirm: buy on Kalshi for ${kalshiMoney(need)}`, buyStraight, NEON.teal)}
+    {!straight && (st.step === "review" || st.step === "accepting") && big(st.step === "review" && !!cc && !cc.over, st.step === "accepting" ? "Buying on Kalshi…" : cc ? `Confirm: buy the combo for ${kalshiMoney(cc.total)}` : "Getting Kalshi's price…", buyCombo, NEON.teal)}
+    {st.step === "failed" && big(true, "Try again", () => { rfqRef.current = null; setQ(null); setSt({ step: "review" }); setRound(r => r + 1); })}
+    <button onClick={onCancel} disabled={st.step === "sending" || st.step === "accepting"} style={{ width: "100%", marginTop: 8, padding: 10, border: `1px solid ${T.line}`, background: "none", color: T.dim, fontFamily: F.m, fontSize: 12, cursor: "pointer" }}>Cancel</button>
   </div>;
 }
 
 // under each line: which game it matched (or why it didn't), and other games it could mean
 function PickMatch({ x, onChoose, fmt = "am", toK = false }) {
   if (x.empty) return null;
-  const box = c => ({ marginTop: 6, padding: "7px 10px", borderLeft: `2px solid ${c}`, background: `${c}12`, fontSize: 11, lineHeight: 1.5, color: T.ink });
+  const box = c => ({ marginTop: 6, padding: "7px 10px", borderLeft: `2px solid ${c}`, background: `${c}12`, fontSize: 12, lineHeight: 1.5, color: T.ink });
   if (x.res.status === "loading") return <div style={box(T.dim)}><span style={{ color: T.dim }}>Loading today's games…</span></div>;
   if (!x.leg) {
     const opts = [...(x.res.leg ? [x.res.leg] : []), ...(x.res.others || [])];
@@ -6237,8 +6218,8 @@ function PickMatch({ x, onChoose, fmt = "am", toK = false }) {
       <div style={{ color: T.ink, marginBottom: 6 }}>Tap your pick to put it on this line:</div>
       <div style={{ display: "grid", gap: 6 }}>
         {opts.map(o => { const kx = !!o.kalshi, started = !kx && o.state !== "pre";
-          return <button key={`${o.sport}${o.eventId}${o.side}${o.market}`} onClick={() => onChoose(o)} style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", gap: 8, width: "100%", padding: "8px 10px", border: `1px solid ${T.line}`, background: "rgba(14,4,26,.6)", color: T.ink, fontFamily: F.m, fontSize: 11, textAlign: "left", cursor: "pointer", lineHeight: 1.45 }}>
-            <span style={{ minWidth: 0, overflowWrap: "anywhere" }}><span style={{ color: "#fff", fontWeight: 700 }}>{legLabel(o)}</span><br/><span style={{ color: T.dim }}>{gameTxt(o)} · {kx ? "on Kalshi" : o.state === "in" ? "LIVE" : o.state === "post" ? "over" : whenTxt(o.date)}</span></span>
+          return <button key={`${o.sport}${o.eventId}${o.side}${o.market}`} onClick={() => onChoose(o)} style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", gap: 8, width: "100%", padding: "8px 10px", border: `1px solid ${T.line}`, background: "rgba(14,4,26,.6)", color: T.ink, fontFamily: F.m, fontSize: 12, textAlign: "left", cursor: "pointer", lineHeight: 1.45 }}>
+            <span style={{ minWidth: 0, overflowWrap: "anywhere" }}><span style={{ color: "#fff", fontWeight:500 }}>{legLabel(o)}</span><br/><span style={{ color: T.dim }}>{gameTxt(o)} · {kx ? "on Kalshi" : o.state === "in" ? "Live" : o.state === "post" ? "over" : whenTxt(o.date)}</span></span>
             <span style={{ color: started ? NEON.gold : T.dim, whiteSpace: "nowrap" }}>{kx ? `Kalshi · ${SPORT_CFG[o.sport]?.label || o.sport}` : SPORT_CFG[o.sport]?.label || o.sport}</span>
           </button>; })}
       </div>
@@ -6251,7 +6232,7 @@ function PickMatch({ x, onChoose, fmt = "am", toK = false }) {
   const c = bettable ? NEON.green : live ? NEON.gold : NEON.red;
   return <div style={box(c)}>
     <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", gap: 8 }}>
-      <span style={{ color: bettable ? NEON.green : "#fff", fontWeight: bettable ? 700 : 400, overflowWrap: "anywhere" }}>{bettable ? "✓ " : live ? "● " : "✗ "}{legLabel(l)}</span>
+      <span style={{ color: bettable ? NEON.green : "#fff", fontWeight: bettable ? 500 : 400, overflowWrap: "anywhere" }}>{bettable ? "✓ " : live ? "● " : "✗ "}{legLabel(l)}</span>
       <span style={{ color: T.dim, whiteSpace: "nowrap" }}>{kx ? `Kalshi · ${SPORT_CFG[l.sport]?.label || l.sport}` : SPORT_CFG[l.sport]?.label || l.sport}</span>
     </div>
     <div style={{ color: T.dim, overflowWrap: "anywhere" }}>{gameTxt(l)} · {kx ? (toK ? <span style={{ color: NEON.teal }}>on Kalshi, live or upcoming{l.date ? ` · closes ${whenTxt(l.date)}` : ""}</span> : "a Kalshi market: turn on Send to Kalshi to bet it") : over ? "this game is over" : live ? (toK ? <span style={{ color: NEON.red }}>● LIVE: bet it now at Kalshi's live price</span> : "live: turn on Send to Kalshi to bet it live") : whenTxt(l.date)}</div>
@@ -6259,7 +6240,7 @@ function PickMatch({ x, onChoose, fmt = "am", toK = false }) {
     {!x.l.odds && !kx && <div style={{ color: T.dim }}>Add the odds on the right.</div>}
     {!x.l.choice && others.length > 0 && <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6 }}>
       <span style={{ color: T.faint }}>or:</span>
-      {others.map(o => <button key={`${o.sport}${o.eventId}${o.side}`} onClick={() => onChoose(o)} style={{ ...oneLine, maxWidth: "100%", padding: "3px 8px", border: `1px solid ${T.line}`, background: "none", color: T.dim, fontFamily: F.m, fontSize: 11, cursor: "pointer" }}>{legLabel(o)} · {o.kalshi ? `Kalshi · ${o.title}` : SPORT_CFG[o.sport]?.label}</button>)}
+      {others.map(o => <button key={`${o.sport}${o.eventId}${o.side}`} onClick={() => onChoose(o)} style={{ ...oneLine, maxWidth: "100%", padding: "3px 8px", border: `1px solid ${T.line}`, background: "none", color: T.dim, fontFamily: F.m, fontSize: 12, cursor: "pointer" }}>{legLabel(o)} · {o.kalshi ? `Kalshi · ${o.title}` : SPORT_CFG[o.sport]?.label}</button>)}
     </div>}
   </div>;
 }
@@ -6330,34 +6311,34 @@ function OutsideTicket({ onSaved }) {
     } catch (e) { setErr(e.message); } finally { setBusy(false); }
   };
   const small = { ...fieldStyle(), padding: "8px 9px", fontSize: 13 };
-  if (!open) return <button onClick={() => setOpen(true)} style={{ ...btnStyle(), marginTop: 14, width: "100%", borderColor: NEON.gold, color: NEON.gold, background: "rgba(255,194,38,.08)" }}>＋ ADD AN OUTSIDE TICKET (SCREENSHOT)</button>;
-  return <Panel title="OUTSIDE TICKET" right={<button onClick={() => { setOpen(false); setT(null); setErr(null); setStage(null); }} style={{ background: "none", border: `1px solid ${T.line}`, color: T.dim, fontFamily: F.m, fontSize: 11, padding: "4px 9px", cursor: "pointer" }}>close</button>} color={NEON.gold}>
-    <div style={{ fontSize: 12, color: T.dim, lineHeight: 1.6 }}>A ticket from FanDuel, DraftKings or any book: upload the screenshot, check each pick, save. It's read on this phone (the picture isn't uploaded), and then it tracks, grades and can be tailed like a Kalshi ticket.</div>
-    <label style={{ display: "block", marginTop: 10, padding: "12px", border: `1px dashed ${NEON.gold}88`, textAlign: "center", cursor: "pointer", fontFamily: F.d, fontSize: 11, letterSpacing: 1.5, color: NEON.gold }}>
-      {t ? "READ ANOTHER SCREENSHOT" : "CHOOSE THE SCREENSHOT"}
+  if (!open) return <button onClick={() => setOpen(true)} style={{ ...btnStyle(), marginTop: 14, width: "100%", borderColor: NEON.gold, color: NEON.gold, background: "rgba(255,194,38,.08)" }}>＋ Add an outside ticket (screenshot)</button>;
+  return <Panel title="Outside ticket" right={<button onClick={() => { setOpen(false); setT(null); setErr(null); setStage(null); }} style={{ background: "none", border: `1px solid ${T.line}`, color: T.dim, fontFamily: F.m, fontSize: 12, padding: "4px 9px", cursor: "pointer" }}>close</button>} color={NEON.gold}>
+    <div style={{ fontSize: 13, color: T.dim, lineHeight: 1.6 }}>A ticket from FanDuel, DraftKings or any book: upload the screenshot, check each pick, save. It's read on this phone (the picture isn't uploaded), and then it tracks, grades and can be tailed like a Kalshi ticket.</div>
+    <label style={{ display: "block", marginTop: 10, padding: "12px", border: `1px dashed ${NEON.gold}88`, textAlign: "center", cursor: "pointer", fontFamily: F.m, fontSize: 12, color: NEON.gold }}>
+      {t ? "Read another screenshot" : "Choose the screenshot"}
       <input type="file" accept="image/*" onChange={e => { const f = e.target.files?.[0]; if (f) read(f); e.target.value = ""; }} style={{ display: "none" }}/>
     </label>
-    {!t && <button onClick={() => setT({ book: "FanDuel", stake: "", payout: "", sgp: false, legs: [{ id: 1, kind: "team", text: "", odds: "" }] })} style={{ ...btnStyle(), marginTop: 8, width: "100%" }}>OR TYPE IT IN</button>}
-    {stage && <div style={{ marginTop: 10, fontSize: 12, color: T.chrome }}>{stage}</div>}
-    {err && <div style={{ marginTop: 10, fontSize: 12, color: "#FF8095", overflowWrap: "anywhere" }}>{err}</div>}
+    {!t && <button onClick={() => setT({ book: "FanDuel", stake: "", payout: "", sgp: false, legs: [{ id: 1, kind: "team", text: "", odds: "" }] })} style={{ ...btnStyle(), marginTop: 8, width: "100%" }}>Or type it in</button>}
+    {stage && <div style={{ marginTop: 10, fontSize: 13, color: T.chrome }}>{stage}</div>}
+    {err && <div style={{ marginTop: 10, fontSize: 13, color: "#FF8095", overflowWrap: "anywhere" }}>{err}</div>}
     {t && <div style={{ marginTop: 12 }}>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,130px),1fr))", gap: 8 }}>
-        <label style={{ fontSize: 10, color: T.faint, letterSpacing: 1 }}>BOOK<select value={t.book} onChange={e => setT({ ...t, book: e.target.value })} style={{ ...small, marginTop: 3 }}>{OUT_BOOKS.map(b => <option key={b}>{b}</option>)}</select></label>
-        <label style={{ fontSize: 10, color: T.faint, letterSpacing: 1 }}>BET ($)<input inputMode="decimal" value={t.stake} onChange={e => setT({ ...t, stake: e.target.value })} placeholder="10.00" style={{ ...small, marginTop: 3 }}/></label>
-        <label style={{ fontSize: 10, color: T.faint, letterSpacing: 1 }}>TOTAL PAYOUT ($)<input inputMode="decimal" value={t.payout} onChange={e => setT({ ...t, payout: e.target.value })} placeholder="stake + winnings" style={{ ...small, marginTop: 3 }}/></label>
+        <label style={{ fontSize: 11, color: T.faint }}>Book<select value={t.book} onChange={e => setT({ ...t, book: e.target.value })} style={{ ...small, marginTop: 3 }}>{OUT_BOOKS.map(b => <option key={b}>{b}</option>)}</select></label>
+        <label style={{ fontSize: 11, color: T.faint }}>Bet ($)<input inputMode="decimal" value={t.stake} onChange={e => setT({ ...t, stake: e.target.value })} placeholder="10.00" style={{ ...small, marginTop: 3 }}/></label>
+        <label style={{ fontSize: 11, color: T.faint }}>Total payout ($)<input inputMode="decimal" value={t.payout} onChange={e => setT({ ...t, payout: e.target.value })} placeholder="stake + winnings" style={{ ...small, marginTop: 3 }}/></label>
       </div>
-      <label style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 8, fontSize: 12, color: T.dim }}><input type="checkbox" checked={!!t.sgp} onChange={e => setT({ ...t, sgp: e.target.checked })}/> Same-game parlay (priced by the payout, not the legs)</label>
-      {dec && <div style={{ fontSize: 11, color: T.faint, marginTop: 4, lineHeight: 1.5 }}>Ticket price {fmtAm(dec >= 2 ? Math.round((dec - 1) * 100) : Math.round(-100 / (dec - 1)))} from the payout{t.listed != null ? ` (boosted from ${fmtAm(t.listed)})` : ""}.</div>}
+      <label style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 8, fontSize: 13, color: T.dim }}><input type="checkbox" checked={!!t.sgp} onChange={e => setT({ ...t, sgp: e.target.checked })}/> Same-game parlay (priced by the payout, not the legs)</label>
+      {dec && <div style={{ fontSize: 12, color: T.faint, marginTop: 4, lineHeight: 1.5 }}>Ticket price {fmtAm(dec >= 2 ? Math.round((dec - 1) * 100) : Math.round(-100 / (dec - 1)))} from the payout{t.listed != null ? ` (boosted from ${fmtAm(t.listed)})` : ""}.</div>}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,130px),1fr))", gap: 8, marginTop: 8 }}>
-        <label style={{ fontSize: 10, color: T.faint, letterSpacing: 1 }}>FEE ON TOP ($)<input inputMode="decimal" value={t.fee || ""} onChange={e => setT({ ...t, fee: e.target.value })} placeholder="0 (e.g. Bet Protect)" style={{ ...small, marginTop: 3 }}/></label>
-        <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 12, color: T.dim, alignSelf: "end", paddingBottom: 8 }}><input type="checkbox" checked={!!t.protect} onChange={e => setT({ ...t, protect: e.target.checked })}/> Bet Protect</label>
+        <label style={{ fontSize: 11, color: T.faint }}>Fee on top ($)<input inputMode="decimal" value={t.fee || ""} onChange={e => setT({ ...t, fee: e.target.value })} placeholder="0 (e.g. Bet Protect)" style={{ ...small, marginTop: 3 }}/></label>
+        <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13, color: T.dim, alignSelf: "end", paddingBottom: 8 }}><input type="checkbox" checked={!!t.protect} onChange={e => setT({ ...t, protect: e.target.checked })}/> Bet Protect</label>
       </div>
-      {(Number(t.fee) > 0 || t.protect) && <div style={{ fontSize: 10.5, color: T.faint, marginTop: 4, lineHeight: 1.5 }}>{Number(t.fee) > 0 ? `Total charged ${cash(stakeN + Number(t.fee))}: the ${cash(Number(t.fee))} fee is counted as part of the bet (a win nets ${payN ? cash(payN - stakeN - Number(t.fee)) : "the payout less the bet and fee"}, a loss costs ${cash(stakeN + Number(t.fee))}). ` : ""}{t.protect ? "Bet Protect: if just one leg misses, the book returns the bet as a bonus bet. That's noted on the ticket, not counted as cash." : ""}</div>}
+      {(Number(t.fee) > 0 || t.protect) && <div style={{ fontSize: 11, color: T.faint, marginTop: 4, lineHeight: 1.5 }}>{Number(t.fee) > 0 ? `Total charged ${cash(stakeN + Number(t.fee))}: the ${cash(Number(t.fee))} fee is counted as part of the bet (a win nets ${payN ? cash(payN - stakeN - Number(t.fee)) : "the payout less the bet and fee"}, a loss costs ${cash(stakeN + Number(t.fee))}). ` : ""}{t.protect ? "Bet Protect: if just one leg misses, the book returns the bet as a bonus bet. That's noted on the ticket, not counted as cash." : ""}</div>}
       {legs.map(({ L, m }, i) => <div key={L.id} style={{ marginTop: 10, padding: "10px", border: `1px solid ${m ? T.line : NEON.red + "88"}`, background: "rgba(9,2,17,.45)" }}>
         <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto auto", gap: 6, alignItems: "center" }}>
-          <span style={{ fontSize: 10, color: T.faint, letterSpacing: 1 }}>PICK {i + 1}</span>
-          <select aria-label="kind of pick" value={L.kind} onChange={e => setLeg(L.id, e.target.value === "prop" ? { kind: "prop", prop: L.prop || { player: "", stat: "points", side: "over", line: "" }, game: L.game || L.matchup || "" } : { kind: "team" })} style={{ ...small, width: "auto", padding: "4px 6px", fontSize: 11 }}><option value="team">Game line</option><option value="prop">Player prop</option></select>
-          <button aria-label="remove pick" onClick={() => setT({ ...t, legs: t.legs.filter(x => x.id !== L.id) })} style={{ background: "none", border: `1px solid ${T.line}`, color: T.dim, fontSize: 11, padding: "4px 8px", cursor: "pointer" }}>✕</button>
+          <span style={{ fontSize: 11, color: T.faint }}>Pick {i + 1}</span>
+          <select aria-label="kind of pick" value={L.kind} onChange={e => setLeg(L.id, e.target.value === "prop" ? { kind: "prop", prop: L.prop || { player: "", stat: "points", side: "over", line: "" }, game: L.game || L.matchup || "" } : { kind: "team" })} style={{ ...small, width: "auto", padding: "4px 6px", fontSize: 12 }}><option value="team">Game line</option><option value="prop">Player prop</option></select>
+          <button aria-label="remove pick" onClick={() => setT({ ...t, legs: t.legs.filter(x => x.id !== L.id) })} style={{ background: "none", border: `1px solid ${T.line}`, color: T.dim, fontSize: 12, padding: "4px 8px", cursor: "pointer" }}>✕</button>
         </div>
         {L.kind === "team" ? <input aria-label="the pick" value={L.text} onChange={e => setLeg(L.id, { text: e.target.value })} placeholder="Chiefs -3.5 · Lakers ML · Bills/Chiefs over 47.5" style={{ ...small, marginTop: 6 }}/>
           : <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,120px),1fr))", gap: 6, marginTop: 6 }}>
@@ -6368,49 +6349,49 @@ function OutsideTicket({ onSaved }) {
             <input aria-label="line" inputMode="decimal" value={L.prop.line ?? ""} onChange={e => setLeg(L.id, { prop: { ...L.prop, line: e.target.value } })} placeholder={PROP_STATS[L.prop.stat]?.yes ? "line (none = 1+)" : "line"} style={small}/>
           </div>}
         <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) 92px", gap: 6, marginTop: 6, alignItems: "center" }}>
-          <span style={{ fontSize: 11, color: m ? NEON.green : "#FF8095", overflowWrap: "anywhere" }}>{m ? `✓ ${legLabel(m)} · ${m.away?.name || ""} @ ${m.home?.name || ""}${m.state && m.state !== "pre" ? " · started" : ""}` : rows ? (L.kind === "prop" ? "Type the game (teams) so it can be found on the board." : "Not found on today's board: check the team and the line.") : "Loading the board…"}</span>
+          <span style={{ fontSize: 12, color: m ? NEON.green : "#FF8095", overflowWrap: "anywhere" }}>{m ? `✓ ${legLabel(m)} · ${m.away?.name || ""} @ ${m.home?.name || ""}${m.state && m.state !== "pre" ? " · started" : ""}` : rows ? (L.kind === "prop" ? "Type the game (teams) so it can be found on the board." : "Not found on today's board: check the team and the line.") : "Loading the board…"}</span>
           <input aria-label="odds" value={L.odds} onChange={e => setLeg(L.id, { odds: e.target.value })} placeholder={dec ? "odds (opt.)" : "odds"} style={{ ...small, textAlign: "right" }}/>
         </div>
       </div>)}
-      <button onClick={() => setT({ ...t, legs: [...t.legs, { id: Math.max(0, ...t.legs.map(l => l.id)) + 1, kind: "team", text: "", odds: "" }] })} style={{ ...btnStyle(), marginTop: 10, width: "100%" }}>＋ ANOTHER PICK</button>
-      <button onClick={save} disabled={!ready || busy} style={{ ...btnStyle(!!ready && !busy), marginTop: 10, width: "100%", padding: "12px" }}>{busy ? "SAVING…" : ready ? "SAVE THE TICKET" : "CHECK EACH PICK ABOVE"}</button>
-      <div style={{ fontSize: 10.5, color: T.faint, marginTop: 6, lineHeight: 1.5 }}>A ticket saved after its game started still counts. Player props grade from the box score; one it can't read (a double-double, a first scorer) you settle yourself on the ticket. You can take a ticket back for 15 minutes after saving it.</div>
-      {rawText && <details style={{ marginTop: 8 }}><summary style={{ fontSize: 11, color: T.dim, cursor: "pointer" }}>What the reader saw</summary><pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontSize: 11, color: T.faint, margin: "6px 0 0" }}>{rawText}</pre></details>}
+      <button onClick={() => setT({ ...t, legs: [...t.legs, { id: Math.max(0, ...t.legs.map(l => l.id)) + 1, kind: "team", text: "", odds: "" }] })} style={{ ...btnStyle(), marginTop: 10, width: "100%" }}>＋ Another pick</button>
+      <button onClick={save} disabled={!ready || busy} style={{ ...btnStyle(!!ready && !busy), marginTop: 10, width: "100%", padding: "12px" }}>{busy ? "Saving…" : ready ? "Save the ticket" : "Check each pick above"}</button>
+      <div style={{ fontSize: 11, color: T.faint, marginTop: 6, lineHeight: 1.5 }}>A ticket saved after its game started still counts. Player props grade from the box score; one it can't read (a double-double, a first scorer) you settle yourself on the ticket. You can take a ticket back for 15 minutes after saving it.</div>
+      {rawText && <details style={{ marginTop: 8 }}><summary style={{ fontSize: 12, color: T.dim, cursor: "pointer" }}>What the reader saw</summary><pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontSize: 12, color: T.faint, margin: "6px 0 0" }}>{rawText}</pre></details>}
     </div>}
   </Panel>;
 }
-function Bettor({ path, mine = false, onChange, onBackBoard, backLabel = "LEADERBOARD", username, onRenamed, kal = null, onCashed }) {
+function Bettor({ path, mine = false, onChange, onBackBoard, backLabel = "Leaderboard", username, onRenamed, kal = null, onCashed }) {
   const [d, setD] = useState(null), [err, setErr] = useState(null), [rename, setRename] = useState(false);
   const load = () => api("GET", path).then(setD).catch(e => setErr(e.message));
   const { gameOf, isLiveNow, track } = useLegTrack(d?.slips, mine && !!d?.slips?.some(x => x.status === "pending"));
   useEffect(() => { load(); }, [path]);
   if (err) return <Panel color={NEON.red}><div style={{ fontSize: 13, color: "#FF8095" }}>{err}</div></Panel>;
-  if (!d) return <Panel><div style={{ fontSize: 12, color: T.dim }}>Grading and loading…</div></Panel>;
+  if (!d) return <Panel><div style={{ fontSize: 13, color: T.dim }}>Grading and loading…</div></Panel>;
   const s = d.stats;
   return <>
     {onBackBoard && <button onClick={onBackBoard} style={{ ...btnStyle(), marginTop: 14 }}>◂ {backLabel}</button>}
     {rename && <UsernamePanel current={username} onDone={u => { setRename(false); onRenamed && onRenamed(u); }}/>}
-    <Panel title={mine ? "MY NUMBERS" : d.username.toUpperCase()} right={mine ? <button onClick={() => setRename(!rename)} style={{ background: "none", border: "none", color: T.dim, fontFamily: F.m, fontSize: 11, cursor: "pointer", padding: 0, textDecoration: "underline" }}>{d.username} · change</button> : `${s.pending} pending`}>
+    <Panel title={mine ? "My numbers" : d.username.toUpperCase()} right={mine ? <button onClick={() => setRename(!rename)} style={{ background: "none", border: "none", color: T.dim, fontFamily: F.m, fontSize: 12, cursor: "pointer", padding: 0, textDecoration: "underline" }}>{d.username} · change</button> : `${s.pending} pending`}>
       <StatGrid s={s}/>
       {Object.keys(s.bySport).length > 0 && <div style={{ marginTop: 12, display: "flex", flexWrap: "wrap", gap: 6 }}>
-        {Object.entries(s.bySport).map(([sp, b]) => <span key={sp} style={{ padding: "4px 8px", border: `1px solid ${T.line}`, fontSize: 11, color: T.dim, whiteSpace: "nowrap" }}>{SPORT_CFG[sp]?.label || sp} <b style={{ color: T.ink }}>{b.W}-{b.L}</b> <span style={{ color: b.net >= 0 ? NEON.green : NEON.red }}>{sCash(b.net)}</span></span>)}
+        {Object.entries(s.bySport).map(([sp, b]) => <span key={sp} style={{ padding: "4px 8px", border: `1px solid ${T.line}`, fontSize: 12, color: T.dim, whiteSpace: "nowrap" }}>{SPORT_CFG[sp]?.label || sp} <b style={{ color: T.ink }}>{b.W}-{b.L}</b> <span style={{ color: b.net >= 0 ? NEON.green : NEON.red }}>{sCash(b.net)}</span></span>)}
       </div>}
     </Panel>
     {mine && <OutsideTicket onSaved={m => { load(); onChange && onChange(); onCashed && onCashed(m); }}/>}
-    <Panel title={mine ? "MY SLIPS" : "SLIPS"} right={`${d.slips.length} total`}>
-      {!d.slips.length && <div style={{ fontSize: 12, color: T.dim }}>{mine ? "No slips yet. Add one on NEW SLIP." : "No slips yet."}</div>}
+    <Panel title={mine ? "My slips" : "Slips"} right={`${d.slips.length} total`}>
+      {!d.slips.length && <div style={{ fontSize: 13, color: T.dim }}>{mine ? "No slips yet. Add one on NEW SLIP." : "No slips yet."}</div>}
       {d.slips.map(sl => <SlipCard key={sl.id} sl={sl} canTakeBack={mine} track={mine && isLiveNow(sl) ? track : null} gameOfLeg={mine ? gameOf : null} onSettle={mine && sl.outside ? async (i, res) => { try { await api("POST", `slips/${sl.id}/legs/${i}`, { res }); load(); onChange && onChange(); } catch (e) { setErr(e.message); } } : null} foot={mine && sl.status === "pending" && sl.kalshi ? <CashOut sl={sl} kal={kal} onCashed={m => { onCashed && onCashed(m); load(); onChange && onChange(); }}/> : null} onTakeBack={async () => { try { await api("DELETE", `slips/${sl.id}`); load(); onChange && onChange(); } catch (e) { setErr(e.message); } }}/>)}
     </Panel>
   </>;
 }
 function StatGrid({ s }) {
-  const cells = [["RECORD", `${s.W}-${s.L}${s.P ? `-${s.P}` : ""}`, T.ink], ["WIN %", pctTxt(s.pct), T.ink], ["NET", sCash(s.net), s.net > 0 ? NEON.green : s.net < 0 ? NEON.red : T.ink],
-    ["WON", cash(s.won), NEON.green], ["STAKED", cash(s.staked), T.ink], ["ROI", s.roi == null ? "–" : `${s.roi > 0 ? "+" : ""}${(s.roi * 100).toFixed(1)}%`, T.ink],
-    ["STREAK", s.streak || "–", s.streak?.[0] === "W" ? NEON.green : s.streak?.[0] === "L" ? NEON.red : T.ink], ["BEST WIN", s.best ? cash(s.best.profit) : "–", T.ink], ["PARLAYS", `${s.parlays.W}-${s.parlays.L}`, T.ink], ["PENDING", String(s.pending), T.chrome]];
+  const cells = [["Record", `${s.W}-${s.L}${s.P ? `-${s.P}` : ""}`, T.ink], ["WIN %", pctTxt(s.pct), T.ink], ["Net", sCash(s.net), s.net > 0 ? NEON.green : s.net < 0 ? NEON.red : T.ink],
+    ["Won", cash(s.won), NEON.green], ["Staked", cash(s.staked), T.ink], ["ROI", s.roi == null ? "–" : `${s.roi > 0 ? "+" : ""}${(s.roi * 100).toFixed(1)}%`, T.ink],
+    ["Streak", s.streak || "–", s.streak?.[0] === "W" ? NEON.green : s.streak?.[0] === "L" ? NEON.red : T.ink], ["Best win", s.best ? cash(s.best.profit) : "–", T.ink], ["Parlays", `${s.parlays.W}-${s.parlays.L}`, T.ink], ["Pending", String(s.pending), T.chrome]];
   return <div className="bb-stats" style={{ display: "grid", gap: 8 }}>
     {cells.map(([k, v, c]) => <div key={k} style={{ minWidth: 0, border: `1px solid ${T.line}`, padding: "9px 10px", background: "rgba(9,2,17,.5)" }}>
-      <div style={{ fontSize: 10, color: T.faint, letterSpacing: 1 }}>{k}</div>
-      <div style={{ ...oneLine, fontFamily: F.d, fontSize: "clamp(13px,3.4vw,15px)", fontWeight: 700, color: c, marginTop: 3 }}>{v}</div>
+      <div style={{ fontSize: 11, color: T.faint }}>{k}</div>
+      <div style={{ ...oneLine, fontFamily: F.m, fontSize: "clamp(13px,3.4vw,15px)", fontWeight:500, color: c, marginTop: 3 }}>{v}</div>
     </div>)}
   </div>;
 }
@@ -6423,26 +6404,26 @@ function SlipCard({ sl, canTakeBack, onTakeBack, top = null, liveRows = null, fo
   return <div style={{ marginTop: 10, border: `1px solid ${isLive ? NEON.red : c}66`, background: `${isLive ? NEON.red : c}0d`, padding: "10px 12px" }}>
     {top}
     <div style={{ display: "grid", gridTemplateColumns: "auto minmax(0,1fr) auto", gap: 10, alignItems: "baseline" }}>
-      <span style={{ fontFamily: F.d, fontSize: 11, letterSpacing: 1.5, color: isLive ? NEON.red : c, whiteSpace: "nowrap" }}>{isLive ? <><span style={{ animation: "blink 1.6s infinite" }}>●</span> LIVE</> : sl.status === "cashed" ? "CASHED OUT" : sl.status.toUpperCase()}</span>
-      <span style={{ minWidth: 0, overflowWrap: "anywhere", fontSize: 11, color: T.dim }}>{sl.legs.length > 1 ? `${sl.legs.length}-leg parlay` : "straight"} · {new Date(sl.created).toLocaleDateString("en-US", { timeZone: "America/New_York", month: "short", day: "numeric" })}{sl.kalshi ? <span style={{ color: NEON.teal }}> · KALSHI{sl.kalshi.env === "demo" ? " DEMO" : ""}{sl.kalshi.imported ? " APP" : ""}</span> : null}{sl.outside ? <span style={{ color: NEON.gold }}> · {String(sl.outside.book || "OUTSIDE").toUpperCase()}{sl.outside.sgp ? " SGP" : ""}{sl.outside.listed != null ? ` · boosted from ${oddsAs(sl.outside.listed, oddsPref())}` : ""}{sl.outside.fee ? ` · charged ${cash(sl.stake + sl.outside.fee)} (${cash(sl.outside.fee)} fee)` : ""}{sl.outside.protect ? " · Bet Protect" : ""}{sl.legs.some(l => l.late) ? " · added after start" : ""}</span> : null}</span>
-      <span style={{ fontFamily: F.d, fontSize: 13, color: "#fff", whiteSpace: "nowrap" }}>{oddsAs(sl.odds, oddsPref())}</span>
+      <span style={{ fontFamily: F.m, fontSize: 12, color: isLive ? NEON.red : c, whiteSpace: "nowrap" }}>{isLive ? <><span style={{ animation: "blink 1.6s infinite" }}>●</span> live</> : sl.status === "cashed" ? "Cashed out" : cap(sl.status)}</span>
+      <span style={{ minWidth: 0, overflowWrap: "anywhere", fontSize: 12, color: T.dim }}>{sl.legs.length > 1 ? `${sl.legs.length}-leg parlay` : "straight"} · {new Date(sl.created).toLocaleDateString("en-US", { timeZone: "America/New_York", month: "short", day: "numeric" })}{sl.kalshi ? <span style={{ color: NEON.teal }}> · Kalshi{sl.kalshi.env === "demo" ? " demo" : ""}{sl.kalshi.imported ? " APP" : ""}</span> : null}{sl.outside ? <span style={{ color: NEON.gold }}> · {sl.outside.book || "Outside"}{sl.outside.sgp ? " SGP" : ""}{sl.outside.listed != null ? ` · boosted from ${oddsAs(sl.outside.listed, oddsPref())}` : ""}{sl.outside.fee ? ` · charged ${cash(sl.stake + sl.outside.fee)} (${cash(sl.outside.fee)} fee)` : ""}{sl.outside.protect ? " · Bet Protect" : ""}{sl.legs.some(l => l.late) ? " · added after start" : ""}</span> : null}</span>
+      <span style={{ fontFamily: F.m, fontSize: 13, color: "#fff", whiteSpace: "nowrap" }}>{oddsAs(sl.odds, oddsPref())}</span>
     </div>
     <div style={{ marginTop: 8 }}>
       {sl.legs.map((l, i) => { const [m, mc] = mark(l.res), pg = track ? track(l) : null, liveC = pg && pg.kind === "status" && pg.win != null ? (pg.win ? NEON.green : NEON.red) : "#FF8095"; return <div key={i} style={{ display: "grid", gridTemplateColumns: "14px minmax(0,1fr) auto", gap: 8, alignItems: "baseline", padding: "4px 0", borderTop: i ? `1px solid ${T.line}` : "none" }}>
-        <span style={{ color: mc, fontWeight: 700 }}>{m}</span>
+        <span style={{ color: mc, fontWeight:500 }}>{m}</span>
         <div style={{ minWidth: 0 }}>
-          <div style={{ fontSize: 12, color: T.ink, overflowWrap: "anywhere" }}>{legLabel(l)}</div>
-          {handSettle(l) && <div style={{ display: "flex", gap: 6, marginTop: 4, flexWrap: "wrap", alignItems: "center" }}><span style={{ fontSize: 10, color: T.faint }}>settle it:</span>{[["W", "won", NEON.green], ["L", "lost", NEON.red], ["P", "void", T.dim]].map(([r, t2, cc]) => <button key={r} onClick={() => onSettle(i, r)} style={{ background: "none", border: `1px solid ${cc}88`, color: cc, fontFamily: F.m, fontSize: 10, padding: "3px 8px", cursor: "pointer" }}>{t2}</button>)}</div>}
+          <div style={{ fontSize: 13, color: T.ink, overflowWrap: "anywhere" }}>{legLabel(l)}</div>
+          {handSettle(l) && <div style={{ display: "flex", gap: 6, marginTop: 4, flexWrap: "wrap", alignItems: "center" }}><span style={{ fontSize: 11, color: T.faint }}>settle it:</span>{[["W", "won", NEON.green], ["L", "lost", NEON.red], ["P", "void", T.dim]].map(([r, t2, cc]) => <button key={r} onClick={() => onSettle(i, r)} style={{ background: "none", border: `1px solid ${cc}88`, color: cc, fontFamily: F.m, fontSize: 11, padding: "3px 8px", cursor: "pointer" }}>{t2}</button>)}</div>}
           {pg && <LegBar p={pg} res={l.res}/>}
-          {(r => r ? <div style={{ fontSize: 10, color: liveC, overflowWrap: "anywhere", marginTop: 1 }}>LIVE · {r.sport === "Tennis" || r.sport === "MMA" ? `${r.away.name} ${r.away.score || ""} · ${r.home.name} ${r.home.score || ""}` : `${r.away.abbr || r.away.name} ${r.away.score}-${r.home.score} ${r.home.abbr || r.home.name}`}{r.detail ? ` · ${r.detail}` : ""}</div>
-            : <div style={{ fontSize: 10, color: T.faint, overflowWrap: "anywhere", marginTop: 1 }}>{shortGame(l)}{l.final && l.sport !== "Tennis" && l.sport !== "MMA" ? ` · final ${l.final.a}-${l.final.h}` : l.res ? "" : ` · ${whenTxt(l.date)}`}</div>)(liveLeg(l))}
+          {(r => r ? <div style={{ fontSize: 11, color: liveC, overflowWrap: "anywhere", marginTop: 1 }}>Live · {r.sport === "Tennis" || r.sport === "MMA" ? `${r.away.name} ${r.away.score || ""} · ${r.home.name} ${r.home.score || ""}` : `${r.away.abbr || r.away.name} ${r.away.score}-${r.home.score} ${r.home.abbr || r.home.name}`}{r.detail ? ` · ${r.detail}` : ""}</div>
+            : <div style={{ fontSize: 11, color: T.faint, overflowWrap: "anywhere", marginTop: 1 }}>{shortGame(l)}{l.final && l.sport !== "Tennis" && l.sport !== "MMA" ? ` · final ${l.final.a}-${l.final.h}` : l.res ? "" : ` · ${whenTxt(l.date)}`}</div>)(liveLeg(l))}
         </div>
-        <span style={{ fontFamily: F.d, fontSize: 11, color: T.dim, whiteSpace: "nowrap" }}>{oddsAs(l.odds, oddsPref())}</span>
+        <span style={{ fontFamily: F.m, fontSize: 12, color: T.dim, whiteSpace: "nowrap" }}>{oddsAs(l.odds, oddsPref())}</span>
       </div>; })}
     </div>
     <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", gap: 10, alignItems: "center", marginTop: 8, paddingTop: 8, borderTop: `1px solid ${T.line}` }}>
-      <span style={{ fontSize: 12, color: T.dim, lineHeight: 1.5 }}>Bet <b style={{ color: T.ink }}>{cash(sl.stake)}</b>{sl.status === "pending" ? <> · to win <b style={{ color: NEON.green }}>{cash(sl.stake * ((sl.kalshi?.dec > 1 ? sl.kalshi.dec : sl.outside?.dec > 1 ? sl.outside.dec : amToDec(sl.odds)) - 1) - (sl.outside?.fee || 0))}</b></> : sl.status === "won" ? <> · won <b style={{ color: NEON.green }}>{cash(sl.profit)}</b></> : sl.status === "lost" ? <> · lost <b style={{ color: NEON.red }}>{cash(sl.stake + (sl.outside?.fee > 0 ? sl.outside.fee : 0))}</b>{sl.outside?.fee > 0 ? ` (stake + ${cash(sl.outside.fee)} fee)` : ""}</> : sl.status === "cashed" ? <> · cashed out <b style={{ color: NEON.gold }}>{cash(sl.stake + sl.profit)}</b> <span style={{ color: sl.profit > 0 ? NEON.green : sl.profit < 0 ? NEON.red : T.dim }}>({sCash(sl.profit)})</span></> : " · refunded"}</span>
-      {canTakeBack && open && !sl.kalshi ? <button onClick={onTakeBack} style={{ background: "none", border: `1px solid ${T.line}`, color: T.dim, fontFamily: F.m, fontSize: 10, padding: "4px 8px", cursor: "pointer", whiteSpace: "nowrap" }}>take back</button> : <span/>}
+      <span style={{ fontSize: 13, color: T.dim, lineHeight: 1.5 }}>Bet <b style={{ color: T.ink }}>{cash(sl.stake)}</b>{sl.status === "pending" ? <> · to win <b style={{ color: NEON.green }}>{cash(sl.stake * ((sl.kalshi?.dec > 1 ? sl.kalshi.dec : sl.outside?.dec > 1 ? sl.outside.dec : amToDec(sl.odds)) - 1) - (sl.outside?.fee || 0))}</b></> : sl.status === "won" ? <> · won <b style={{ color: NEON.green }}>{cash(sl.profit)}</b></> : sl.status === "lost" ? <> · lost <b style={{ color: NEON.red }}>{cash(sl.stake + (sl.outside?.fee > 0 ? sl.outside.fee : 0))}</b>{sl.outside?.fee > 0 ? ` (stake + ${cash(sl.outside.fee)} fee)` : ""}</> : sl.status === "cashed" ? <> · cashed out <b style={{ color: NEON.gold }}>{cash(sl.stake + sl.profit)}</b> <span style={{ color: sl.profit > 0 ? NEON.green : sl.profit < 0 ? NEON.red : T.dim }}>({sCash(sl.profit)})</span></> : " · refunded"}</span>
+      {canTakeBack && open && !sl.kalshi ? <button onClick={onTakeBack} style={{ background: "none", border: `1px solid ${T.line}`, color: T.dim, fontFamily: F.m, fontSize: 11, padding: "4px 8px", cursor: "pointer", whiteSpace: "nowrap" }}>take back</button> : <span/>}
     </div>
     {foot}
   </div>;
@@ -6484,9 +6465,9 @@ function CashValue({ sl, note = null }) {
   }, [K?.mkt]);
   if (!K?.mkt) return null;
   const pl = v && v.value != null ? Math.round((v.value - sl.stake) * 100) / 100 : null;
-  return <div style={{ marginTop: 8, paddingTop: 8, borderTop: `1px solid ${T.line}`, fontSize: 12, color: T.dim, lineHeight: 1.5 }}>
+  return <div style={{ marginTop: 8, paddingTop: 8, borderTop: `1px solid ${T.line}`, fontSize: 13, color: T.dim, lineHeight: 1.5 }}>
     <div>Cash out now {pl != null ? <><b style={{ color: "#fff" }}>{cash(v.value)}</b> <span style={{ color: pl > 0 ? NEON.green : pl < 0 ? NEON.red : T.dim }}>({sCash(pl)})</span></> : <span style={{ color: T.faint }}>{v?.none ? "no bids on Kalshi right now" : "…"}</span>}</div>
-    <div style={{ fontSize: 10, color: T.faint, overflowWrap: "anywhere" }}>{v?.how === "est" ? "Estimate from each leg's live Kalshi price" : "Kalshi's live bids, after fees"} · {note || `only ${sl.username || "its owner"} can cash it out`}</div>
+    <div style={{ fontSize: 11, color: T.faint, overflowWrap: "anywhere" }}>{v?.how === "est" ? "Estimate from each leg's live Kalshi price" : "Kalshi's live bids, after fees"} · {note || `only ${sl.username || "its owner"} can cash it out`}</div>
   </div>;
 }
 
@@ -6498,7 +6479,7 @@ function LegBar({ p, res }) {
   const sgn = v => (v > 0 ? `+${fmt(v)}` : v === 0 ? "PK" : fmt(v));
   const track = { height: 6, background: "rgba(241,230,255,.07)", border: `1px solid ${T.line}`, overflow: "hidden", position: "relative" };
   // a number riding above the bar: `at` is where along it (0-100), `anchor` which edge of the number sits there
-  const tag = (txt, at, color, anchor = "mid", key) => <span key={key} style={{ position: "absolute", bottom: 0, left: `${at}%`, transform: anchor === "end" ? "translateX(-100%)" : anchor === "start" ? "none" : `translateX(-${at}%)`, fontFamily: F.d, fontSize: 10, fontWeight: 700, color, whiteSpace: "nowrap", lineHeight: 1, transition: "left .6s ease, transform .6s ease" }}>{txt}</span>;
+  const tag = (txt, at, color, anchor = "mid", key) => <span key={key} style={{ position: "absolute", bottom: 0, left: `${at}%`, transform: anchor === "end" ? "translateX(-100%)" : anchor === "start" ? "none" : `translateX(-${at}%)`, fontFamily: F.m, fontSize: 11, fontWeight:500, color, whiteSpace: "nowrap", lineHeight: 1, transition: "left .6s ease, transform .6s ease" }}>{txt}</span>;
   const above = kids => <div style={{ position: "relative", height: 13, marginTop: 4 }}>{kids}</div>;
   if (p.kind === "margin") {
     // the line in the middle; the fill runs green to the right by how much it's covering, red to the left by how much
@@ -6508,10 +6489,10 @@ function LegBar({ p, res }) {
     return <div>
       {above([tag(sgn(p.line), 50, T.ink, "mid", "l"), tag(fmt(p.lead ?? Math.abs(p.m)), end, c, cover ? "end" : p.m === 0 ? "start" : (end < 12 ? "start" : "end"), "a")])}
       <div role="progressbar" aria-valuenow={p.m} aria-label={p.text} style={{ ...track, marginTop: 2 }}>
-        <div style={{ position: "absolute", top: 0, bottom: 0, left: cover ? "0%" : `${50 - w}%`, width: cover ? "100%" : `${w}%`, background: c, boxShadow: `0 0 8px ${c}aa`, transition: "all .6s ease" }}/>
+        <div style={{ position: "absolute", top: 0, bottom: 0, left: cover ? "0%" : `${50 - w}%`, width: cover ? "100%" : `${w}%`, background: c, transition: "all .6s ease" }}/>
         <div style={{ position: "absolute", top: -1, bottom: -1, left: "50%", width: 1, background: T.ink }}/>
       </div>
-      <div style={{ marginTop: 3, fontSize: 10, color: c, overflowWrap: "anywhere" }}>{p.m > 0 ? "✓ " : ""}{p.text}</div>
+      <div style={{ marginTop: 3, fontSize: 11, color: c, overflowWrap: "anywhere" }}>{p.m > 0 ? "✓ " : ""}{p.text}</div>
     </div>;
   }
   const pct = p.target > 0 ? Math.max(0, Math.min(100, (p.value / p.target) * 100)) : 0;
@@ -6519,9 +6500,9 @@ function LegBar({ p, res }) {
     {above(p.done || pct >= 100 ? tag(fmt(p.value), 100, c, "end", "v")
       : [tag(fmt(p.value), Math.min(pct, 78), c, "mid", "v"), tag(fmt(p.target), 100, T.ink, "end", "t")])}
     <div role="progressbar" aria-valuenow={p.value} aria-valuemax={p.target} aria-label={`${fmt(p.value)} of ${fmt(p.target)} ${p.unit}`} style={{ ...track, marginTop: 2 }}>
-      <div style={{ width: `${pct}%`, height: "100%", background: c, boxShadow: `0 0 8px ${c}aa`, transition: "width .6s ease" }}/>
+      <div style={{ width: `${pct}%`, height: "100%", background: c, transition: "width .6s ease" }}/>
     </div>
-    <div style={{ marginTop: 3, fontSize: 10, color: c, overflowWrap: "anywhere" }}>{fmt(p.value)} / {fmt(p.target)} {p.unit}{p.under ? ` · ${p.text}` : p.done ? " ✓" : ""}</div>
+    <div style={{ marginTop: 3, fontSize: 11, color: c, overflowWrap: "anywhere" }}>{fmt(p.value)} / {fmt(p.target)} {p.unit}{p.under ? ` · ${p.text}` : p.done ? " ✓" : ""}</div>
   </div>;
 }
 
@@ -6626,17 +6607,17 @@ function CashOut({ sl, kal, onCashed }) {
   const val = v && !v.none && !v.gone && v.value != null ? v.value : null, pl = val != null ? Math.round((val - sl.stake) * 100) / 100 : null;
   return <div style={box}>
     <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr)", gap: 8 }}>
-      <div style={{ minWidth: 0, fontSize: 12, color: T.dim, lineHeight: 1.5 }}>
+      <div style={{ minWidth: 0, fontSize: 13, color: T.dim, lineHeight: 1.5 }}>
         <div>Cash out now {val != null ? <><b style={{ color: "#fff" }}>{cash(val)}</b> <span style={{ color: pl > 0 ? NEON.green : pl < 0 ? NEON.red : T.dim }}>({sCash(pl)})</span></> : null}</div>
-        <div style={{ fontSize: 10, color: T.faint, overflowWrap: "anywhere" }}>{!v ? "Reading Kalshi…" : v.gone ? "This position isn't open on Kalshi anymore (sold or settled there)." : v.none ? (v.how === "rfq" ? "Asking Kalshi's market makers for a price…" : v.why || "No bids on Kalshi right now.") : `${v.count} contracts · ${v.how === "rfq" ? "market maker's price" : "Kalshi's live bids"}, after fees · live`}{v?.err ? ` · couldn't refresh: ${v.err}` : ""}</div>
+        <div style={{ fontSize: 11, color: T.faint, overflowWrap: "anywhere" }}>{!v ? "Reading Kalshi…" : v.gone ? "This position isn't open on Kalshi anymore (sold or settled there)." : v.none ? (v.how === "rfq" ? "Asking Kalshi's market makers for a price…" : v.why || "No bids on Kalshi right now.") : `${v.count} contracts · ${v.how === "rfq" ? "market maker's price" : "Kalshi's live bids"}, after fees · live`}{v?.err ? ` · couldn't refresh: ${v.err}` : ""}</div>
       </div>
-      {!armed || busy ? <button onClick={() => { setMsg(null); setArmed(true); }} disabled={val == null || busy} aria-label="cash out" style={{ ...btnStyle(val != null && !busy), width: "100%", padding: "11px 12px", borderColor: val != null && !busy ? NEON.gold : T.line, background: val != null && !busy ? "rgba(255,194,38,.14)" : "none", color: val != null && !busy ? NEON.gold : T.faint, whiteSpace: "nowrap" }}>{busy ? "SELLING ON KALSHI…" : val != null ? `CASH OUT ${cash(val)}` : "CASH OUT"}</button>
+      {!armed || busy ? <button onClick={() => { setMsg(null); setArmed(true); }} disabled={val == null || busy} aria-label="cash out" style={{ ...btnStyle(val != null && !busy), width: "100%", padding: "11px 12px", borderColor: val != null && !busy ? NEON.gold : T.line, background: val != null && !busy ? "rgba(255,194,38,.14)" : "none", color: val != null && !busy ? NEON.gold : T.faint, whiteSpace: "nowrap" }}>{busy ? "Selling on Kalshi…" : val != null ? `Cash out ${cash(val)}` : "Cash out"}</button>
         : <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", gap: 8 }}>
-          <button onClick={sell} disabled={val == null} aria-label="confirm cash out" style={{ ...btnStyle(val != null), padding: "11px 8px", borderColor: NEON.gold, background: "rgba(255,194,38,.32)", color: "#fff", fontWeight: 700, overflowWrap: "anywhere" }}>{val != null ? `CONFIRM CASH OUT ${cash(val)}` : "CONFIRM CASH OUT"}</button>
-          <button onClick={() => setArmed(false)} aria-label="cancel cash out" style={{ ...btnStyle(false), padding: "11px 12px", color: T.dim, cursor: "pointer", whiteSpace: "nowrap" }}>CANCEL</button>
+          <button onClick={sell} disabled={val == null} aria-label="confirm cash out" style={{ ...btnStyle(val != null), padding: "11px 8px", borderColor: NEON.gold, background: "rgba(255,194,38,.32)", color: "#fff", fontWeight:500, overflowWrap: "anywhere" }}>{val != null ? `Confirm cash out ${cash(val)}` : "Confirm cash out"}</button>
+          <button onClick={() => setArmed(false)} aria-label="cancel cash out" style={{ ...btnStyle(false), padding: "11px 12px", color: T.dim, cursor: "pointer", whiteSpace: "nowrap" }}>Cancel</button>
         </div>}
     </div>
-    {msg && <div style={{ marginTop: 6, fontSize: 11, color: NEON.gold, lineHeight: 1.5 }}>{msg}</div>}
+    {msg && <div style={{ marginTop: 6, fontSize: 12, color: NEON.gold, lineHeight: 1.5 }}>{msg}</div>}
   </div>;
 }
 
@@ -6695,10 +6676,10 @@ function Tickets({ kind, onOpen, kal = null, onTools, onTailed, onCashed }) {
     const open = kind === "live" && t.legs.some(l => !l.res);       // anything still riding, upcoming or live
     return <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", gap: 10, alignItems: "center", paddingBottom: 8, marginBottom: 8, borderBottom: `1px solid ${T.line}` }}>
       <div style={{ minWidth: 0 }}>
-        <button onClick={() => onOpen(t.username)} style={{ maxWidth: "100%", padding: 0, border: "none", background: "none", color: t.you ? T.chrome : "#fff", fontFamily: F.d, fontSize: 13, fontWeight: 700, letterSpacing: 0.5, cursor: "pointer", textAlign: "left", overflowWrap: "anywhere" }}>{t.username}{t.you ? <span style={{ fontFamily: F.m, fontSize: 11, fontWeight: 400, color: T.dim }}> · you</span> : null}</button>
-        {(t.tails > 0 || t.tailOf) && <div style={{ fontSize: 10, color: T.faint, marginTop: 2, lineHeight: 1.5, overflowWrap: "anywhere" }}>{t.tails > 0 ? <span style={{ color: NEON.gold }}>{t.tails} tailing</span> : null}{t.tails > 0 && t.tailOf ? " · " : ""}{t.tailOf ? `tailed ${t.tailOf}` : ""}</div>}
+        <button onClick={() => onOpen(t.username)} style={{ maxWidth: "100%", padding: 0, border: "none", background: "none", color: t.you ? T.chrome : "#fff", fontFamily: F.m, fontSize: 13, fontWeight:500, cursor: "pointer", textAlign: "left", overflowWrap: "anywhere" }}>{t.username}{t.you ? <span style={{ fontFamily: F.m, fontSize: 12, fontWeight: 400, color: T.dim }}> · you</span> : null}</button>
+        {(t.tails > 0 || t.tailOf) && <div style={{ fontSize: 11, color: T.faint, marginTop: 2, lineHeight: 1.5, overflowWrap: "anywhere" }}>{t.tails > 0 ? <span style={{ color: NEON.gold }}>{t.tails} tailing</span> : null}{t.tails > 0 && t.tailOf ? " · " : ""}{t.tailOf ? `tailed ${t.tailOf}` : ""}</div>}
       </div>
-      {open ? <button onClick={() => setTailing(tailing?.id === t.id ? null : { id: t.id, from: t.you ? "your own ticket" : t.username, legs: t.legs.filter(l => !l.res && l.market !== "prop"), left: t.legs.filter(l => l.res).length, props: t.legs.filter(l => !l.res && l.market === "prop").length })} aria-pressed={tailing?.id === t.id} aria-label={`tail ${t.you ? "your ticket" : t.username}`} style={{ ...btnStyle(), borderColor: NEON.gold, background: tailing?.id === t.id ? "rgba(255,194,38,.3)" : "rgba(255,194,38,.12)", color: tailing?.id === t.id ? "#fff" : NEON.gold, whiteSpace: "nowrap" }}>{tailing?.id === t.id ? "TAIL ▾" : "TAIL ▸"}</button> : <span/>}
+      {open ? <button onClick={() => setTailing(tailing?.id === t.id ? null : { id: t.id, from: t.you ? "your own ticket" : t.username, legs: t.legs.filter(l => !l.res && l.market !== "prop"), left: t.legs.filter(l => l.res).length, props: t.legs.filter(l => !l.res && l.market === "prop").length })} aria-pressed={tailing?.id === t.id} aria-label={`tail ${t.you ? "your ticket" : t.username}`} style={{ ...btnStyle(), borderColor: NEON.gold, background: tailing?.id === t.id ? "rgba(255,194,38,.3)" : "rgba(255,194,38,.12)", color: tailing?.id === t.id ? "#fff" : NEON.gold, whiteSpace: "nowrap" }}>{tailing?.id === t.id ? "Tail ▾" : "Tail ▸"}</button> : <span/>}
     </div>;
   };
   const card = t => <Fragment key={t.id}>
@@ -6708,26 +6689,26 @@ function Tickets({ kind, onOpen, kal = null, onTools, onTailed, onCashed }) {
   </Fragment>;
   if (kind === "live") {
     const today = etDayOf(new Date().toISOString()), list = d?.tickets || [];
-    const groups = [["LIVE NOW", list.filter(isLiveNow)], ["LATER TODAY", []], ["UPCOMING", []]];
+    const groups = [["Live now", list.filter(isLiveNow)], ["Later today", []], ["Upcoming", []]];
     for (const t of list) if (!groups[0][1].includes(t)) (t.next && (etDayOf(t.next) === today || etDayOf(t.next) === sportsDayISO(0)) ? groups[1][1] : groups[2][1]).push(t);
     return <>
-      <div style={{ marginTop: 14, fontSize: 11, color: T.dim, lineHeight: 1.6 }}>Everyone's tickets that are still riding. Tap <span style={{ color: NEON.gold }}>TAIL ▸</span> on any ticket to bet the same picks right here, upcoming or live (live games go through Kalshi). Updates every minute.</div>
-      {!d && <Panel><div style={{ fontSize: 12, color: T.dim }}>Loading tickets…</div></Panel>}
-      {d && !list.length && <Panel><div style={{ fontSize: 12, color: T.dim }}>No tickets riding right now.</div></Panel>}
-      {d && groups.filter(([, g]) => g.length).map(([title, g]) => <Panel key={title} title={title} right={`${g.length} ticket${g.length > 1 ? "s" : ""}`} color={title === "LIVE NOW" ? NEON.red : T.chrome}>{g.map(card)}</Panel>)}
+      <div style={{ marginTop: 14, fontSize: 12, color: T.dim, lineHeight: 1.6 }}>Everyone's tickets that are still riding. Tap <span style={{ color: NEON.gold }}>Tail ▸</span> on any ticket to bet the same picks right here, upcoming or live (live games go through Kalshi). Updates every minute.</div>
+      {!d && <Panel><div style={{ fontSize: 13, color: T.dim }}>Loading tickets…</div></Panel>}
+      {d && !list.length && <Panel><div style={{ fontSize: 13, color: T.dim }}>No tickets riding right now.</div></Panel>}
+      {d && groups.filter(([, g]) => g.length).map(([title, g]) => <Panel key={title} title={title} right={`${g.length} ticket${g.length > 1 ? "s" : ""}`} color={title === "Live now" ? NEON.red : T.chrome}>{g.map(card)}</Panel>)}
     </>;
   }
   const tot = d?.totals;
   return <>
     <div role="group" aria-label="filter past tickets" style={{ display: "grid", gridTemplateColumns: "repeat(5,minmax(0,1fr))", marginTop: 14, border: `1px solid ${T.line}` }}>
-      {[["all", "ALL"], ["won", "WON"], ["lost", "LOST"], ["cashed", "CASHED"], ["push", "PUSH"]].map(([k, t]) => <button key={k} onClick={() => setSt(k)} aria-pressed={st === k} style={{ padding: "8px 2px", border: "none", background: st === k ? "rgba(143,0,255,0.3)" : "none", color: st === k ? "#fff" : T.dim, fontFamily: F.d, fontSize: 11, letterSpacing: 1, cursor: "pointer" }}>{t}</button>)}
+      {[["all", "All"], ["won", "Won"], ["lost", "Lost"], ["cashed", "Cashed"], ["push", "Push"]].map(([k, t]) => <button key={k} onClick={() => setSt(k)} aria-pressed={st === k} style={{ padding: "8px 2px", border: "none", background: st === k ? "rgba(143,0,255,0.3)" : "none", color: st === k ? "#fff" : T.dim, fontFamily: F.m, fontSize: 12, cursor: "pointer" }}>{t}</button>)}
     </div>
-    <Panel title="PAST TICKETS" right={tot ? <span>site <b style={{ color: T.ink }}>{tot.W}-{tot.L}{tot.P ? `-${tot.P}` : ""}</b> · <span style={{ color: tot.net > 0 ? NEON.green : tot.net < 0 ? NEON.red : T.dim }}>{sCash(tot.net)}</span></span> : null}>
-      {!d && <div style={{ fontSize: 12, color: T.dim }}>Grading and loading…</div>}
-      {d && !d.tickets.length && <div style={{ fontSize: 12, color: T.dim }}>No {st === "all" ? "settled" : st} tickets yet.</div>}
+    <Panel title="Past tickets" right={tot ? <span>site <b style={{ color: T.ink }}>{tot.W}-{tot.L}{tot.P ? `-${tot.P}` : ""}</b> · <span style={{ color: tot.net > 0 ? NEON.green : tot.net < 0 ? NEON.red : T.dim }}>{sCash(tot.net)}</span></span> : null}>
+      {!d && <div style={{ fontSize: 13, color: T.dim }}>Grading and loading…</div>}
+      {d && !d.tickets.length && <div style={{ fontSize: 13, color: T.dim }}>No {st === "all" ? "settled" : st} tickets yet.</div>}
       {d && d.tickets.map(card)}
-      {d?.more && <button onClick={more} disabled={busy} style={{ ...btnStyle(!busy), width: "100%", marginTop: 12 }}>{busy ? "LOADING…" : "LOAD MORE"}</button>}
-      {err && d && <div style={{ fontSize: 12, color: "#FF8095", marginTop: 8 }}>{err}</div>}
+      {d?.more && <button onClick={more} disabled={busy} style={{ ...btnStyle(!busy), width: "100%", marginTop: 12 }}>{busy ? "Loading…" : "Load more"}</button>}
+      {err && d && <div style={{ fontSize: 13, color: "#FF8095", marginTop: 8 }}>{err}</div>}
     </Panel>
   </>;
 }
@@ -6735,8 +6716,8 @@ function Tickets({ kind, onOpen, kal = null, onTools, onTailed, onCashed }) {
 // ---------- leaderboards: by record ("5 for 7") and by money ----------
 // the leaderboard: every ticket is one bet (a parlay is one bet). The fun up top: the podium, this week's race, awards
 // and all-time records; then the full boards by record and by money, each with its bankroll line and badges.
-const BADGE = { week: ["👑", "King of the Week"], hot: ["🔥", "On Fire"], sharp: ["🎯", "Sharpshooter"], shark: ["🦈", "The Shark"], hit: ["💥", "Biggest Hit"], long: ["🚀", "Longshot Legend"],
-  parlay: ["🎰", "Parlay King"], tail: ["🧲", "Tail Magnet"], roller: ["💎", "High Roller"], grind: ["⚙️", "The Grinder"], cold: ["🧊", "Ice Cold"] };
+const BADGE = { week: ["crown", "King of the Week"], hot: ["flame", "On Fire"], sharp: ["target", "Sharpshooter"], shark: ["waves", "The Shark"], hit: ["zap", "Biggest Hit"], long: ["rise", "Longshot Legend"],
+  parlay: ["layers", "Parlay King"], tail: ["magnet", "Tail Magnet"], roller: ["gem", "High Roller"], grind: ["sliders", "The Grinder"], cold: ["snow", "Ice Cold"] };
 function Spark({ pts, w = 90, h = 26 }) {
   if (!pts || pts.length < 2) return <span style={{ display: "inline-block", width: w }}/>;
   const lo = Math.min(0, ...pts), hi = Math.max(0, ...pts), sp = hi - lo || 1, X = i => (i / (pts.length - 1)) * w, Y = v => h - ((v - lo) / sp) * h, end = pts[pts.length - 1];
@@ -6750,70 +6731,70 @@ function Leaderboard({ onOpen }) {
   const [d, setD] = useState(null), [err, setErr] = useState(null);
   useEffect(() => { api("GET", "board").then(setD).catch(e => setErr(e.message)); }, []);
   if (err) return <Panel color={NEON.red}><div style={{ fontSize: 13, color: "#FF8095" }}>{err}</div></Panel>;
-  if (!d) return <Panel><div style={{ fontSize: 12, color: T.dim }}>Grading and loading…</div></Panel>;
+  if (!d) return <Panel><div style={{ fontSize: 13, color: T.dim }}>Grading and loading…</div></Panel>;
   const fun = d.fun || { week: [], awards: [], records: {}, players: {} }, P = u => fun.players?.[u] || {};
-  const badges = u => (P(u).badges || []).map(k => BADGE[k] ? <span key={k} title={BADGE[k][1]} aria-label={BADGE[k][1]} style={{ marginLeft: 4 }}>{BADGE[k][0]}</span> : null);
+  const badges = u => (P(u).badges || []).map(k => BADGE[k] ? <span key={k} title={BADGE[k][1]} aria-label={BADGE[k][1]} style={{ marginLeft: 4 }}><Icon name={BADGE[k][0]}/></span> : null);
   const row = (p, i, right, sub) => <button key={p.username} onClick={() => onOpen(p.username)} style={{ display: "grid", gridTemplateColumns: "26px minmax(0,1fr) auto auto", gap: 10, alignItems: "center", width: "100%", padding: "10px 4px", border: "none", borderTop: i ? `1px solid ${T.line}` : "none", background: p.you ? "rgba(143,0,255,.14)" : "none", cursor: "pointer", textAlign: "left", fontFamily: F.m }}>
-    <span style={{ fontFamily: F.d, fontSize: 14, fontWeight: 700, color: i === 0 ? NEON.gold : i === 1 ? NEON.silver : i === 2 ? "#E08A4F" : T.dim, textAlign: "center" }}>{i + 1}</span>
+    <span style={{ fontFamily: F.m, fontSize: 14, fontWeight:500, color: i === 0 ? NEON.gold : i === 1 ? NEON.silver : i === 2 ? "#E08A4F" : T.dim, textAlign: "center" }}>{i + 1}</span>
     <div style={{ minWidth: 0 }}>
       <div style={{ fontSize: 13, color: "#fff", overflowWrap: "anywhere" }}>{p.username}{badges(p.username)}</div>
-      <div style={{ fontSize: 10, color: T.faint, lineHeight: 1.5, marginTop: 1 }}>{p.you ? <span style={{ color: T.chrome }}>you · </span> : null}{sub}</div>
+      <div style={{ fontSize: 11, color: T.faint, lineHeight: 1.5, marginTop: 1 }}>{p.you ? <span style={{ color: T.chrome }}>you · </span> : null}{sub}</div>
     </div>
     <span className="bb-hide-narrow"><Spark pts={P(p.username).series} w={70} h={22}/></span>
-    <span style={{ fontFamily: F.d, fontSize: 15, fontWeight: 700, whiteSpace: "nowrap", color: right.c }}>{right.v}</span>
+    <span style={{ fontFamily: F.m, fontSize: 15, fontWeight:500, whiteSpace: "nowrap", color: right.c }}>{right.v}</span>
   </button>;
   const pod = d.money.slice(0, 3), order = [pod[1], pod[0], pod[2]].filter(Boolean), medal = { 0: NEON.gold, 1: NEON.silver, 2: "#E08A4F" };
   const R = fun.records || {}, wk = fun.week || [], wkMax = Math.max(1, ...wk.map(x => Math.abs(x.net)));
   const sg = v => `${v >= 0 ? "+" : "-"}$${Math.abs(v).toFixed(2)}`, od = o => `${o > 0 ? "+" : ""}${o}`;
   return <>
-    {pod.length > 0 && <Panel title="THE PODIUM" right="by money">
+    {pod.length > 0 && <Panel title="The podium" right="by money">
       <div style={{ display: "grid", gridTemplateColumns: `repeat(${order.length},minmax(0,1fr))`, gap: 8, alignItems: "end" }}>
         {order.map(p => { const i = d.money.indexOf(p), c = medal[i], h = i === 0 ? 150 : i === 1 ? 118 : 96;
-          return <button key={p.username} onClick={() => onOpen(p.username)} style={{ display: "grid", alignContent: "end", justifyItems: "center", gap: 4, minWidth: 0, minHeight: h, padding: "10px 6px", border: `1px solid ${c}`, background: `linear-gradient(180deg, ${c}26, rgba(14,4,26,.85))`, boxShadow: i === 0 ? `0 0 24px ${c}55` : "none", color: "#fff", cursor: "pointer", fontFamily: F.m }}>
-            {i === 0 && <span aria-hidden="true" style={{ fontSize: 22 }}>👑</span>}
-            <span style={{ fontFamily: F.d, fontWeight: 900, fontSize: i === 0 ? 26 : 20, color: c }}>{i + 1}</span>
-            <span style={{ fontSize: 12, overflowWrap: "anywhere", textAlign: "center" }}>{p.username}{p.you ? <span style={{ color: T.chrome }}> · you</span> : null}</span>
-            <span style={{ fontFamily: F.d, fontSize: 13, color: p.net >= 0 ? NEON.green : NEON.red }}>{sg(p.net)}</span>
-            <span style={{ fontSize: 10, color: T.dim }}>{p.W}-{p.L}</span>
+          return <button key={p.username} onClick={() => onOpen(p.username)} style={{ display: "grid", alignContent: "end", justifyItems: "center", gap: 4, minWidth: 0, minHeight: h, padding: "10px 6px", border: `1px solid ${c}`, background: `${c}1F`, color: "#fff", cursor: "pointer", fontFamily: F.m }}>
+            {i === 0 && <Icon name="crown"/>}
+            <span style={{ fontFamily: F.m, fontWeight:500, fontSize: i === 0 ? 26 : 20, color: c }}>{i + 1}</span>
+            <span style={{ fontSize: 13, overflowWrap: "anywhere", textAlign: "center" }}>{p.username}{p.you ? <span style={{ color: T.chrome }}> · you</span> : null}</span>
+            <span style={{ fontFamily: F.m, fontSize: 13, color: p.net >= 0 ? NEON.green : NEON.red }}>{sg(p.net)}</span>
+            <span style={{ fontSize: 11, color: T.dim }}>{p.W}-{p.L}</span>
             <Spark pts={P(p.username).series} w={64} h={18}/>
           </button>; })}
       </div>
     </Panel>}
-    {wk.length > 0 && <Panel title="THIS WEEK'S RACE" right={`since Mon ${fun.weekOf ? new Date(fun.weekOf + "T12:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric" }) : ""}`}>
+    {wk.length > 0 && <Panel title="This week's race" right={`since Mon ${fun.weekOf ? new Date(fun.weekOf + "T12:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric" }) : ""}`}>
       {wk.map((x, i) => <div key={x.username} style={{ display: "grid", gridTemplateColumns: "minmax(0,110px) minmax(0,1fr) auto", gap: 10, alignItems: "center", padding: "6px 0", borderTop: i ? `1px solid ${T.line}` : "none" }}>
-        <span style={{ fontSize: 12, overflowWrap: "anywhere", color: x.you ? T.chrome : T.ink }}>{i === 0 && x.net > 0 ? "👑 " : ""}{x.username}</span>
-        <div style={{ position: "relative", height: 10, background: "rgba(241,230,255,.06)" }}><div style={{ position: "absolute", left: x.net >= 0 ? "50%" : `${50 - (Math.abs(x.net) / wkMax) * 50}%`, width: `${(Math.abs(x.net) / wkMax) * 50}%`, top: 0, bottom: 0, background: x.net >= 0 ? NEON.green : NEON.red, boxShadow: `0 0 8px ${x.net >= 0 ? NEON.green : NEON.red}88` }}/><div style={{ position: "absolute", left: "50%", top: -2, bottom: -2, width: 1, background: T.line }}/></div>
-        <span style={{ fontFamily: F.d, fontSize: 12, whiteSpace: "nowrap", color: x.net >= 0 ? NEON.green : NEON.red }}>{sg(x.net)} <span style={{ fontFamily: F.m, color: T.faint, fontSize: 10 }}>· {x.bets}</span></span>
+        <span style={{ fontSize: 13, overflowWrap: "anywhere", color: x.you ? T.chrome : T.ink }}>{i === 0 && x.net > 0 ? <><Icon name="crown"/> </> : ""}{x.username}</span>
+        <div style={{ position: "relative", height: 10, background: "rgba(241,230,255,.06)" }}><div style={{ position: "absolute", left: x.net >= 0 ? "50%" : `${50 - (Math.abs(x.net) / wkMax) * 50}%`, width: `${(Math.abs(x.net) / wkMax) * 50}%`, top: 0, bottom: 0, background: x.net >= 0 ? NEON.green : NEON.red }}/><div style={{ position: "absolute", left: "50%", top: -2, bottom: -2, width: 1, background: T.line }}/></div>
+        <span style={{ fontFamily: F.m, fontSize: 13, whiteSpace: "nowrap", color: x.net >= 0 ? NEON.green : NEON.red }}>{sg(x.net)} <span style={{ fontFamily: F.m, color: T.faint, fontSize: 11 }}>· {x.bets}</span></span>
       </div>)}
     </Panel>}
-    {(fun.awards || []).length > 0 && <Panel title="AWARDS" right="who's earned what">
+    {(fun.awards || []).length > 0 && <Panel title="Awards" right="who's earned what">
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(122px,1fr))", gap: 8 }}>
         {fun.awards.map(a => <button key={a.k} onClick={() => onOpen(a.who)} style={{ display: "grid", gap: 4, justifyItems: "start", padding: 10, border: `1px solid ${a.k === "cold" ? "#5B7CFF88" : T.line}`, background: a.k === "cold" ? "rgba(91,124,255,.08)" : "rgba(143,0,255,.08)", color: T.ink, fontFamily: F.m, cursor: "pointer", textAlign: "left", minWidth: 0 }}>
-          <span style={{ fontSize: 20 }} aria-hidden="true">{BADGE[a.k]?.[0]}</span>
-          <span style={{ fontFamily: F.d, fontSize: 10, letterSpacing: 1.5, color: T.chrome }}>{a.title.toUpperCase()}</span>
+          <span style={{ fontSize: 20 }} aria-hidden="true"><Icon name={BADGE[a.k]?.[0]} size={20}/></span>
+          <span style={{ fontFamily: F.m, fontSize: 11, color: T.chrome }}>{a.title}</span>
           <b style={{ fontSize: 13, color: "#fff", overflowWrap: "anywhere" }}>{a.who}</b>
-          <span style={{ fontFamily: F.d, fontSize: 12, color: a.k === "cold" ? "#9DB1FF" : NEON.green }}>{a.stat}</span>
-          <span style={{ fontSize: 10, color: T.faint, lineHeight: 1.4 }}>{a.why}</span>
+          <span style={{ fontFamily: F.m, fontSize: 13, color: a.k === "cold" ? "#9DB1FF" : NEON.green }}>{a.stat}</span>
+          <span style={{ fontSize: 11, color: T.faint, lineHeight: 1.4 }}>{a.why}</span>
         </button>)}
       </div>
     </Panel>}
-    {(R.biggest || R.longest || R.streak || R.parlay) && <Panel title="ALL-TIME RECORDS" right="the books">
+    {(R.biggest || R.longest || R.streak || R.parlay) && <Panel title="All-time records" right="the books">
       {[R.biggest && ["Biggest single win", `${sg(R.biggest.profit)} at ${od(R.biggest.odds)}${R.biggest.legs > 1 ? ` · ${R.biggest.legs} legs` : ""}`, R.biggest.who],
         R.longest && ["Longest odds cashed", `${od(R.longest.odds)} (${sg(R.longest.profit)})`, R.longest.who],
         R.streak && ["Longest win streak", `W${R.streak.n}`, R.streak.who],
         R.parlay && ["Biggest parlay hit", `${R.parlay.legs} legs (${sg(R.parlay.profit)})`, R.parlay.who]].filter(Boolean).map(([t, v, who], i) =>
-        <div key={t} style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", gap: 10, padding: "8px 0", borderTop: i ? `1px solid ${T.line}` : "none", fontSize: 12 }}>
-          <span style={{ color: T.dim }}>{t} · <button onClick={() => onOpen(who)} style={{ border: "none", background: "none", padding: 0, color: "#fff", fontFamily: F.m, fontSize: 12, cursor: "pointer", textDecoration: "underline" }}>{who}</button></span><b style={{ color: NEON.gold, whiteSpace: "nowrap" }}>{v}</b></div>)}
+        <div key={t} style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", gap: 10, padding: "8px 0", borderTop: i ? `1px solid ${T.line}` : "none", fontSize: 13 }}>
+          <span style={{ color: T.dim }}>{t} · <button onClick={() => onOpen(who)} style={{ border: "none", background: "none", padding: 0, color: "#fff", fontFamily: F.m, fontSize: 13, cursor: "pointer", textDecoration: "underline" }}>{who}</button></span><b style={{ color: NEON.gold, whiteSpace: "nowrap" }}>{v}</b></div>)}
     </Panel>}
-    <Panel title="BY RECORD" right="win %, then wins · one ticket = one bet">
-      {!d.record.length && <div style={{ fontSize: 12, color: T.dim }}>No graded bets yet. The board fills in as games finish.</div>}
+    <Panel title="By record" right="win %, then wins · one ticket = one bet">
+      {!d.record.length && <div style={{ fontSize: 13, color: T.dim }}>No graded bets yet. The board fills in as games finish.</div>}
       {d.record.map((p, i) => row(p, i, { v: `${p.W}-${p.L}`, c: T.ink }, `${pctTxt(p.pct)} · ${p.W} for ${p.W + p.L}${p.P ? ` · ${p.P} push` : ""}${p.streak ? ` · streak ${p.streak}` : ""}`))}
     </Panel>
-    <Panel title="BY MONEY" right="net winnings">
-      {!d.money.length && <div style={{ fontSize: 12, color: T.dim }}>No graded bets yet.</div>}
+    <Panel title="By money" right="net winnings">
+      {!d.money.length && <div style={{ fontSize: 13, color: T.dim }}>No graded bets yet.</div>}
       {d.money.map((p, i) => row(p, i, { v: sCash(p.net), c: p.net > 0 ? NEON.green : p.net < 0 ? NEON.red : T.ink }, `won ${cash(p.won)} · ROI ${p.roi != null ? `${p.roi > 0 ? "+" : ""}${(p.roi * 100).toFixed(1)}%` : "–"}`))}
     </Panel>
-    {d.waiting.length > 0 && <div style={{ fontSize: 11, color: T.faint, marginTop: 10, lineHeight: 1.6 }}>Not ranked yet (no graded bets): {d.waiting.join(", ")}</div>}
+    {d.waiting.length > 0 && <div style={{ fontSize: 12, color: T.faint, marginTop: 10, lineHeight: 1.6 }}>Not ranked yet (no graded bets): {d.waiting.join(", ")}</div>}
   </>;
 }
 
@@ -6869,33 +6850,33 @@ function FinalScreen({ sport, row: row0, onBack, live = false, onSim }) {
   const cfg = SPORT_CFG[sport], isLive = live && d?.live !== false;
   return <Shell status={live ? (isLive ? "live box score" : "final") : "final report"}>
     <div style={{ display: "grid", gridTemplateColumns: "auto minmax(0,1fr)", alignItems: "center", gap: 12, marginTop: 16 }}>
-      <button onClick={onBack} style={btnStyle()}>◂ BACK</button>
-      <div style={{ textAlign: "right", fontFamily: F.d, fontSize: "clamp(14px,4vw,18px)", letterSpacing: 3, color: "#fff", textShadow: `0 0 14px ${(live ? NEON.red : NEON.green)}66` }}>{live ? "BOX SCORE" : "FINAL REPORT"}</div>
+      <button onClick={onBack} style={btnStyle()}>◂ Back</button>
+      <div style={{ textAlign: "right", fontFamily: F.m, fontSize: "clamp(14px,4vw,18px)", color: "#fff" }}>{live ? "Box score" : "Final report"}</div>
     </div>
-    {live && <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", gap: 10, alignItems: "center", marginTop: 12, fontSize: 11, color: T.dim }}>
+    {live && <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", gap: 10, alignItems: "center", marginTop: 12, fontSize: 12, color: T.dim }}>
       <span>{isLive ? <><span style={{ color: NEON.red, animation: "blink 1.6s infinite" }}>●</span> Live · updates every 30 seconds{at ? ` · last ${at.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", second: "2-digit" })}` : ""}</> : "This game is over."}</span>
-      {onSim && isLive && <button onClick={onSim} style={{ ...btnStyle(), whiteSpace: "nowrap" }}>SIMULATE ▸</button>}
+      {onSim && isLive && <button onClick={onSim} style={{ ...btnStyle(), whiteSpace: "nowrap" }}>Simulate ▸</button>}
     </div>}
     {err && <Panel color={NEON.red}><div style={{ fontSize: 13, color: "#FF8095" }}>{err}</div></Panel>}
-    {!d && !err && <Panel><div style={{ fontSize: 12, color: T.dim }}>Loading the box score…</div></Panel>}
+    {!d && !err && <Panel><div style={{ fontSize: 13, color: T.dim }}>Loading the box score…</div></Panel>}
     {d && <>
       <ScorePanel F={d.F} sport={sport} row={row} live={isLive}/>
-      {!live && <><Panel title="GAME RUNDOWN" right={cfg.label}>
+      {!live && <><Panel title="Game rundown" right={cfg.label}>
         {d.R.paras.map((p, i) => <p key={i} style={{ margin: i ? "10px 0 0" : 0, fontSize: 13, lineHeight: 1.7, color: T.ink }}>{keepScores(p)}</p>)}
       </Panel>
-      <Panel title="THE ALGO'S CALL" right={d.rec?.late ? (d.rec.fresh ? "rebuilt from pre-game data" : "rebuilt · graded") : d.rec?.result ? "graded" : d.rec ? "grading soon" : "no call"} color={T.chrome}>
+      <Panel title="The algo's call" right={d.rec?.late ? (d.rec.fresh ? "rebuilt from pre-game data" : "rebuilt · graded") : d.rec?.result ? "graded" : d.rec ? "grading soon" : "no call"} color={T.chrome}>
         {d.rec && <AlgoTiles F={d.F} rec={d.rec} sport={sport}/>}
         {d.review?.length ? <ReviewSections sections={d.review}/>
-          : d.R.algo.map((p, i) => <p key={i} style={{ margin: i || d.rec ? "10px 0 0" : 0, fontSize: 12, lineHeight: 1.7, color: i === d.R.algo.length - 1 && /^What it learns/.test(p) ? T.chrome : T.ink }}>{keepScores(p)}</p>)}
+          : d.R.algo.map((p, i) => <p key={i} style={{ margin: i || d.rec ? "10px 0 0" : 0, fontSize: 13, lineHeight: 1.7, color: i === d.R.algo.length - 1 && /^What it learns/.test(p) ? T.chrome : T.ink }}>{keepScores(p)}</p>)}
       </Panel></>}
       {teamStatRows(d.F, sport).length > 0 && <TeamStatsPanel F={d.F} sport={sport}/>}
       {d.F.scoring.length > 0 && !["NBA", "WNBA", "CBB", "CBBW"].includes(sport) && <ScoringPanel F={d.F} sport={sport}/>}
-      {(d.F.players.away.length > 0 || d.F.players.home.length > 0) && <Panel title="PLAYER STATS" right="tap a player for every stat">
+      {(d.F.players.away.length > 0 || d.F.players.home.length > 0) && <Panel title="Player stats" right="tap a player for every stat">
         <div style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", border: `1px solid ${T.line}` }}>
-          {[["away", d.F.away], ["home", d.F.home]].map(([k, t]) => <button key={k} onClick={() => setSide(k)} style={{ padding: "10px 6px", border: "none", borderBottom: `2px solid ${side === k ? T.chrome : "transparent"}`, background: side === k ? "rgba(143,0,255,0.18)" : "none", color: side === k ? "#fff" : T.dim, fontFamily: F.d, fontSize: 12, letterSpacing: 1, cursor: "pointer", overflowWrap: "anywhere" }}>{t.abbr || initialName(t.name)}</button>)}
+          {[["away", d.F.away], ["home", d.F.home]].map(([k, t]) => <button key={k} onClick={() => setSide(k)} style={{ padding: "10px 6px", border: "none", borderBottom: `2px solid ${side === k ? T.chrome : "transparent"}`, background: side === k ? "rgba(143,0,255,0.18)" : "none", color: side === k ? "#fff" : T.dim, fontFamily: F.m, fontSize: 13, cursor: "pointer", overflowWrap: "anywhere" }}>{t.abbr || initialName(t.name)}</button>)}
         </div>
         {d.F.players[side].map((g, i) => <BoxTable key={`${side}${i}`} g={g} sport={sport}/>)}
-        {!d.F.players[side].length && <div style={{ fontSize: 12, color: T.dim, marginTop: 10 }}>No player stats posted for this side.</div>}
+        {!d.F.players[side].length && <div style={{ fontSize: 13, color: T.dim, marginTop: 10 }}>No player stats posted for this side.</div>}
       </Panel>}
     </>}
   </Shell>;
@@ -6904,22 +6885,22 @@ function ScorePanel({ F: G, sport, row, live = false }) {
   const A = G.away, H = G.home, n = Math.max(A.lines.length, H.lines.length), mlb = sport === "MLB", ind = isIndiv(sport);
   const extra = mlb ? [["R", "score"], ["H", "hits"], ["E", "errors"]] : [["T", "score"]];
   const cols = `minmax(44px,auto) repeat(${n},minmax(0,1fr))${ind ? "" : ` repeat(${extra.length},minmax(22px,auto))`}`;
-  const cell = (v, bold, c) => <span style={{ textAlign: "center", fontFamily: F.d, fontSize: 12, fontWeight: bold ? 700 : 500, color: c || (bold ? "#fff" : T.dim), whiteSpace: "nowrap" }}>{v ?? ""}</span>;
+  const cell = (v, bold, c) => <span style={{ textAlign: "center", fontFamily: F.m, fontSize: 13, fontWeight: bold ? 500 : 400, color: c || (bold ? "#fff" : T.dim), whiteSpace: "nowrap" }}>{v ?? ""}</span>;
   const team = (t, k) => <div key={k} style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", gap: 12, alignItems: "center", padding: "6px 0" }}>
     <div style={{ minWidth: 0 }}>
-      <div style={{ fontFamily: F.d, fontSize: 15, fontWeight: 700, color: t.win || live ? "#fff" : T.dim, overflowWrap: "anywhere" }}>{t.abbr ? <>{t.abbr} <span style={{ fontFamily: F.m, fontSize: 12, fontWeight: 400, color: T.dim }}>{t.name}</span></> : t.name}{t.win && !live && <span style={{ color: NEON.green }}> ✓</span>}</div>
-      {t.rec && <div style={{ fontSize: 11, color: T.faint, marginTop: 2 }}>{t.rec}</div>}
+      <div style={{ fontFamily: F.m, fontSize: 15, fontWeight:500, color: t.win || live ? "#fff" : T.dim, overflowWrap: "anywhere" }}>{t.abbr ? <>{t.abbr} <span style={{ fontFamily: F.m, fontSize: 13, fontWeight: 400, color: T.dim }}>{t.name}</span></> : t.name}{t.win && !live && <span style={{ color: NEON.green }}> ✓</span>}</div>
+      {t.rec && <div style={{ fontSize: 12, color: T.faint, marginTop: 2 }}>{t.rec}</div>}
     </div>
-    <span style={{ fontFamily: F.d, fontSize: 30, fontWeight: 900, color: t.win || live ? "#fff" : T.dim, textShadow: live ? `0 0 12px ${NEON.red}55` : t.win ? `0 0 12px ${NEON.green}66` : "none" }}>{t.score ?? ""}</span>
+    <span style={{ fontFamily: F.m, fontSize: 30, fontWeight:500, color: t.win || live ? "#fff" : T.dim }}>{t.score ?? ""}</span>
   </div>;
-  return <Panel title={live ? `● LIVE · ${String(row.detail || G.detail || "").toUpperCase()}` : `FINAL${G.detail && !/^(final|ft)$/i.test(G.detail) ? ` · ${G.detail.replace(/^final\s*\/?\s*/i, "").toUpperCase()}` : ""}`} right={[ind || manyLeagues(sport) ? row.league : cfgLabel(sport), etDayLabel(row.date)].filter(Boolean).join(" · ")} color={live ? NEON.red : NEON.green}>
+  return <Panel title={live ? `Live · ${String(row.detail || G.detail || "")}` : `Final${G.detail && !/^(final|ft)$/i.test(G.detail) ? ` · ${G.detail.replace(/^final\s*\/?\s*/i, "")}` : ""}`} right={[ind || manyLeagues(sport) ? row.league : cfgLabel(sport), etDayLabel(row.date)].filter(Boolean).join(" · ")} color={live ? NEON.red : NEON.green}>
     {team(A, "a")}{team(H, "h")}
     {n > 0 && <div style={{ marginTop: 10, borderTop: `1px solid ${T.line}`, paddingTop: 10, display: "grid", gridTemplateColumns: cols, rowGap: 6, columnGap: 4, alignItems: "center" }}>
-      <span style={{ fontSize: 10, color: T.faint }}>{ind ? (sport === "Tennis" ? "SET" : "RD") : ""}</span>
-      {Array.from({ length: n }, (_, i) => <span key={i} style={{ textAlign: "center", fontSize: 10, color: T.faint }}>{i + 1}</span>)}
-      {!ind && extra.map(([l]) => <span key={l} style={{ textAlign: "center", fontSize: 10, color: T.faint }}>{l}</span>)}
+      <span style={{ fontSize: 11, color: T.faint }}>{ind ? (sport === "Tennis" ? "Set" : "RD") : ""}</span>
+      {Array.from({ length: n }, (_, i) => <span key={i} style={{ textAlign: "center", fontSize: 11, color: T.faint }}>{i + 1}</span>)}
+      {!ind && extra.map(([l]) => <span key={l} style={{ textAlign: "center", fontSize: 11, color: T.faint }}>{l}</span>)}
       {[A, H].map((t, r) => [
-        <span key={`n${r}`} style={{ fontFamily: F.d, fontSize: 11, color: t.win ? "#fff" : T.dim, overflowWrap: "anywhere" }}>{t.abbr || initialName(t.name).split(" ").slice(-1)[0]}</span>,
+        <span key={`n${r}`} style={{ fontFamily: F.m, fontSize: 12, color: t.win ? "#fff" : T.dim, overflowWrap: "anywhere" }}>{t.abbr || initialName(t.name).split(" ").slice(-1)[0]}</span>,
         ...Array.from({ length: n }, (_, i) => <Fragment key={`c${r}${i}`}>{cell(t.lines[i], false)}</Fragment>),
         ...(!ind ? extra.map(([l, f]) => <Fragment key={`e${r}${l}`}>{cell(t[f], l === "R" || l === "T", t.win && (l === "R" || l === "T") ? "#fff" : undefined)}</Fragment>) : []),
       ])}
@@ -6932,10 +6913,10 @@ function ReviewSections({ sections }) {
   const [open, setOpen] = useState(() => ({ 0: true, [sections.length - 1]: true }));
   return <div style={{ display: "grid", gap: 6, marginTop: 12 }}>
     {sections.map((x, i) => <div key={i} style={{ border: `1px solid ${T.line}`, background: "rgba(9,2,17,.45)" }}>
-      <button onClick={() => setOpen(o => ({ ...o, [i]: !o[i] }))} style={{ width: "100%", display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", gap: 8, alignItems: "center", padding: "9px 10px", border: "none", background: "none", color: open[i] ? "#fff" : T.ink, fontFamily: F.d, fontSize: 11, letterSpacing: 1.5, textAlign: "left", cursor: "pointer" }}>
+      <button onClick={() => setOpen(o => ({ ...o, [i]: !o[i] }))} style={{ width: "100%", display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", gap: 8, alignItems: "center", padding: "9px 10px", border: "none", background: "none", color: open[i] ? "#fff" : T.ink, fontFamily: F.m, fontSize: 12, textAlign: "left", cursor: "pointer" }}>
         <span>{x.title.toUpperCase()}</span><span style={{ color: T.chrome }}>{open[i] ? "▴" : "▾"}</span>
       </button>
-      {open[i] && <div style={{ padding: "0 10px 10px" }}>{x.body.split("\n\n").map((p, k) => <p key={k} style={{ margin: k ? "8px 0 0" : 0, fontSize: 12, lineHeight: 1.7, color: T.ink }}>{keepScores(p)}</p>)}</div>}
+      {open[i] && <div style={{ padding: "0 10px 10px" }}>{x.body.split("\n\n").map((p, k) => <p key={k} style={{ margin: k ? "8px 0 0" : 0, fontSize: 13, lineHeight: 1.7, color: T.ink }}>{keepScores(p)}</p>)}</div>}
     </div>)}
   </div>;
 }
@@ -6946,36 +6927,36 @@ function AlgoTiles({ F: G, rec, sport }) {
   const pick = rec.pick ? rec.plays.find(x => x.key === rec.pick) : null;
   const lab = t => t.abbr || initialName(t.name).split(" ").slice(-1)[0];
   const tiles = [
-    ["WINNER CALL", `${lab(likes === "home" ? G.home : G.away)} ${Math.round(Math.max(pH, pA) * 100)}%`, W ? (right ? NEON.green : NEON.red) : T.ink, W ? (right ? "right" : "wrong") : ""],
-    proj ? ["PROJECTED", `${lab(G.away)} ${proj.a.toFixed(1)} – ${lab(G.home)} ${proj.h.toFixed(1)}`, T.ink, `actual ${G.away.score}-${G.home.score}`] : null,
-    pick ? ["ITS PICK", pick.label, pick.res === "W" ? NEON.green : pick.res === "L" ? NEON.red : T.ink, pick.res ? (pick.res === "W" ? "won" : pick.res === "L" ? "lost" : "push") : "grading"] : ["ITS PICK", "no bet", T.dim, "nothing cleared the bar"],
+    ["Winner call", `${lab(likes === "home" ? G.home : G.away)} ${Math.round(Math.max(pH, pA) * 100)}%`, W ? (right ? NEON.green : NEON.red) : T.ink, W ? (right ? "right" : "wrong") : ""],
+    proj ? ["Projected", `${lab(G.away)} ${proj.a.toFixed(1)} – ${lab(G.home)} ${proj.h.toFixed(1)}`, T.ink, `actual ${G.away.score}-${G.home.score}`] : null,
+    pick ? ["Its pick", pick.label, pick.res === "W" ? NEON.green : pick.res === "L" ? NEON.red : T.ink, pick.res ? (pick.res === "W" ? "won" : pick.res === "L" ? "lost" : "push") : "grading"] : ["Its pick", "no bet", T.dim, "nothing cleared the bar"],
   ].filter(Boolean);
   return <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))", gap: 8 }}>
     {tiles.map(([k, v, c, sub]) => <div key={k} style={{ minWidth: 0, border: `1px solid ${T.line}`, background: "rgba(9,2,17,.5)", padding: "9px 10px" }}>
-      <div style={{ fontSize: 10, color: T.faint, letterSpacing: 1 }}>{k}</div>
-      <div style={{ fontFamily: F.d, fontSize: 13, fontWeight: 700, color: c, marginTop: 4, overflowWrap: "anywhere", lineHeight: 1.35 }}>{v}</div>
-      {sub && <div style={{ fontSize: 10, color: T.dim, marginTop: 3 }}>{sub}</div>}
+      <div style={{ fontSize: 11, color: T.faint }}>{k}</div>
+      <div style={{ fontFamily: F.m, fontSize: 13, fontWeight:500, color: c, marginTop: 4, overflowWrap: "anywhere", lineHeight: 1.35 }}>{v}</div>
+      {sub && <div style={{ fontSize: 11, color: T.dim, marginTop: 3 }}>{sub}</div>}
     </div>)}
   </div>;
 }
 function TeamStatsPanel({ F: G, sport }) {
   const rows = teamStatRows(G, sport), lab = t => t.abbr || initialName(t.name);
-  return <Panel title="TEAM STATS" right={`${lab(G.away)} · ${lab(G.home)}`}>
+  return <Panel title="Team stats" right={`${lab(G.away)} · ${lab(G.home)}`}>
     {rows.map((r, i) => <div key={r.key} style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,1.6fr) minmax(0,1fr)", gap: 8, alignItems: "baseline", padding: "6px 0", borderTop: i ? `1px solid ${T.line}` : "none" }}>
-      <span style={{ fontFamily: F.d, fontSize: 13, color: AWAY_DEF, overflowWrap: "anywhere" }}>{r.a}</span>
-      <span style={{ fontSize: 11, color: T.dim, textAlign: "center", lineHeight: 1.4 }}>{r.label}</span>
-      <span style={{ fontFamily: F.d, fontSize: 13, color: HOME_DEF, textAlign: "right", overflowWrap: "anywhere" }}>{r.h}</span>
+      <span style={{ fontFamily: F.m, fontSize: 13, color: AWAY_DEF, overflowWrap: "anywhere" }}>{r.a}</span>
+      <span style={{ fontSize: 12, color: T.dim, textAlign: "center", lineHeight: 1.4 }}>{r.label}</span>
+      <span style={{ fontFamily: F.m, fontSize: 13, color: HOME_DEF, textAlign: "right", overflowWrap: "anywhere" }}>{r.h}</span>
     </div>)}
   </Panel>;
 }
 function ScoringPanel({ F: G, sport }) {
   const lab = s => (s === "away" ? G.away.abbr || G.away.short : G.home.abbr || G.home.short);
   const per = sport === "NHL" ? "P" : sport === "MLB" ? "" : "Q";
-  return <Panel title={sport === "Soccer" ? "GOALS & CARDS" : "SCORING"} right={`${G.scoring.length} ${sport === "Soccer" ? "events" : "plays"}`}>
+  return <Panel title={sport === "Soccer" ? "Goals & cards" : "Scoring"} right={`${G.scoring.length} ${sport === "Soccer" ? "events" : "plays"}`}>
     {G.scoring.map((e, i) => <div key={i} style={{ display: "grid", gridTemplateColumns: "auto auto minmax(0,1fr)", gap: 10, alignItems: "baseline", padding: "6px 0", borderTop: i ? `1px solid ${T.line}` : "none" }}>
-      <span style={{ fontFamily: F.d, fontSize: 11, color: e.side === "away" ? AWAY_DEF : HOME_DEF, whiteSpace: "nowrap" }}>{lab(e.side)}</span>
-      <span style={{ fontSize: 11, color: T.faint, whiteSpace: "nowrap" }}>{sport === "Soccer" ? e.when : `${e.period ? (per ? `${per}${e.period}` : ord2(e.period)) : ""}${e.when ? ` ${e.when}` : ""}`}</span>
-      <span style={{ fontSize: 12, color: T.ink, lineHeight: 1.5, overflowWrap: "anywhere" }}>{sport === "Soccer" ? `${e.kind === "red card" ? "🟥 " : "⚽ "}${e.who}${e.kind === "own goal" ? " (own goal)" : e.kind === "penalty" ? " (pen)" : e.kind === "penalty missed" ? " (pen missed)" : ""}` : e.text}{e.as != null && e.hs != null ? <span style={{ color: T.dim }}> · {e.as}-{e.hs}</span> : null}</span>
+      <span style={{ fontFamily: F.m, fontSize: 12, color: e.side === "away" ? AWAY_DEF : HOME_DEF, whiteSpace: "nowrap" }}>{lab(e.side)}</span>
+      <span style={{ fontSize: 12, color: T.faint, whiteSpace: "nowrap" }}>{sport === "Soccer" ? e.when : `${e.period ? (per ? `${per}${e.period}` : ord2(e.period)) : ""}${e.when ? ` ${e.when}` : ""}`}</span>
+      <span style={{ fontSize: 13, color: T.ink, lineHeight: 1.5, overflowWrap: "anywhere" }}>{sport === "Soccer" ? `${e.who}${e.kind === "red card" ? " (red card)" : e.kind === "own goal" ? " (own goal)" : e.kind === "penalty" ? " (pen)" : e.kind === "penalty missed" ? " (pen missed)" : ""}` : e.text}{e.as != null && e.hs != null ? <span style={{ color: T.dim }}> · {e.as}-{e.hs}</span> : null}</span>
     </div>)}
   </Panel>;
 }
@@ -6994,25 +6975,25 @@ function BoxTable({ g, sport }) {
   const hidden = order.length - shown.length;
   return <div ref={ref} style={{ marginTop: 14 }}>
     <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", gap: 8, alignItems: "baseline", marginBottom: 6 }}>
-      <span style={{ fontFamily: F.d, fontSize: 11, letterSpacing: 2, color: T.chrome }}>{groupTitle(g.name).toUpperCase()}</span>
-      {hidden > 0 && <span style={{ fontSize: 10, color: T.faint }}>+{hidden} more per player</span>}
+      <span style={{ fontFamily: F.m, fontSize: 12, color: T.chrome }}>{groupTitle(g.name)}</span>
+      {hidden > 0 && <span style={{ fontSize: 11, color: T.faint }}>+{hidden} more per player</span>}
     </div>
-    <div style={{ display: "grid", gridTemplateColumns: cols, columnGap: gap, fontSize: 10, color: T.faint, padding: "0 0 4px", borderBottom: `1px solid ${T.line}` }}>
+    <div style={{ display: "grid", gridTemplateColumns: cols, columnGap: gap, fontSize: 11, color: T.faint, padding: "0 0 4px", borderBottom: `1px solid ${T.line}` }}>
       <span/>{shown.map(i => <span key={i} style={{ textAlign: "right" }}>{g.labels[i]}</span>)}
     </div>
     {g.rows.map((r, k) => <div key={k}>
       <button onClick={() => setOpen(open === k ? null : k)} style={{ display: "grid", gridTemplateColumns: cols, columnGap: gap, alignItems: "baseline", width: "100%", padding: "6px 0", border: "none", borderBottom: `1px solid ${T.line}`, background: open === k ? "rgba(143,0,255,.12)" : "none", cursor: "pointer", textAlign: "left", fontFamily: F.m }}>
-        <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 12, color: r.starter ? "#fff" : T.ink }}>{initialName(r.name)}{r.pos && <span style={{ color: T.faint, fontSize: 10 }}> {r.pos}</span>}</span>
-        {shown.map(i => <span key={i} style={{ textAlign: "right", fontSize: 12, color: T.ink, fontVariantNumeric: "tabular-nums" }}>{r.stats[i]}</span>)}
+        <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 13, color: r.starter ? "#fff" : T.ink }}>{initialName(r.name)}{r.pos && <span style={{ color: T.faint, fontSize: 11 }}> {r.pos}</span>}</span>
+        {shown.map(i => <span key={i} style={{ textAlign: "right", fontSize: 13, color: T.ink, fontVariantNumeric: "tabular-nums" }}>{r.stats[i]}</span>)}
       </button>
       {open === k && <div style={{ padding: "8px 0 10px", borderBottom: `1px solid ${T.line}` }}>
-        <div style={{ fontSize: 12, color: "#fff", marginBottom: 6 }}>{r.name}{r.pos ? ` · ${r.pos}` : ""}{r.starter ? " · starter" : r.sub ? " · came on" : ""}</div>
+        <div style={{ fontSize: 13, color: "#fff", marginBottom: 6 }}>{r.name}{r.pos ? ` · ${r.pos}` : ""}{r.starter ? " · starter" : r.sub ? " · came on" : ""}</div>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-          {order.map(i => <span key={i} style={{ padding: "3px 7px", border: `1px solid ${T.line}`, fontSize: 11, color: T.dim, whiteSpace: "nowrap" }}>{g.labels[i]} <b style={{ color: T.ink }}>{r.stats[i]}</b></span>)}
+          {order.map(i => <span key={i} style={{ padding: "3px 7px", border: `1px solid ${T.line}`, fontSize: 12, color: T.dim, whiteSpace: "nowrap" }}>{g.labels[i]} <b style={{ color: T.ink }}>{r.stats[i]}</b></span>)}
         </div>
       </div>}
     </div>)}
-    {g.totals && g.totals.some(v => v) && <div style={{ display: "grid", gridTemplateColumns: cols, columnGap: gap, padding: "6px 0", fontSize: 12, color: T.dim }}>
+    {g.totals && g.totals.some(v => v) && <div style={{ display: "grid", gridTemplateColumns: cols, columnGap: gap, padding: "6px 0", fontSize: 13, color: T.dim }}>
       <span>Team</span>{shown.map(i => <span key={i} style={{ textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{g.totals[i]}</span>)}
     </div>}
   </div>;

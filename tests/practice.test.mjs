@@ -111,9 +111,9 @@ check("the practice file never goes to the public data folder", /data\\\/practic
 
 // ---- the page ----
 const app = readFileSync(join(root, "src/boardroom.jsx"), "utf8");
-check("the ticker stays on screen and says when there's nothing to bet", /NOTHING TO BET/.test(app) && !/if \(!items\.length\) return null;/.test(app));
+check("the ticker stays on screen and says when there's nothing to bet", /Nothing to bet/.test(app) && !/if \(!items\.length\) return null;/.test(app));
 check("the ticker carries practice picks (teal) without listing a game twice", /a\.practice \|\| \[\]/.test(app) && /a game is listed once/.test(app) && /best\.get\(it\.x\.key\) === it/.test(app));
-check("the Practice tab is drawn only when /api/me says so", /me\.practice \? \[\["practice", "PRACTICE"\]\] : \[\]/.test(app) && /tab === "practice" && me\.practice && <PracticeTab onSlip=/.test(app));
+check("the Practice tab is drawn only when /api/me says so", /me\.practice \? \[\["practice", "Practice"\]\] : \[\]/.test(app) && /tab === "practice" && me\.practice && <PracticeTab onSlip=/.test(app));
 const tr = readFileSync(join(root, "scripts/track.mjs"), "utf8");
 check("alerts use books pulled in the last 45 min (tomorrow's games are pulled every 30)", /FRESH = bookFreshMs\(\)/.test(tr));
 // ---- live practice: the practice picks followed through their games, and tail-able before they start ----
