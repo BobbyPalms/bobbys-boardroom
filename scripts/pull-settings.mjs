@@ -13,6 +13,10 @@ async function latestRow() {
   const list = await cf(`${base}?name=${NAME}`);
   const id = list.success && list.result.find(d => d.name === NAME)?.uuid;
   if (!id) throw new Error("bet slips database not found");
+  // health line: the API refuses every login when no Access team is pinned and ACCESS_TEAM isn't set
+  const pin = await cf(`${base}/${id}/query`, { method: "POST", body: JSON.stringify({ sql: "SELECT COUNT(*) AS n FROM settings WHERE k='access_iss' AND v IS NOT NULL AND v != ''" }) }).catch(() => null);
+  const pinned = pin?.success ? pin.result?.[0]?.results?.[0]?.n > 0 : null;
+  console.log(pinned === false ? "::warning title=No Access team pinned::logins get 503 until the ACCESS_TEAM Pages secret is set" : `Access team pinned: ${pinned === null ? "unknown" : "yes"}`);
   const q = await cf(`${base}/${id}/query`, { method: "POST", body: JSON.stringify({ sql: "SELECT at, json FROM engine_settings ORDER BY id DESC LIMIT 1" }) });
   if (!q.success) {
     if (/no such table/i.test(q.errors?.[0]?.message || "")) return null;   // nothing saved from the hub yet
