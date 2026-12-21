@@ -28,7 +28,7 @@ const out = join(mkdtempSync(join(tmpdir(), "bblv-")), "engine.mjs"), mem = new 
 globalThis.localStorage = { getItem: k => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)), removeItem: k => mem.delete(k), key: () => null, length: 0 };
 await build({ entryPoints: [join(root, "src/boardroom.jsx")], bundle: true, platform: "node", format: "esm", outfile: out, jsx: "automatic", loader: { ".jsx": "jsx" }, define: { "process.env.NODE_ENV": '"production"', __BUILD__: '"test"' }, logLevel: "error" });
 const { engine: E, tracker: T } = await import(out);
-const src = readFileSync(join(root, "src/boardroom.jsx"), "utf8");
+const src = readFileSync(join(root, "src/boardroom.jsx"), "utf8") + readFileSync(join(root, "src/tracker.js"), "utf8").replace(/^export /gm, "");   // the engine moved to src/tracker.js
 check("trackLive measures against the books' live fair price, never Kalshi's ask", /const lv = liveBooksFor\(sport, row\.id\)/.test(src) && !/kalshiAsk\(kal, b\)/.test(src) && /src: "books"/.test(src));
 check("live practice tallies count the books-based edges only", /\.filter\(e => e\.src === "books"\)\.map\(e => \(\{ e, done: !!g\.result \}\)\)/.test(src));
 check("the board's edge line is books only", /const edgeLine = col =>/.test(src) && /vs books/.test(src));

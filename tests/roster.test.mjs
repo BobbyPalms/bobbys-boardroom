@@ -68,7 +68,7 @@ check("tight end rated like a receiver", playerRating(mk({ gamesPlayed: 10, rece
 check("lineman: no individual rating (graded as a unit)", playerRating(mk({ gamesPlayed: 10 }), "NFL", "OL") === null);
 
 // the projection's lineup input never reads the roster view
-const app = readFileSync(new URL("../src/boardroom.jsx", import.meta.url), "utf8");
+const app = readFileSync(new URL("../src/boardroom.jsx", import.meta.url), "utf8") + readFileSync(new URL("../src/tracker.js", import.meta.url), "utf8").replace(/^export /gm, "");   // the engine moved to src/tracker.js
 const body = name => { const i = app.indexOf(name); const m = app.slice(i + 10).search(/\n(function |const |async function )/); return app.slice(i, i + 10 + m); };
 check("applyLineups / rateLineups / lineupEdge / lineupFactor never touch the roster view", ["async function applyLineups", "async function rateLineups", "function lineupEdge", "function lineupFactor"].every(f => { const b = body(f); return b.length > 50 && !/loadRoster|buildRoster|rosterPower|rosterRate|_rosters/.test(b); }));
 

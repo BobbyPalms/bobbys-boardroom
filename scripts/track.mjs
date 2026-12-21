@@ -4,7 +4,6 @@
 //   2. grades every started game from the final score on the scoreboard route,
 //   3. learns from every graded game and writes data/learned.json, which the site reads on load.
 // Records live in data/track/<SPORT>/<YYYY-MM>.json (past months stop changing, so the daily commit stays small).
-import { build } from "esbuild";
 import { mkdirSync, readFileSync, writeFileSync, existsSync, readdirSync, unlinkSync } from "fs";
 import { join } from "path";
 import { parseFinal, finalRundown, algoReview, archiveGame, boardFinal } from "../src/postgame.js";
@@ -14,6 +13,7 @@ import { consensus, freshBooks } from "../src/odds.js";
 import { newsCheck, bookGaps, newsBooks, newsSide, gradeNews, newsStats } from "../src/alerts.js";
 import { compilePractice } from "../src/practice.js";
 import { applySettings, provenOf, bookFreshMs } from "../src/v7.js";
+import { tracker as T, setStorage, setDataBase } from "../src/tracker.js";   // the engine, no React
 
 const ROOT = process.cwd(), LOCAL = "https://data.local/";
 // engine settings the owner set in the hub (the data job copies them to data/settings.json); missing or unreadable = the defaults
@@ -23,11 +23,11 @@ const UA = { "User-Agent": "bobbys-boardroom-data-job/1.0", Accept: "application
 
 // ---- the engine runs here as it does in the browser: storage in memory, data/ read from disk ----
 const mem = new Map();
-globalThis.localStorage = {
+setStorage({
   getItem: k => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => { mem.set(k, String(v)); }, removeItem: k => { mem.delete(k); },
   key: i => [...mem.keys()][i] ?? null, get length() { return mem.size; }, clear: () => mem.clear(),
-};
-globalThis.location = { protocol: "https:", href: LOCAL };
+});
+setDataBase(LOCAL + "data");                                // the engine's data/ reads go through the fetch below
 const netFetch = globalThis.fetch;
 let calls = 0, fails = 0;
 globalThis.fetch = async (url, opts = {}) => {
@@ -48,13 +48,6 @@ globalThis.fetch = async (url, opts = {}) => {
   return new Response("", { status: 503 });
 };
 
-const out = join(ROOT, ".cache", "engine.mjs");
-mkdirSync(join(ROOT, ".cache"), { recursive: true });
-await build({ entryPoints: [join(ROOT, "src/boardroom.jsx")], bundle: true, platform: "node", format: "esm", outfile: out, jsx: "automatic",
-  loader: { ".jsx": "jsx" }, define: { "process.env.NODE_ENV": '"production"', __BUILD__: '"tracker"' }, logLevel: "warning" });
-const { tracker: T } = await import(out + "?t=" + Date.now());
-T.applySettings(SETTINGS);                                  // the bundle carries its own copy of src/v7.js
-
 // ---- load every record on file ----
 const DIR = join(ROOT, "data", "track"), games = {};
 const files = {};
@@ -73,7 +66,7 @@ if (existsSync(DIR)) for (const sp of readdirSync(DIR)) for (const f of readdirS
   try { Object.assign(games, JSON.parse(txt).games || {}); } catch (_) { console.log("unreadable", rel); }
 }
 for (const [k, g] of Object.entries(games)) if (BOGUS(g?.day)) delete games[k];
-localStorage.setItem(T.TRACK_LS, JSON.stringify({ v: 1, games, learnOn: true }));
+mem.set(T.TRACK_LS, JSON.stringify({ v: 1, games, learnOn: true }));
 const regraded = T.regradeDraws();                                 // three-way moneylines: a draw loses (once mis-graded as a push)
 if (regraded) console.log(`re-graded ${regraded} soccer moneyline plays where the game was drawn`);
 const before = Object.keys(T.trackLoad().games).length;

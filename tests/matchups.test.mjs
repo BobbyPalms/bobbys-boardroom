@@ -102,7 +102,7 @@ check("offseason / playoffs still read the regular season (WNBA in November)", s
 check("soccer reads type 1 whatever the season type says", statsUrl("Soccer", "eng.1", 359, { year: 2026, type: 14308 }).endsWith("/soccer/leagues/eng.1/seasons/2026/types/1/teams/359/statistics"));
 
 // 6 · display only: the engine never imports matchups
-const app = readFileSync(new URL("../src/boardroom.jsx", import.meta.url), "utf8");
+const app = readFileSync(new URL("../src/boardroom.jsx", import.meta.url), "utf8") + readFileSync(new URL("../src/tracker.js", import.meta.url), "utf8").replace(/^export /gm, "");   // the engine moved to src/tracker.js
 const engineFns = ["function runSimulations", "function priceGame", "function candidates", "function pickBar", "const blendPrior", "function livePrice", "function voteBet", "const fairPrices"];
 const bodies = engineFns.map(f => { const i = app.indexOf(f); if (i < 0) return ""; const m = app.slice(i + 10).search(/\n(function |const |async function )/); return app.slice(i, m < 0 ? undefined : i + 10 + m); });
 check("pricing and pick code never reads the matchups", bodies.every(b => b && !/muReport|matchupReport|MU_FILES|loadMatchups/.test(b)), engineFns.filter((f, i) => !bodies[i] || /muReport|matchupReport|MU_FILES/.test(bodies[i])));
